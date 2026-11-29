@@ -51,7 +51,7 @@ python scripts/restore.py --src-dir ./downloaded_release --preset light
 
 在线 `latest` 按 [`catalog/releases.json`](catalog/releases.json) 的发布依赖链恢复，历史日期的补档也会包含在内；旧仓库无索引时使用完整分页回退。恢复器继续支持现有 v1 资产，新生成的 v2 资产请使用本仓库更新后的脚本。
 
-本地进度保存在目标目录的 `.weimingzi-restore.json`，按实际 preset、分组和资产记录完成情况。显式增量需先应用匹配范围的前驱；中断后使用相同标签和范围重放。单独离线保存增量会标记为不完整恢复。文件先暂存校验，SQLite 合并出错回滚。
+本地进度保存在目标目录的 `.weimingzi-restore.json`，按实际 preset、分组和资产记录完成情况。同一目标目录的恢复由进程锁串行执行。显式增量需先应用匹配范围的前驱，并核验待合并的主库；主库丢失时停止，避免错误登记完成。中断后使用相同标签和范围重放。单独离线保存增量会标记为不完整恢复。文件先暂存校验，SQLite 合并出错回滚。
 
 ## 当前快照与增量包
 
@@ -83,7 +83,7 @@ python scripts/restore.py --src-dir ./downloaded_release --preset light
 
 ## 持续更新与维护
 
-增量按实体指纹检测已有内容修订、后补字幕和独立评论变化，每个新版本附 `CHANGES.jsonl`。各发布入口共用可续跑事务：先核验并公开资产，再提交与推送目录；故障时保留本地 `.state/` 与暂存包，使用 `resume` 完成原事务。
+ASR、归档与润色三流增量按实体指纹检测已有内容修订、后补字幕、独立评论及精校成稿变化，每个新版本附 `CHANGES.jsonl`。各发布入口共用可续跑事务：先核验并公开资产，再提交与推送目录；故障时保留本地 `.state/` 与暂存包，使用 `resume` 完成原事务。
 
 首次升级可从已发布资产的完整恢复结果初始化实体摘要；迁移、基线发布、每周增量和恢复命令见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)。离线回归入口：
 
@@ -94,6 +94,6 @@ python -m unittest discover -s tests -v
 ## 相关文档
 
 - [`docs/LAYOUT.md`](docs/LAYOUT.md)：仓库与 `data/` 目录树、分包命名约定、SQLite 表结构
-- [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)：双流水线打包、发版与验收流程（上游工具：[qwen3-asr-pipeline](https://github.com/chosenecho/qwen3-asr-pipeline)、[biliyt-archiver](https://github.com/chosenecho/biliyt-archiver)）
+- [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)：三流打包、发版与验收流程（上游工具：[qwen3-asr-pipeline](https://github.com/chosenecho/qwen3-asr-pipeline)、[biliyt-archiver](https://github.com/chosenecho/biliyt-archiver)）
 - [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md)：内容权利归属、使用边界与争议处理
 - [`LICENSE`](LICENSE)：仓库代码与文档的 MIT 许可

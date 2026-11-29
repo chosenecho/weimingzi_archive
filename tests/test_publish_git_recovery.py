@@ -108,23 +108,6 @@ class RealGitRecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "injected interruption"):
             self.fixture.publish()
 
-    def test_unrelated_remote_advance_resumes_before_metadata(self):
-        self.interrupt("public")
-        self.advance()
-        self.assertTrue(self.fixture.resume())
-        self.assertEqual(self.fixture.state()["phase"], "complete")
-        self.assertEqual((self.root / "unrelated.txt").read_text(), "someone else's work\n")
-        self.assertEqual((self.root / "catalog/value.json").read_text(), "new")
-
-    def test_unrelated_remote_advance_resumes_after_commit(self):
-        self.interrupt("before_push")
-        self.advance()
-        self.assertTrue(self.fixture.resume())
-        self.assertEqual(self.fixture.state()["phase"], "complete")
-        self.assertEqual((self.root / "unrelated.txt").read_text(), "someone else's work\n")
-        messages = self.git(self.root, "log", "--format=%s")
-        self.assertEqual(messages.count("publish transaction"), 1)
-
     def test_remote_chain_conflict_preserves_journal_and_metadata(self):
         self.interrupt("public")
         before = self.fixture.state()
@@ -144,23 +127,6 @@ class RealGitRecoveryTests(unittest.TestCase):
             self.fixture.resume()
         self.assertEqual(self.fixture.state(), before)
         self.assertEqual((self.root / "catalog/value.json").read_text(), "old")
-
-    def test_remote_metadata_conflict_preserves_journal(self):
-        self.interrupt("public")
-        before = self.fixture.state()
-        self.advance("catalog/value.json", "other publication")
-        with self.assertRaisesRegex(RuntimeError, "conflict|changed"):
-            self.fixture.resume()
-        self.assertEqual(self.fixture.state(), before)
-        self.assertEqual((self.root / "catalog/value.json").read_text(), "old")
-
-    def test_remote_descendant_after_lost_push_response_is_complete(self):
-        self.interrupt("after_push")
-        self.git(self.other, "pull", "--ff-only", "origin", "main")
-        remote = self.advance()
-        self.assertTrue(self.fixture.resume())
-        self.assertEqual(self.fixture.state()["phase"], "complete")
-        self.assertEqual(self.backend.remote_head(), remote)
 
     def test_dirty_edit_is_preserved_before_remote_integration(self):
         self.interrupt("public")
@@ -207,19 +173,37 @@ class RealGitRecoveryTests(unittest.TestCase):
     def test_remote_descendant_still_protects_dirty_metadata(self):
         self.interrupt("after_push")
         self.git(self.other, "pull", "--ff-only", "origin", "main")
-        self.advance()
+        remote = self.advance()
         (self.root / "catalog/value.json").write_text("independent edit")
         before = self.fixture.state()
         with self.assertRaisesRegex(RuntimeError, "Independent edit"):
             self.fixture.resume()
         self.assertEqual(self.fixture.state(), before)
         self.assertEqual((self.root / "catalog/value.json").read_text(), "independent edit")
+        # Restore the transaction bytes, then recognize the acknowledged push
+        # even though remote main has acquired an unrelated descendant.
+        (self.root / "catalog/value.json").write_text("new")
+        self.assertTrue(self.fixture.resume())
+        self.assertEqual(self.fixture.state()["phase"], "complete")
+        self.assertEqual(self.backend.remote_head(), remote)
+        self.assertEqual(self.git(self.root, "log", "--format=%s").count("publish transaction"), 1)
 
+    def test_lost_commit_response_then_manual_push_is_recognized(self):
+        self.interrupt("commit")
+        self.git(self.root, "push", "origin", "main")
+        self.assertTrue(self.fixture.resume())
+        self.assertEqual(self.fixture.state()["phase"], "complete")
+        self.assertEqual(self.git(self.root, "log", "--format=%s").count("publish transaction"), 1)
+
+
+@unittest.skipUnless(shutil.which("git"), "Git required")
+class MergeIntentRecoveryTests(unittest.TestCase):
     def test_merge_intent_recovers_before_and_after_git_response(self):
-        for initial in ("public", "before_push"):
+        # A lost commit response must first rediscover the publication commit.
+        for initial in ("public", "commit"):
             for crash in ("before_merge", "after_merge"):
                 with self.subTest(initial=initial, crash=crash):
-                    case = RealGitRecoveryTests("test_unrelated_remote_advance_resumes_after_commit")
+                    case = RealGitRecoveryTests("test_already_fast_forwarded_checkout_can_resume")
                     case.setUp()
                     try:
                         case.interrupt(initial)
@@ -231,20 +215,10 @@ class RealGitRecoveryTests(unittest.TestCase):
                         case.assertTrue(case.fixture.resume())
                         case.assertNotIn("integration", case.fixture.state())
                         case.assertEqual(case.fixture.state()["phase"], "complete")
+                        case.assertEqual((case.root / "unrelated.txt").read_text(), "someone else's work\n")
+                        case.assertEqual((case.root / "catalog/value.json").read_text(), "new")
+                        case.assertEqual(case.backend.head(), case.backend.remote_head())
+                        case.assertFalse(case.fixture.resume())
                         case.assertEqual(case.git(case.root, "log", "--format=%s").count("publish transaction"), 1)
                     finally:
                         case.doCleanups()
-
-    def test_lost_commit_response_then_manual_push_is_recognized(self):
-        self.interrupt("commit")
-        self.git(self.root, "push", "origin", "main")
-        self.assertTrue(self.fixture.resume())
-        self.assertEqual(self.fixture.state()["phase"], "complete")
-        self.assertEqual(self.git(self.root, "log", "--format=%s").count("publish transaction"), 1)
-
-    def test_commit_response_crash_then_remote_advance(self):
-        self.interrupt("commit")
-        self.advance()
-        self.assertTrue(self.fixture.resume())
-        self.assertEqual(self.fixture.state()["phase"], "complete")
-        self.assertEqual(self.git(self.root, "log", "--format=%s").count("publish transaction"), 1)

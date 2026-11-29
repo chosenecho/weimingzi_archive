@@ -1,0 +1,48 @@
+name: Offline regression
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.9'
+          - os: windows-latest
+            python: '3.14'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check SQLite FTS5 trigram support
+        shell: python
+        run: |
+          import sqlite3
+          with sqlite3.connect(':memory:') as connection:
+              connection.execute("CREATE VIRTUAL TABLE smoke USING fts5(body, tokenize='trigram')")
+      - name: Compile scripts and tests
+        run: python -m compileall -q scripts tests
+      - name: Run offline regression
+        run: python -m unittest discover -s tests -v
+      - name: Check CLI entrypoints
+        shell: python
+        run: |
+          import subprocess
+          import sys
+          for name in ('restore', 'package_delta', 'package_asr', 'package_archive', 'package_polished'):
+              subprocess.run([sys.executable, f'scripts/{name}.py', '--help'], check=True)
+      - name: Check whitespace
+        run: git diff --check

@@ -5,6 +5,9 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import shutil
+from unittest import mock
+import tarfile
 from contextlib import closing
 from pathlib import Path
 
@@ -244,7 +247,7 @@ class PolishedStreamTests(unittest.TestCase):
         # Offline restore using restore.py
         dest = self.root / "restored"
         dest.mkdir()
-        arc_cnt, file_cnt = restore.restore_single_release(
+        result = restore.restore_single_release(
             repo="o/r",
             tag=tag,
             work_dir=out_dir,
@@ -257,8 +260,8 @@ class PolishedStreamTests(unittest.TestCase):
             skip_verify=False,
             list_only=False,
         )
-        self.assertEqual(arc_cnt, 3)
-        self.assertEqual(file_cnt, 4)  # 3 md + 1 db
+        self.assertEqual(result.archive_count, 3)
+        self.assertEqual(result.extracted_file_count, 4)  # 3 md + 1 db
 
         md1 = dest / "data/polished" / GROUP_BILI / "2017-12-14 - 【人文】哲学入门教程—导言 [BV1gW411a7yC].md"
         self.assertTrue(md1.is_file())
@@ -289,52 +292,6 @@ class PolishedStreamTests(unittest.TestCase):
             self.assertNotIn("C:\\", dumped)
             self.assertNotIn("127.0.0.1", dumped)
             self.assertNotIn("other_creator", dumped)
-
-    def test_polished_delta_sqlite_merge(self):
-        dest = self.root / "merge_dest"
-        base_db = dest / "data/db/polished.db"
-        delta_db = dest / "data/db/deltas/polished_delta.db"
-        base_row = {
-            "source_group": GROUP_BILI,
-            "video_id": "BV1",
-            "upload_date": "2020-01-01",
-            "title": "旧标题",
-            "source_url": "https://www.bilibili.com/video/BV1",
-            "duration_sec": 100.0,
-            "source_txt_path": f"data/transcripts/{GROUP_BILI}/2020-01-01 - test [BV1].txt",
-            "polished_md_path": f"data/polished/{GROUP_BILI}/2020-01-01 - test [BV1].md",
-            "flow_id": "asr-polish",
-            "status": "completed",
-            "model_id": "auto/deepseek-v4.1-flash",
-            "input_chars": 100,
-            "output_chars": 95,
-            "output_bytes": 280,
-            "output_sha256": "a" * 64,
-            "total_chunks": 1,
-            "completed_chunks": 1,
-            "audit_status": "completed",
-            "audit_findings": 0,
-            "audit_high": 0,
-            "audit_medium": 0,
-            "audit_low": 0,
-            "revision_status": "completed",
-            "revision_applied": 0,
-            "revision_skipped": 0,
-            "revision_failed": 0,
-            "updated_at": "2026-11-29T00:00:00Z",
-        }
-        policy.export_polished_db([base_row], base_db, [GROUP_BILI])
-        updated_row = dict(base_row, title="新标题", output_chars=98, revision_applied=2)
-        policy.export_polished_db([updated_row], delta_db, [GROUP_BILI])
-        msg = restore.merge_delta_sqlite_db(
-            "data/db/deltas/polished_delta.db", dest, "polished"
-        )
-        self.assertIn("polished.db", msg)
-        with closing(sqlite3.connect(base_db)) as conn:
-            row = conn.execute(
-                "SELECT title, output_chars, revision_applied FROM polished_documents WHERE video_id='BV1'"
-            ).fetchone()
-            self.assertEqual(row, ("新标题", 98, 2))
 
     def test_readme_snapshot_includes_polished_when_present(self):
         repo = self.root / "readme_repo"
@@ -380,6 +337,265 @@ class PolishedStreamTests(unittest.TestCase):
         self.assertIn("润色精校", rendered)
         self.assertIn(BASE_TAG, rendered)
         self.assertIn("catalog/polished_bili_23191782.csv", rendered)
+
+
+    def _baseline(self):
+        repo = self._make_fake_repo()
+        source = self._make_fake_polish_root()
+        out = self.root / "base"
+        manifest, _ = polished.package_polished(BASE_TAG, source, out,
+            list(policy.ALLOWED_GROUPS), repo_root=repo)
+        from release_metadata import promote_baseline_metadata
+        promote_baseline_metadata(out, repo, "polished", manifest)
+        return repo, source, out
+
+    def _detect(self, repo, source, name):
+        return delta.detect_polished_delta(source, repo, self.root / name)
+
+    def _package(self, detected, tag, name):
+        return delta.package_polished_delta(detected, tag=tag,
+            base_tag=BASE_TAG, repo="fixture/archive", out_dir=self.root / name,
+            max_part_raw_mb=450, compresslevel=1)
+
+    def _restore(self, out, dest):
+        return restore.restore_single_release(repo="fixture/archive", tag=out.name,
+            work_dir=out, dest_dir=dest, preset="full", groups=None,
+            modules=["polished"], tiers=None, online=False, skip_verify=False,
+            list_only=False)
+
+    def test_baseline_is_noop_and_missing_outputs_are_not_deletions(self):
+        repo, source, _ = self._baseline()
+        before = (repo / "catalog/items_polished.jsonl").read_bytes()
+        self.assertIsNone(self._detect(repo, source, "noop"))
+        next((source / "output/asr-polish" / GROUP_BILI).glob("*.txt")).unlink()
+        self.assertIsNone(self._detect(repo, source, "missing"))
+        self.assertEqual((repo / "catalog/items_polished.jsonl").read_bytes(), before)
+
+    def test_shared_update_two_deltas_and_repeat_restore(self):
+        repo, source, base = self._baseline()
+        untouched = (repo / "catalog" / f"asr_{GROUP_BILI}.csv").read_bytes()
+        shared = next((source / "output/asr-polish" / GROUP_BILI).glob("*2.txt"))
+        shared.write_text("修订后的共享正文。\n", encoding="utf-8")
+        detected = self._detect(repo, source, "d1-input")
+        self.assertEqual(len(detected["items"]), 2)
+        self.assertTrue(all(i["operation"] == "update" for i in detected["items"]))
+        package = self._package(detected, DELTA_TAG, "delta1")
+        markdown_assets = [a for a in package["manifest"]["assets"] if a["kind"] == "markdown"]
+        self.assertEqual(sum(a["files"] for a in markdown_assets), 1)
+        delta.update_repo_metadata(repo, None, None, package)
+        first_stats = (repo / "catalog/stats.json").read_bytes()
+        delta.update_repo_metadata(repo, None, None, package)
+        self.assertEqual((repo / "catalog/stats.json").read_bytes(), first_stats)
+        self.assertIsNone(self._detect(repo, source, "d1-noop"))
+        with closing(sqlite3.connect(source / ".data/state.db")) as conn:
+            conn.execute("UPDATE documents SET status='completed' WHERE id=2")
+            conn.commit()
+        second = self._detect(repo, source, "d2-input")
+        self.assertEqual(second["dependency"]["parent_tag"], DELTA_TAG)
+        self.assertEqual(second["dependency"]["sequence"], 2)
+        package2 = self._package(second, DELTA_TAG + "-r2", "delta2")
+        delta.update_repo_metadata(repo, None, None, package2)
+        stats = json.loads((repo / "catalog/stats.json").read_text(encoding="utf-8"))
+        self.assertEqual(stats["modules"]["polished"]["total_db_records"], 4)
+        self.assertEqual(stats["modules"]["polished"]["total_md_files"], 3)
+        self.assertEqual((repo / "catalog" / f"asr_{GROUP_BILI}.csv").read_bytes(), untouched)
+        dest = self.root / "chain-restored"
+        self._restore(base, dest)
+        self._restore(package["out_dir"], dest)
+        self._restore(package2["out_dir"], dest)
+        self._restore(package2["out_dir"], dest)
+        self.assertIn("修订后的共享正文", next((dest / "data/polished" / GROUP_BILI).glob("*2.md")).read_text(encoding="utf-8"))
+        with closing(sqlite3.connect(dest / "data/db/polished.db")) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM polished_documents").fetchone()[0], 4)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM polished_documents WHERE status='completed'").fetchone()[0], 4)
+
+    def test_new_output_and_document_are_detected(self):
+        repo, source, _ = self._baseline()
+        path = source / "output/asr-polish" / GROUP_YT / "new.txt"
+        with closing(sqlite3.connect(source / ".data/state.db")) as conn:
+            conn.execute("INSERT INTO documents(source_group,file_name,rel_path,video_id,publish_date,title,size_bytes,char_count,line_count,sha256,status,flow_id,job_id,output_path,imported_at,updated_at) SELECT source_group,'new.txt','source/new.txt','new-id','2026-11-29','new title',size_bytes,char_count,line_count,sha256,status,flow_id,job_id,?,imported_at,updated_at FROM documents WHERE id=3", (path.relative_to(source).as_posix(),))
+            conn.commit()
+        self.assertIsNone(self._detect(repo, source, "not-ready"))
+        path.write_text("new body", encoding="utf-8")
+        detected = self._detect(repo, source, "ready")
+        self.assertEqual([i["row"]["video_id"] for i in detected["items"]], ["new-id"])
+        self.assertEqual(detected["items"][0]["operation"], "add")
+
+    def test_polished_bootstrap_requires_full_matching_restore(self):
+        repo, source, base = self._baseline()
+        dest = self.root / "bootstrap-restored"
+        self._restore(base, dest)
+        target = repo / "catalog/items_polished.jsonl"
+        expected = delta.load_item_index(target)
+        target.unlink()
+        delta.bootstrap_indexes(dest, repo, {"polished"})
+        actual = delta.load_item_index(target)
+        self.assertEqual(set(actual), set(expected))
+        self.assertTrue(all(not delta.record_changed(r, expected[k]) for k, r in actual.items()))
+        target.unlink()
+        next((dest / "data/polished" / GROUP_BILI).glob("*.md")).write_text("tampered", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            delta.bootstrap_indexes(dest, repo, {"polished"})
+        self.assertFalse(target.exists())
+        state_path = dest / ".weimingzi-restore.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        for release in state["releases"].values():
+            release["scopes"][0]["preset"] = "light"
+        common.atomic_write_json(state_path, state)
+        with self.assertRaisesRegex(ValueError, "full preset"):
+            delta.bootstrap_indexes(dest, repo, {"polished"})
+
+    def test_polished_cli_dry_run_and_package(self):
+        repo, source, _ = self._baseline()
+        path = next((source / "output/asr-polish" / GROUP_YT).glob("*.txt"))
+        path.write_text("changed body", encoding="utf-8")
+        args = ["package_delta", "--modules", "polished", "--polish-root", str(source), "--repo-root", str(repo)]
+        before = (repo / "catalog/items_polished.jsonl").read_bytes()
+        with mock.patch.object(sys, "argv", args + ["--dry-run"]):
+            self.assertEqual(delta.main(), 0)
+        self.assertFalse((repo / "release_dist").exists())
+        self.assertEqual((repo / "catalog/items_polished.jsonl").read_bytes(), before)
+        with mock.patch.object(sys, "argv", args), mock.patch.object(delta, "smoke_verify_release", wraps=delta.smoke_verify_release) as smoke:
+            self.assertEqual(delta.main(), 0)
+        self.assertEqual(smoke.call_count, 1)
+        self.assertEqual(len(list((repo / "release_dist").glob("*/MANIFEST.json"))), 1)
+        self.assertEqual((repo / "catalog/items_polished.jsonl").read_bytes(), before)
+
+
+    def test_polished_publication_resumes_without_duplicate_metadata(self):
+        # All remote interruption points are covered once by test_publish_recovery.
+        # Here a real polished package checks its stream-specific metadata callback.
+        import publish_state
+        from test_publish_recovery import FakeBackend
+        repo, source, _ = self._baseline()
+        old_index = (repo / "catalog/items_polished.jsonl").read_bytes()
+        before_other = (repo / "catalog" / f"asr_{GROUP_YT}.csv").read_bytes()
+        next((source / "output/asr-polish" / GROUP_YT).glob("*.txt")).write_text("publish revision", encoding="utf-8")
+        package = self._package(self._detect(repo, source, "publish-input"), DELTA_TAG, "publish-out")
+        class PolishedBackend(FakeBackend):
+            def make_public(backend, pkg):
+                self.assertEqual((repo / "catalog/items_polished.jsonl").read_bytes(), old_index)
+                backend.releases[pkg["tag"]]["draft"] = False
+                backend.trip("public")
+        backend = PolishedBackend(repo)
+        backend.fault = "public"
+        with self.assertRaisesRegex(RuntimeError, "injected interruption"):
+            publish_state.publish_packages([package], repo, "fixture/archive",
+                lambda shadow: delta.update_repo_metadata(shadow, None, None, package),
+                backend=backend, keep_dist=True)
+        self.assertEqual((repo / "catalog/items_polished.jsonl").read_bytes(), old_index)
+        self.assertTrue(publish_state.recover_pending(repo, "fixture/archive", backend=backend, keep_dist=True))
+        self.assertFalse(publish_state.recover_pending(repo, "fixture/archive", backend=backend, keep_dist=True))
+        self.assertEqual(backend.created_commits, 1)
+        stats = json.loads((repo / "catalog/stats.json").read_text(encoding="utf-8"))
+        self.assertEqual(stats["delta_tags"]["polished"], [DELTA_TAG])
+        self.assertEqual(stats["modules"]["polished"]["total_db_records"], 4)
+        self.assertEqual(stats["modules"]["polished"]["total_md_files"], 3)
+        self.assertEqual((repo / "catalog" / f"asr_{GROUP_YT}.csv").read_bytes(), before_other)
+
+    def test_all_detects_three_streams_and_missing_polish_source_is_optional(self):
+        repo, source, _ = self._baseline()
+        args = ["package_delta", "--module", "all", "--repo-root", str(repo),
+                "--polish-root", str(source), "--dry-run"]
+        with mock.patch.object(sys, "argv", args), mock.patch.object(delta, "detect_asr_delta", return_value=None) as asr, mock.patch.object(delta, "detect_archive_delta", return_value=None) as archive, mock.patch.object(delta, "detect_polished_delta", wraps=delta.detect_polished_delta) as pol:
+            self.assertEqual(delta.main(), 0)
+        self.assertEqual((asr.call_count, archive.call_count, pol.call_count), (1, 1, 1))
+        delta.write_item_index(repo / "catalog/items_asr.jsonl", [])
+        delta.write_item_index(repo / "catalog/items_archive.jsonl", [])
+        (repo / "catalog/items_polished.jsonl").unlink()
+        args = ["package_delta", "--module", "all", "--repo-root", str(repo),
+                "--polish-root", str(self.root / "absent")]
+        with mock.patch.object(sys, "argv", args):
+            self.assertEqual(delta.main(), 0)
+        self.assertFalse((repo / "catalog/items_polished.jsonl").exists())
+
+    def test_uninitialized_polished_source_requires_explicit_replay(self):
+        repo, source, _ = self._baseline()
+        (repo / "catalog/items_polished.jsonl").unlink()
+        args = ["package_delta", "--modules", "polished", "--repo-root", str(repo), "--polish-root", str(source)]
+        with mock.patch.object(sys, "argv", args), self.assertRaisesRegex(ValueError, "Initialize fingerprints"):
+            delta.main()
+
+    def test_public_row_changes_preserve_v1_fingerprint_and_trigger_delta(self):
+        repo, source, _ = self._baseline()
+        old = delta.load_item_index(repo / "catalog/items_polished.jsonl")
+        key = f"{GROUP_YT}:polished:AfkwAfkiHDk"
+        with closing(sqlite3.connect(source / ".data/state.db")) as conn:
+            conn.execute("UPDATE audits SET high_count=5 WHERE job_id='job3'")
+            conn.commit()
+        detected = self._detect(repo, source, "audit-only")
+        self.assertEqual(len(detected["items"]), 1)
+        record = detected["items"][0]["entity_record"]
+        self.assertEqual(record["content_sha256"], old[key]["content_sha256"])
+        self.assertEqual(record["fingerprint_version"], 1)
+        package = self._package(detected, DELTA_TAG, "audit-package")
+        delta.update_repo_metadata(repo, None, None, package)
+        self.assertIsNone(self._detect(repo, source, "audit-noop"))
+        with closing(sqlite3.connect(source / ".data/state.db")) as conn:
+            conn.execute("UPDATE jobs SET model_id='updated-model' WHERE id='job3'")
+            conn.commit()
+        detected = self._detect(repo, source, "model-only")
+        self.assertEqual(len(detected["items"]), 1)
+        self.assertEqual(detected["items"][0]["row"]["model_id"], "updated-model")
+
+    def test_exported_json_private_fields_never_reenter_public_records(self):
+        repo, source, _ = self._baseline()
+        with closing(sqlite3.connect(source / ".data/state.db")) as conn:
+            conn.execute("UPDATE jobs SET model_id=? WHERE id='job3'",
+                         (json.dumps({"model": "changed", "cookie": "PRIVATE_MARKER"}),))
+            conn.commit()
+        detected = self._detect(repo, source, "sanitized-input")
+        self.assertEqual(len(detected["items"]), 1)
+        self.assertNotIn("PRIVATE_MARKER", json.dumps(detected["items"][0]["entity_record"]))
+        package = self._package(detected, DELTA_TAG, "sanitized-package")
+        delta.update_repo_metadata(repo, None, None, package)
+        for path in (package["out_dir"] / "CHANGES.jsonl", repo / "catalog/items_polished.jsonl", repo / "catalog" / f"polished_{GROUP_YT}.csv"):
+            self.assertNotIn("PRIVATE_MARKER", path.read_text(encoding="utf-8"))
+        self.assertIsNone(self._detect(repo, source, "sanitized-noop"))
+
+    def test_bootstrap_rejects_wrong_sqlite_schema_and_creator(self):
+        repo, source, base = self._baseline()
+        dest = self.root / "invalid-bootstrap"
+        self._restore(base, dest)
+        target = repo / "catalog/items_polished.jsonl"
+        before = target.read_bytes()
+        db = dest / "data/db/polished.db"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("UPDATE polished_documents SET source_group='other_creator'")
+            conn.commit()
+        with self.assertRaisesRegex(ValueError, "Unexpected creator"):
+            delta.bootstrap_indexes(dest, repo, {"polished"})
+        self.assertEqual(target.read_bytes(), before)
+        db.write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "Unsupported database schema"):
+            delta.bootstrap_indexes(dest, repo, {"polished"})
+        self.assertEqual(target.read_bytes(), before)
+
+
+    def test_legacy_polished_index_enriches_only_from_verified_restore(self):
+        repo, source, base = self._baseline()
+        target = repo / "catalog/items_polished.jsonl"
+        legacy = delta.load_item_index(target)
+        for record in legacy.values():
+            record.pop("polished_row")
+        delta.write_item_index(target, legacy)
+        with self.assertRaisesRegex(ValueError, "bootstrap-from"):
+            self._detect(repo, source, "legacy-live")
+        dest = self.root / "legacy-restored"
+        self._restore(base, dest)
+        delta.bootstrap_indexes(dest, repo, {"polished"})
+        enriched = delta.load_item_index(target)
+        for key, record in enriched.items():
+            self.assertIn("polished_row", record)
+            self.assertEqual({k: v for k, v in record.items() if k != "polished_row"}, legacy[key])
+        self.assertIsNone(self._detect(repo, source, "legacy-migrated"))
+        before = target.read_bytes()
+        with closing(sqlite3.connect(dest / "data/db/polished.db")) as conn:
+            conn.execute("UPDATE polished_documents SET audit_high=99")
+            conn.commit()
+        with self.assertRaisesRegex(ValueError, "differs"):
+            delta.bootstrap_indexes(dest, repo, {"polished"})
+        self.assertEqual(target.read_bytes(), before)
 
 
 if __name__ == "__main__":

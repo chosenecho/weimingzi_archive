@@ -25,8 +25,10 @@ import time
 import urllib.error
 import urllib.request
 import urllib.parse
-from contextlib import closing
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from archive_common import GROUPS, atomic_write_json, validate_manifest, load_release_index
 
@@ -61,6 +63,62 @@ LEGACY_BASE_TAG_RE = re.compile(
 DELTA_TAG_RE = re.compile(
     r"^(?:asr|archive|polished)-delta-(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})(?:-r(\d+))?$"
 )
+
+
+@dataclass(frozen=True)
+class RestoreResult:
+    """Successful execution kind; failures raise rather than returning a status.
+
+    applied includes dependency-satisfying empty deltas; saved_only has no
+    completion record; no_match applied nothing; listed inspected metadata only.
+    """
+    archive_count: int
+    extracted_file_count: int
+    status: Literal["applied", "saved_only", "no_match", "listed"]
+
+
+@contextmanager
+def restore_to_destination(dest_dir: Path, *, list_only: bool = False):
+    """Hold a nonblocking OS lock for an entire restore, including state reads.
+
+    A persistent empty lock file is intentional; process exit releases the lock.
+    Listing does not acquire a lock or create the destination directory.
+    """
+    destination = Path(dest_dir).resolve()
+    if list_only:
+        yield destination
+        return
+    destination.mkdir(parents=True, exist_ok=True)
+    handle = (destination / ".weimingzi-restore.lock").open("a+b")
+    locked = False
+    try:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                # Windows permits locking bytes beyond EOF, keeping the file empty.
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Another restore is running for {destination}; retry after it exits"
+            ) from exc
+        locked = True
+        yield destination
+    finally:
+        try:
+            if locked:
+                if os.name == "nt":
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
 
 
 def sha256_file(path: Path) -> str:
@@ -476,18 +534,31 @@ def _comment_carriers(changes):
     return carriers
 
 
+def main_database_path(dest_dir: Path, module: str) -> Path:
+    names = {"asr": "asr_pipeline.db", "archive": "biliyt.db", "polished": "polished.db"}
+    return dest_dir / "data/db" / names[module]
+
+
+def require_main_database(dest_dir: Path, module: str, db_schema_version: int = 1) -> Path:
+    path = main_database_path(dest_dir, module)
+    if not path.is_file():
+        raise RuntimeError(
+            f"Required main database missing: {path}; restore the matching baseline "
+            "and replay its delta chain in order"
+        )
+    validate_sqlite(path, module, db_schema_version)
+    return path
+
+
 def merge_delta_sqlite_db(delta_rel, dest_dir, module, changes=None, groups=None):
     """Apply an entire DB delta in one transaction; errors leave the base unchanged."""
     delta_path = dest_dir / delta_rel
-    base_names = {"asr": "asr_pipeline.db", "archive": "biliyt.db", "polished": "polished.db"}
-    base_path = dest_dir / "data/db" / base_names[module]
     validate_sqlite(delta_path, module)
-    if not base_path.is_file():
-        return f"Standalone delta DB saved at {delta_rel}; incomplete restore (base missing)"
-    validate_sqlite(base_path, module)
+    base_path = require_main_database(dest_dir, module)
     source = sqlite3.connect(f"{delta_path.resolve().as_uri()}?mode=ro", uri=True)
-    target = sqlite3.connect(str(base_path))
+    target = None
     try:
+        target = sqlite3.connect(f"{base_path.resolve().as_uri()}?mode=rw", uri=True)
         target.execute("BEGIN IMMEDIATE")
         if module == "asr":
             tables = ("media_items",)
@@ -549,18 +620,19 @@ def merge_delta_sqlite_db(delta_rel, dest_dir, module, changes=None, groups=None
         target.commit()
         return f"Merged delta DB -> {base_path.name} ({', '.join(counts)})"
     except BaseException:
-        target.rollback()
+        if target is not None:
+            target.rollback()
         raise
     finally:
-        target.close()
+        if target is not None:
+            target.close()
         source.close()
 
 
 def validate_asset_paths(paths, asset, release_type):
     module, group = asset["module"], asset["group"]
     if asset.get("kind") == "sqlite-db":
-        db_names = {"asr": "asr_pipeline.db", "archive": "biliyt.db", "polished": "polished.db"}
-        expected = "data/db/" + db_names[module]
+        expected = main_database_path(Path(), module).as_posix()
         if release_type == "delta":
             good = lambda p: p.startswith("data/db/deltas/") and p.endswith(".db")
         else:
@@ -637,7 +709,22 @@ def restore_single_release(
     online: bool,
     skip_verify: bool,
     list_only: bool,
-) -> tuple[int, int]:
+) -> RestoreResult:
+    """Restore one version while serializing all destination state and content access."""
+    with restore_to_destination(dest_dir, list_only=list_only) as destination:
+        return _restore_single_release_locked(
+            repo=repo, tag=tag, work_dir=work_dir, dest_dir=destination,
+            preset=preset, groups=groups, modules=modules, tiers=tiers,
+            online=online, skip_verify=skip_verify, list_only=list_only,
+        )
+
+
+def _restore_single_release_locked(
+    *, repo: str, tag: str, work_dir: Path, dest_dir: Path, preset: str,
+    groups: list[str] | None, modules: list[str] | None, tiers: list[str] | None,
+    online: bool, skip_verify: bool, list_only: bool,
+) -> RestoreResult:
+    """Internal implementation; callers must hold the destination lock unless listing."""
     if groups and not set(groups).issubset({"bili_23191782", "yt_wujixuanshi"}):
         raise ValueError("Unknown creator group")
     base_url = (
@@ -681,7 +768,11 @@ def restore_single_release(
             file=sys.stderr,
         )
         if list_only:
-            return 0, 0
+            return RestoreResult(0, 0, "listed")
+        # Truly empty deltas still advance a dependency scope. A selection that
+        # merely filtered out existing assets has applied nothing.
+        if manifest.get("assets") or manifest.get("release_type") != "delta":
+            return RestoreResult(0, 0, "no_match")
 
     total_dl = sum(a["archive_bytes"] for a in assets)
     total_raw = sum(a["raw_bytes"] for a in assets)
@@ -698,7 +789,7 @@ def restore_single_release(
     if list_only:
         dependency = manifest.get("parent_tag") or entry.get("parent_tag") or manifest.get("base_tag")
         print(f"    dependency={dependency or '-'}; manifest_sha256={sha256_file(manifest_path)}")
-        return len(assets), 0
+        return RestoreResult(len(assets), 0, "listed")
 
     state_path = dest_dir / ".weimingzi-restore.json"
     state = load_restore_state(state_path)
@@ -730,7 +821,7 @@ def restore_single_release(
         if pin and parent and parent.get("manifest_sha256") != pin:
             raise ValueError("Parent state manifest digest differs from release index")
         if parent and any(not (dest_dir / rel).is_file() for rel in parent.get("files", [])):
-            raise RuntimeError("Parent restore files missing; replay parent release")
+            raise RuntimeError("Parent restore files missing; restore the matching baseline and replay its delta chain in order")
         covered = any(set(scope["groups"]).issubset(prior["groups"]) and set(scope["tiers"]).issubset(prior["tiers"])
                       for prior in parent.get("scopes", []))
         if not dependency or not covered:
@@ -775,6 +866,10 @@ def restore_single_release(
                     validate_sqlite(asset_stage / rel, asset["module"], manifest.get("db_schema_version", 1))
             staged.append((asset, asset_stage, paths))
             total_files += cnt
+        if manifest.get("release_type") == "delta" and not standalone:
+            for module in {asset["module"] for asset, _, paths in staged
+                           if asset.get("kind") == "sqlite-db" and paths}:
+                require_main_database(dest_dir, module, manifest.get("db_schema_version", 1))
         state["in_progress"]["step"] = "apply"
         # Persist invalidation before the first file replacement, including interrupted replays.
         invalidate_descendants(state, actual_tag)
@@ -804,7 +899,7 @@ def restore_single_release(
     state.pop("in_progress", None)
     atomic_write_json(state_path, state)
 
-    return len(assets), total_files
+    return RestoreResult(len(assets), total_files, "saved_only" if standalone else "applied")
 
 
 def main() -> int:
@@ -893,8 +988,7 @@ def main() -> int:
     )
 
     args = parser.parse_args()
-    dest_dir: Path = args.dest
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_dir: Path = args.dest.resolve()
 
     # Normalize requested modules
     if args.modules is None or "all" in args.modules:
@@ -909,7 +1003,7 @@ def main() -> int:
         if args.src_dir is not None:
             if not args.src_dir.is_dir():
                 raise FileNotFoundError(f"Source directory not found: {args.src_dir}")
-            arc_cnt, file_cnt = restore_single_release(
+            result = restore_single_release(
                 repo=args.repo,
                 tag=args.tag,
                 work_dir=args.src_dir,
@@ -922,12 +1016,13 @@ def main() -> int:
                 skip_verify=args.skip_verify,
                 list_only=args.list,
             )
-            if not args.list and arc_cnt > 0:
+            if result.status in ("applied", "saved_only"):
+                label = "Delta saved only (incomplete restore)" if result.status == "saved_only" else "Restore complete"
                 print(
-                    f"Restore complete: {arc_cnt} archive(s), {file_cnt:,} file(s) "
+                    f"{label}: {result.archive_count} archive(s), {result.extracted_file_count:,} file(s) "
                     f"restored under {dest_dir / 'data'}"
                 )
-            return 0 if arc_cnt > 0 else 1
+            return 1 if result.status == "no_match" else 0
 
         # Online mode: resolve release tag(s)
         if args.tag == "latest":
@@ -946,60 +1041,63 @@ def main() -> int:
             tmp_ctx = tempfile.TemporaryDirectory(prefix="wmz_restore_")
             base_cache = Path(tmp_ctx.name)
 
-        if args.tag == "latest" and not args.list:
-            pending = load_restore_state(dest_dir / ".weimingzi-restore.json").get("in_progress")
-            if pending:
-                positions = [i for i, (_, t) in enumerate(targets) if t == pending["tag"]]
-                if not positions:
-                    raise RuntimeError(f"Interrupted release {pending['tag']} is outside current index; resume it with --tag")
-                targets = targets[positions[0]:]
+        with restore_to_destination(dest_dir, list_only=args.list) as dest_dir:
+            if args.tag == "latest" and not args.list:
+                pending = load_restore_state(dest_dir / ".weimingzi-restore.json").get("in_progress")
+                if pending:
+                    positions = [i for i, (_, t) in enumerate(targets) if t == pending["tag"]]
+                    if not positions:
+                        raise RuntimeError(f"Interrupted release {pending['tag']} is outside current index; resume it with --tag")
+                    targets = targets[positions[0]:]
 
-        # Resolve and validate all control metadata before modifying destination data.
-        for _, target_tag in targets:
-            control_dir = base_cache / target_tag
-            control_dir.mkdir(parents=True, exist_ok=True)
-            control_path = control_dir / "MANIFEST.json"
-            if not control_path.is_file():
-                download_file(f"https://github.com/{args.repo}/releases/download/{target_tag}/MANIFEST.json", control_path)
-            if target_tag in MANIFEST_PINS:
-                verify_file(control_path, MANIFEST_PINS[target_tag])
-            control = validate_manifest(json.loads(control_path.read_text(encoding="utf-8")))
-            if control["tag"] != target_tag:
-                raise ValueError("Manifest tag mismatch")
-            for key in ("base_tag", "parent_tag", "sequence"):
-                expected = RELEASE_ENTRIES.get(target_tag, {}).get(key)
-                if control.get("schema_version") == 2 and expected is not None and control.get(key) != expected:
-                    raise ValueError(f"Manifest/index mismatch for {target_tag}: {key}")
+            # Resolve and validate all control metadata before modifying destination data.
+            for _, target_tag in targets:
+                control_dir = base_cache / target_tag
+                control_dir.mkdir(parents=True, exist_ok=True)
+                control_path = control_dir / "MANIFEST.json"
+                if not control_path.is_file():
+                    download_file(f"https://github.com/{args.repo}/releases/download/{target_tag}/MANIFEST.json", control_path)
+                if target_tag in MANIFEST_PINS:
+                    verify_file(control_path, MANIFEST_PINS[target_tag])
+                control = validate_manifest(json.loads(control_path.read_text(encoding="utf-8")))
+                if control["tag"] != target_tag:
+                    raise ValueError("Manifest tag mismatch")
+                for key in ("base_tag", "parent_tag", "sequence"):
+                    expected = RELEASE_ENTRIES.get(target_tag, {}).get(key)
+                    if control.get("schema_version") == 2 and expected is not None and control.get(key) != expected:
+                        raise ValueError(f"Manifest/index mismatch for {target_tag}: {key}")
 
-        total_archives = 0
-        total_files = 0
-        for mod_hint, tag in targets:
-            work_dir = base_cache / tag
-            mod_filter = [mod_hint] if mod_hint else explicit_module_filter
-            arc_cnt, file_cnt = restore_single_release(
-                repo=args.repo,
-                tag=tag,
-                work_dir=work_dir,
-                dest_dir=dest_dir,
-                preset=args.preset,
-                groups=args.groups,
-                modules=mod_filter,
-                tiers=args.tiers,
-                online=True,
-                skip_verify=args.skip_verify,
-                list_only=args.list,
-            )
-            total_archives += arc_cnt
-            total_files += file_cnt
+            total_archives = 0
+            total_files = 0
+            applied = False
+            for mod_hint, tag in targets:
+                work_dir = base_cache / tag
+                mod_filter = [mod_hint] if mod_hint else explicit_module_filter
+                result = _restore_single_release_locked(
+                    repo=args.repo,
+                    tag=tag,
+                    work_dir=work_dir,
+                    dest_dir=dest_dir,
+                    preset=args.preset,
+                    groups=args.groups,
+                    modules=mod_filter,
+                    tiers=args.tiers,
+                    online=True,
+                    skip_verify=args.skip_verify,
+                    list_only=args.list,
+                )
+                total_archives += result.archive_count
+                total_files += result.extracted_file_count
+                applied = applied or result.status == "applied"
 
-        if not args.list:
-            if total_archives == 0:
-                return 1
-            print(
-                f"Restore complete: {total_archives} archive(s), {total_files:,} file(s) "
-                f"restored under {dest_dir / 'data'}"
-            )
-        return 0
+            if not args.list:
+                if not applied:
+                    return 1
+                print(
+                    f"Restore complete: {total_archives} archive(s), {total_files:,} file(s) "
+                    f"restored under {dest_dir / 'data'}"
+                )
+            return 0
     except urllib.error.HTTPError as e:
         print(
             f"HTTP error {e.code} while accessing GitHub Releases: {e.url}",
