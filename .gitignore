@@ -26,6 +26,8 @@ cookies/
 # Restored archive data & release staging (hosted via GitHub Releases)
 data/
 release_dist/
+.state/
+.weimingzi-restore.json
 
 # Logs & temporary files
 *.log

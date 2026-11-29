@@ -24,7 +24,14 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
+from contextlib import closing
 from pathlib import Path
+
+from archive_common import GROUPS, atomic_write_json, validate_manifest, load_release_index
+
+MANIFEST_PINS: dict[str, str] = {}
+RELEASE_ENTRIES: dict[str, dict] = {}
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "chosenecho/weimingzi_archive"
@@ -151,70 +158,91 @@ def fetch_json_with_retry(url: str) -> object:
     raise last_err
 
 
-def resolve_latest_tags_by_module(
-    repo: str,
-    requested_modules: list[str],
-    include_deltas: bool = True,
-) -> list[tuple[str, str]]:
-    """Resolve newest non-draft base release + applicable delta releases per module."""
-    releases = fetch_json_with_retry(
-        f"https://api.github.com/repos/{repo}/releases?per_page=50"
-    )
-    if not isinstance(releases, list):
-        raise RuntimeError(f"Unexpected GitHub releases API response for {repo}")
+def fetch_remote_index(repo: str) -> dict | None:
+    """Contents endpoint uses the repository default branch, never a stale checkout."""
+    url = f"https://api.github.com/repos/{repo}/contents/catalog/releases.json"
+    try:
+        import base64
+        result = fetch_json_with_retry(url)
+        if isinstance(result, dict) and result.get("encoding") == "base64":
+            result = json.loads(base64.b64decode(result["content"]).decode("utf-8"))
+        return load_release_index(result)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
 
-    resolved: list[tuple[str, str]] = []
-    for mod in requested_modules:
-        prefixes = MODULE_BASE_PREFIXES[mod]
-        base_candidates: list[tuple[str, int, str, str]] = []
-        for r in releases:
-            if not isinstance(r, dict) or r.get("draft"):
-                continue
-            tag = str(r.get("tag_name") or "")
-            if not tag.startswith(prefixes):
-                continue
-            m_range = BASE_RANGE_TAG_RE.match(tag)
-            m_legacy = LEGACY_BASE_TAG_RE.match(tag)
-            if m_range:
-                end_date = m_range.group(2)
-                rev = int(m_range.group(3) or 1)
-            elif m_legacy:
-                end_date = m_legacy.group(1)
-                rev = int(m_legacy.group(2) or 1)
-            else:
-                continue
-            pub_at = str(r.get("published_at") or r.get("created_at") or "")
-            base_candidates.append((end_date, rev, tag, pub_at))
 
-        if not base_candidates:
+def fetch_release_manifest(repo: str, tag: str) -> dict:
+    return validate_manifest(fetch_json_with_retry(
+        f"https://github.com/{repo}/releases/download/{tag}/MANIFEST.json"))
+
+
+def resolve_latest_tags_by_module(repo, requested_modules, include_deltas=True):
+    MANIFEST_PINS.clear()
+    RELEASE_ENTRIES.clear()
+    index = fetch_remote_index(repo)
+    if index is not None:
+        resolved = []
+        for module in requested_modules:
+            if module not in index["streams"]:
+                raise RuntimeError(f"Missing release stream: {module}")
+            stream = index["streams"][module]
+            entries = [stream["base"]] + (stream.get("deltas", []) if include_deltas else [])
+            for entry in entries:
+                MANIFEST_PINS[entry["tag"]] = entry["manifest_sha256"]
+                RELEASE_ENTRIES[entry["tag"]] = entry
+                resolved.append((module, entry["tag"]))
+        return resolved
+
+    releases = []
+    page = 1
+    while True:
+        batch = fetch_json_with_retry(f"https://api.github.com/repos/{repo}/releases?per_page=50&page={page}")
+        if not isinstance(batch, list):
+            raise RuntimeError("Unexpected releases response")
+        releases.extend(r for r in batch if isinstance(r, dict) and not r.get("draft") and not r.get("prerelease"))
+        if len(batch) < 50:
+            break
+        page += 1
+    resolved = []
+    for module in requested_modules:
+        bases = [r for r in releases if str(r.get("tag_name", "")).startswith(MODULE_BASE_PREFIXES[module])]
+        if not bases:
+            raise RuntimeError(f"No published base for {module}")
+        base = max(bases, key=lambda r: (r.get("published_at") or r.get("created_at") or "", r["tag_name"]))["tag_name"]
+        resolved.append((module, base))
+        if not include_deltas:
             continue
-
-        base_date, _, base_tag, base_pub = max(base_candidates, key=lambda x: (x[0], x[1], x[2]))
-        resolved.append((mod, base_tag))
-
-        if include_deltas:
-            dprefix = MODULE_DELTA_PREFIX[mod]
-            delta_candidates: list[tuple[str, str, int, str]] = []
-            for r in releases:
-                if not isinstance(r, dict) or r.get("draft"):
-                    continue
-                tag = str(r.get("tag_name") or "")
-                if not tag.startswith(dprefix):
-                    continue
-                m = DELTA_TAG_RE.match(tag)
-                if not m:
-                    continue
-                d_start, d_end, d_rev = m.group(1), m.group(2), int(m.group(3) or 1)
-                d_pub = str(r.get("published_at") or r.get("created_at") or "")
-                if d_end > base_date or (d_end == base_date and d_pub >= base_pub):
-                    delta_candidates.append((d_start, d_end, d_rev, tag))
-            for _, _, _, dtag in sorted(delta_candidates):
-                resolved.append((mod, dtag))
-
-    if not resolved:
-        raise RuntimeError(
-            f"No published releases found on {repo} for module(s): {', '.join(requested_modules)}"
-        )
+        candidates = []
+        for release in releases:
+            tag = str(release.get("tag_name", ""))
+            if not tag.startswith(MODULE_DELTA_PREFIX[module]):
+                continue
+            manifest = fetch_release_manifest(repo, tag)
+            if manifest.get("base_tag") == base:
+                candidates.append((release, manifest))
+            elif not manifest.get("base_tag"):
+                raise RuntimeError(f"Legacy delta {tag} lacks dependency evidence; use --tag explicitly")
+        explicit = [m for _, m in candidates if m.get("parent_tag")]
+        if explicit and len(explicit) != len(candidates):
+            raise RuntimeError("Mixed implicit and explicit delta dependencies; use a release index")
+        previous = base
+        if explicit:
+            for manifest in sorted(explicit, key=lambda m: m["sequence"]):
+                expected = len([t for mod, t in resolved if mod == module])
+                if manifest["parent_tag"] != previous or manifest["sequence"] != expected:
+                    raise RuntimeError(f"Broken delta dependency at {manifest['tag']}")
+                resolved.append((module, manifest["tag"]))
+                RELEASE_ENTRIES[manifest["tag"]] = manifest
+                previous = manifest["tag"]
+        else:
+            # v1 base_tag proves base membership, but not ordering between multiple deltas.
+            if len(candidates) > 1:
+                raise RuntimeError("Multiple v1 deltas lack parent/sequence evidence; use --tag explicitly")
+            for _, manifest in candidates:
+                resolved.append((module, manifest["tag"]))
+                RELEASE_ENTRIES[manifest["tag"]] = dict(manifest, parent_tag=base, sequence=1)
     return resolved
 
 
@@ -380,6 +408,8 @@ def safe_extract_tar_gz(archive_path: Path, dest_dir: Path) -> tuple[int, list[s
     with tarfile.open(archive_path, mode="r:gz") as tf:
         members = tf.getmembers()
         for m in members:
+            if '\\' in m.name or ':' in m.name or any(ord(c) < 32 for c in m.name):
+                raise RuntimeError(f"Invalid portable archive path: {m.name!r}")
             if m.islnk() or m.issym() or m.isdev():
                 raise RuntimeError(
                     f"Refusing unsafe link/device member '{m.name}' in {archive_path.name}"
@@ -400,100 +430,129 @@ def safe_extract_tar_gz(archive_path: Path, dest_dir: Path) -> tuple[int, list[s
     return extracted, extracted_paths
 
 
-def merge_delta_sqlite_db(delta_rel: str, dest_dir: Path, module: str) -> str:
-    """Merge an extracted delta SQLite DB into the base DB if present."""
+def _columns(connection, table):
+    return [row[1] for row in connection.execute(f'PRAGMA table_info("{table}")')]
+
+
+def validate_sqlite(path, module, db_schema_version=1):
+    if db_schema_version != 1:
+        raise ValueError(f"Unsupported DB schema: {db_schema_version}")
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as con:
+        if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise ValueError(f"Corrupt database: {path.name}")
+        required = {"media_items": {"source_group", "video_id", "video_path"}} if module == "asr" else {
+            "videos": {"target_id", "video_id"}, "comments": {"target_id", "carrier_kind", "oid", "rpid"}}
+        for table, columns in required.items():
+            if not columns.issubset(_columns(con, table)):
+                raise ValueError(f"Unsupported database schema: {table}")
+        for (table,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+            escaped = table.replace('"', '""')
+            for group_column in ("source_group", "target_id"):
+                if group_column not in _columns(con, escaped):
+                    continue
+                if con.execute(f'SELECT 1 FROM "{escaped}" WHERE "{group_column}" IS NULL OR "{group_column}" NOT IN (?,?) LIMIT 1', tuple(sorted(GROUPS))).fetchone():
+                    raise ValueError(f"Unexpected creator in database table: {table}")
+
+
+def _comment_carriers(changes):
+    carriers = set()
+    for change in changes or []:
+        key = str(change.get("entity_key", "")).split(":", 3)
+        if len(key) == 4 and key[1] == "comments":
+            carriers.add((key[0], key[2], key[3]))
+        elif change.get("entity_type", change.get("type")) == "comments":
+            carriers.add((change["group"], change["carrier_kind"], str(change.get("oid", change.get("item_id")))))
+    return carriers
+
+
+def merge_delta_sqlite_db(delta_rel, dest_dir, module, changes=None, groups=None):
+    """Apply an entire DB delta in one transaction; errors leave the base unchanged."""
     delta_path = dest_dir / delta_rel
-    if not delta_path.is_file():
-        return f"Delta DB not found at {delta_rel}"
-
-    if module == "asr":
-        base_path = dest_dir / "data" / "db" / "asr_pipeline.db"
-        if not base_path.is_file():
-            return f"Standalone delta DB saved at {delta_rel} (base asr_pipeline.db not present)"
-        scon = sqlite3.connect(f"file:{delta_path}?mode=ro", uri=True)
-        dcon = sqlite3.connect(str(base_path))
-        try:
-            scols = [r[1] for r in scon.execute("PRAGMA table_info(media_items)").fetchall()]
-            dcols = [r[1] for r in dcon.execute("PRAGMA table_info(media_items)").fetchall()]
-            common = [c for c in scols if c in dcols and c != "id"]
-            rows = scon.execute(f"SELECT {','.join(common)} FROM media_items").fetchall()
-            grp_i = common.index("source_group")
-            vid_i = common.index("video_id")
-            vpath_i = common.index("video_path")
-            ph = ",".join("?" for _ in common)
-            for r in rows:
-                dcon.execute(
-                    "DELETE FROM media_items WHERE (source_group = ? AND video_id = ?) OR video_path = ?",
-                    (r[grp_i], r[vid_i], r[vpath_i]),
-                )
-                dcon.execute(
-                    f"INSERT INTO media_items({','.join(common)}) VALUES ({ph})", r
-                )
-            dcon.commit()
-            return f"Merged delta DB -> data/db/asr_pipeline.db (+{len(rows)} media_items)"
-        finally:
-            dcon.close()
-            scon.close()
-
-    if module == "archive":
-        base_path = dest_dir / "data" / "db" / "biliyt.db"
-        if not base_path.is_file():
-            return f"Standalone delta DB saved at {delta_rel} (base biliyt.db not present)"
-        scon = sqlite3.connect(f"file:{delta_path}?mode=ro", uri=True)
-        dcon = sqlite3.connect(str(base_path))
-        try:
-            counts: list[str] = []
-            for tbl in ("videos", "dynamics", "articles", "comments", "favorites", "favorite_items"):
-                scols = [r[1] for r in scon.execute(f'PRAGMA table_info("{tbl}")').fetchall()]
-                dcols = [r[1] for r in dcon.execute(f'PRAGMA table_info("{tbl}")').fetchall()]
-                if not scols or not dcols:
+    base_path = dest_dir / "data/db" / ("asr_pipeline.db" if module == "asr" else "biliyt.db")
+    validate_sqlite(delta_path, module)
+    if not base_path.is_file():
+        return f"Standalone delta DB saved at {delta_rel}; incomplete restore (base missing)"
+    validate_sqlite(base_path, module)
+    source = sqlite3.connect(f"{delta_path.resolve().as_uri()}?mode=ro", uri=True)
+    target = sqlite3.connect(str(base_path))
+    try:
+        target.execute("BEGIN IMMEDIATE")
+        tables = ("media_items",) if module == "asr" else (
+            "profiles", "profile_snapshots", "videos", "dynamics", "articles", "comments", "favorites", "favorite_items", "search_fts")
+        if module == "archive":
+            if _columns(target, "search_fts"):
+                for entity_table, item_column, entity_kinds in (
+                    ("videos", "video_id", ("video", "subtitle")),
+                    ("dynamics", "dynamic_id", ("dynamic",)),
+                    ("articles", "cv_id", ("article",)),
+                ):
+                    if not _columns(source, entity_table):
+                        continue
+                    for group, item_id in source.execute(f'SELECT target_id,{item_column} FROM {entity_table}'):
+                        if groups and group not in groups:
+                            continue
+                        for entity_kind in entity_kinds:
+                            target.execute("DELETE FROM search_fts WHERE target_id=? AND kind=? AND item_id=?", (group, entity_kind, item_id))
+            carriers = _comment_carriers(changes)
+            if not carriers:
+                carriers = set(source.execute("SELECT DISTINCT target_id,carrier_kind,oid FROM comments"))
+            for group, kind, oid in carriers:
+                if groups and group not in groups:
                     continue
-                common = [c for c in scols if c in dcols and c != "id"]
-                rows = scon.execute(f'SELECT {",".join(common)} FROM "{tbl}"').fetchall()
-                if not rows:
-                    continue
-                ph = ",".join("?" for _ in common)
-                dcon.executemany(
-                    f'INSERT OR REPLACE INTO "{tbl}"({",".join(common)}) VALUES ({ph})',
-                    rows,
-                )
-                counts.append(f"{tbl}={len(rows)}")
+                # Remove comment search rows by their old comment IDs, including removed comments.
+                if _columns(target, "search_fts"):
+                    prefix = f"{kind}:{oid}:"
+                    target.execute("DELETE FROM search_fts WHERE target_id=? AND kind IN ('comment','comments') AND substr(item_id,1,?)=?", (group, len(prefix), prefix))
+                target.execute("DELETE FROM comments WHERE target_id=? AND carrier_kind=? AND oid=?", (group, kind, oid))
+        keys = {"media_items": ("source_group", "video_id"), "videos": ("target_id", "video_id"),
+                "dynamics": ("target_id", "dynamic_id"), "articles": ("target_id", "cv_id"),
+                "comments": ("target_id", "carrier_kind", "oid", "rpid"), "profiles": ("target_id",),
+                "favorites": ("target_id", "media_id"), "favorite_items": ("target_id", "media_id", "bvid"),
+                "search_fts": ("target_id", "kind", "item_id")}
+        counts = []
+        for table in tables:
+            scols, dcols = _columns(source, table), _columns(target, table)
+            if not scols:
+                continue
+            if not dcols or set(scols) != set(dcols):
+                raise ValueError(f"Incompatible delta/base columns: {table}")
+            columns = [c for c in scols if c != "id"]
+            rows = source.execute(f'SELECT {",".join(columns)} FROM "{table}"').fetchall()
+            group_col = "source_group" if table == "media_items" else "target_id"
+            if groups and group_col in columns:
+                rows = [r for r in rows if r[columns.index(group_col)] in groups]
+            identity = keys.get(table, tuple(columns))
+            for row in rows:
+                where = " AND ".join(f'"{c}" IS ?' for c in identity)
+                target.execute(f'DELETE FROM "{table}" WHERE {where}', tuple(row[columns.index(c)] for c in identity))
+                target.execute(f'INSERT INTO "{table}"({",".join(columns)}) VALUES ({",".join("?" for _ in columns)})', row)
+            counts.append(f"{table}={len(rows)}")
+        target.commit()
+        return f"Merged delta DB -> {base_path.name} ({', '.join(counts)})"
+    except BaseException:
+        target.rollback()
+        raise
+    finally:
+        target.close()
+        source.close()
 
-            # Merge search_fts idempotently by (target_id, kind, item_id)
-            fts_cols = [
-                "target_id",
-                "kind",
-                "item_id",
-                "display_title",
-                "title",
-                "body",
-                "published_at",
-                "source_url",
-            ]
-            fts_rows = scon.execute(
-                f"SELECT {','.join(fts_cols)} FROM search_fts"
-            ).fetchall()
-            if fts_rows:
-                ph = ",".join("?" for _ in fts_cols)
-                for r in fts_rows:
-                    dcon.execute(
-                        "DELETE FROM search_fts WHERE target_id = ? AND kind = ? AND item_id = ?",
-                        (r[0], r[1], r[2]),
-                    )
-                    dcon.execute(
-                        f"INSERT INTO search_fts({','.join(fts_cols)}) VALUES ({ph})",
-                        r,
-                    )
-                counts.append(f"search_fts={len(fts_rows)}")
 
-            dcon.commit()
-            summary = ", ".join(counts) if counts else "0 rows"
-            return f"Merged delta DB -> data/db/biliyt.db ({summary})"
-        finally:
-            dcon.close()
-            scon.close()
-
-    return f"Delta DB saved at {delta_rel}"
+def validate_asset_paths(paths, asset, release_type):
+    module, group = asset["module"], asset["group"]
+    if asset.get("kind") == "sqlite-db":
+        expected = "data/db/" + ("asr_pipeline.db" if module == "asr" else "biliyt.db")
+        if release_type == "delta":
+            good = lambda p: p.startswith("data/db/deltas/") and p.endswith(".db")
+        else:
+            good = lambda p: p == expected
+    elif module == "asr":
+        good = lambda p: p.startswith(f"data/transcripts/{group}/")
+    else:
+        platform = "bilibili" if group == "bili_23191782" else "youtube"
+        good = lambda p: p.startswith(f"data/archive/{platform}/{group}/")
+    for path in paths:
+        if not good(path):
+            raise ValueError(f"Asset {asset['name']} does not own path {path}")
 
 
 def verify_file(path: Path, expected_sha256: str) -> None:
@@ -502,6 +561,45 @@ def verify_file(path: Path, expected_sha256: str) -> None:
         raise RuntimeError(
             f"SHA-256 mismatch for {path.name}: expected {expected_sha256}, got {actual}"
         )
+
+
+def load_restore_state(path):
+    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"schema_version": 1, "releases": {}}
+    if not isinstance(state, dict) or state.get("schema_version") != 1 or not isinstance(state.get("releases"), dict):
+        raise ValueError("Unsupported restore state schema")
+    def scope_valid(scope):
+        return (isinstance(scope, dict) and scope.get("preset") in ("light", "media", "raw", "full", "db")
+                and isinstance(scope.get("groups"), list) and all(isinstance(g, str) for g in scope["groups"]) and set(scope["groups"]).issubset({"bili_23191782", "yt_wujixuanshi"})
+                and isinstance(scope.get("tiers"), list) and all(isinstance(t, str) for t in scope["tiers"]) and set(scope["tiers"]).issubset({"light", "images", "raw", "full", "db"}))
+    for tag, record in state["releases"].items():
+        if not isinstance(record, dict) or not re.fullmatch(r"[a-zA-Z0-9._-]+", tag):
+            raise ValueError("Invalid restore state release")
+        if not re.fullmatch(r"[a-f0-9]{64}", str(record.get("manifest_sha256", ""))):
+            raise ValueError("Invalid restore state manifest digest")
+        if record.get("db_schema_version") != 1 or not isinstance(record.get("scopes"), list) or not all(scope_valid(scope) for scope in record["scopes"]):
+            raise ValueError("Invalid restore state scope/schema")
+        if not isinstance(record.get("assets"), dict) or not all(re.fullmatch(r"[a-f0-9]{64}", str(v)) for v in record["assets"].values()):
+            raise ValueError("Invalid restore state assets")
+        files = record.get("files", [])
+        if not isinstance(files, list) or any(not isinstance(rel, str) or not rel.startswith("data/") or '\\' in rel or ':' in rel or '..' in rel.split('/') for rel in files):
+            raise ValueError("Invalid restore state file paths")
+    pending = state.get("in_progress")
+    if pending is not None and (not isinstance(pending, dict) or pending.get("step") not in ("prepare", "apply")
+        or not re.fullmatch(r"[a-zA-Z0-9._-]+", str(pending.get("tag", "")))
+        or not re.fullmatch(r"[a-f0-9]{64}", str(pending.get("manifest_sha256", ""))) or not scope_valid(pending.get("scope"))):
+        raise ValueError("Invalid in-progress restore state")
+    return state
+
+
+def invalidate_descendants(state, tag):
+    invalidated = {tag}
+    while True:
+        descendants = {t for t, record in state["releases"].items() if record.get("parent_tag") in invalidated}
+        if descendants.issubset(invalidated):
+            break
+        invalidated.update(descendants)
+    for stale in invalidated:
+        state["releases"].pop(stale, None)
 
 
 def restore_single_release(
@@ -518,6 +616,8 @@ def restore_single_release(
     skip_verify: bool,
     list_only: bool,
 ) -> tuple[int, int]:
+    if groups and not set(groups).issubset({"bili_23191782", "yt_wujixuanshi"}):
+        raise ValueError("Unknown creator group")
     base_url = (
         f"https://github.com/{repo}/releases/download/{tag}" if online else None
     )
@@ -539,7 +639,17 @@ def restore_single_release(
     if not skip_verify and "MANIFEST.json" in checksums:
         verify_file(manifest_path, checksums["MANIFEST.json"])
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = validate_manifest(json.loads(manifest_path.read_text(encoding="utf-8")))
+    actual_tag = manifest["tag"]
+    if online and actual_tag != tag:
+        raise ValueError(f"Manifest tag mismatch: {actual_tag} != {tag}")
+    if tag in MANIFEST_PINS:
+        verify_file(manifest_path, MANIFEST_PINS[tag])
+    entry = RELEASE_ENTRIES.get(tag, {})
+    if manifest.get("schema_version") == 2:
+        for key in ("base_tag", "parent_tag", "sequence"):
+            if key in entry and manifest.get(key) != entry[key]:
+                raise ValueError(f"Manifest/index mismatch: {key}")
     assets = select_assets(manifest, preset, groups, modules, tiers)
     if not assets:
         print(
@@ -548,7 +658,8 @@ def restore_single_release(
             + ".",
             file=sys.stderr,
         )
-        return 0, 0
+        if list_only:
+            return 0, 0
 
     total_dl = sum(a["archive_bytes"] for a in assets)
     total_raw = sum(a["raw_bytes"] for a in assets)
@@ -563,43 +674,113 @@ def restore_single_release(
         )
 
     if list_only:
+        dependency = manifest.get("parent_tag") or entry.get("parent_tag") or manifest.get("base_tag")
+        print(f"    dependency={dependency or '-'}; manifest_sha256={sha256_file(manifest_path)}")
         return len(assets), 0
 
+    state_path = dest_dir / ".weimingzi-restore.json"
+    state = load_restore_state(state_path)
+    scope = {"preset": preset, "groups": sorted(groups or ["bili_23191782", "yt_wujixuanshi"]),
+             "tiers": sorted(tiers or {"light": ["light"], "media": ["light", "images"], "raw": ["light", "raw", "full"], "full": ["light", "images", "raw", "full"], "db": ["db"]}[preset])}
+    if (any(a.get("kind") == "sqlite-db" for a in assets) or "light" in scope["tiers"]) and "db" not in scope["tiers"]:
+        scope["tiers"].append("db")
+        scope["tiers"].sort()
+    digest = sha256_file(manifest_path)
+    prior = state["releases"].get(actual_tag, {})
+    if prior and prior.get("manifest_sha256") != digest:
+        raise ValueError("Restore manifest differs from recorded immutable release")
+    pending = state.get("in_progress")
+    if pending and (pending["tag"] != actual_tag or pending["scope"] != scope or pending["manifest_sha256"] != digest):
+        raise RuntimeError(f"Resume interrupted release {pending['tag']} with the same preset/groups/tiers before another restore")
+    dependency = manifest.get("parent_tag") or entry.get("parent_tag") or manifest.get("base_tag")
+    standalone = False
+    if manifest.get("release_type") == "delta":
+        parent = state["releases"].get(dependency, {})
+        if parent:
+            expected_base = manifest.get("base_tag") or entry.get("base_tag")
+            parent_base = parent.get("base_tag") or dependency
+            if expected_base and parent_base != expected_base:
+                raise ValueError("Delta parent belongs to another base")
+            expected_sequence = manifest.get("sequence") or entry.get("sequence")
+            if expected_sequence is not None and expected_sequence != parent.get("sequence", 0) + 1:
+                raise ValueError("Delta sequence does not follow local parent")
+        pin = MANIFEST_PINS.get(dependency)
+        if pin and parent and parent.get("manifest_sha256") != pin:
+            raise ValueError("Parent state manifest digest differs from release index")
+        if parent and any(not (dest_dir / rel).is_file() for rel in parent.get("files", [])):
+            raise RuntimeError("Parent restore files missing; replay parent release")
+        covered = any(set(scope["groups"]).issubset(prior["groups"]) and set(scope["tiers"]).issubset(prior["tiers"])
+                      for prior in parent.get("scopes", []))
+        if not dependency or not covered:
+            plan = f"Required restore plan: base={manifest.get('base_tag', 'unknown')}, parent={dependency or 'unknown'}; use matching preset/groups"
+            if online:
+                raise RuntimeError(plan)
+            standalone = True
+            print(f"[WARN] {plan}. Only saving delta; incomplete restore.", file=sys.stderr)
+    changes = []
+    if manifest.get("changes"):
+        meta = manifest["changes"]
+        change_path = work_dir / meta["name"]
+        if online and not change_path.is_file():
+            download_file(f"{base_url}/{meta['name']}", change_path)
+        verify_file(change_path, meta["sha256"])
+        changes = [json.loads(line) for line in change_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    state["in_progress"] = {"tag": actual_tag, "manifest_sha256": sha256_file(manifest_path), "scope": scope, "step": "prepare"}
+    atomic_write_json(state_path, state)
     total_files = 0
-    for idx, asset in enumerate(assets, 1):
-        name = asset["name"]
-        arc_path = work_dir / name
-        expected_hash = checksums.get(name) or asset.get("sha256")
-
-        if not arc_path.is_file():
-            if base_url is None:
-                raise FileNotFoundError(
-                    f"Missing local archive {arc_path} (offline --src-dir mode)."
-                )
-            print(f"[{idx}/{len(assets)}] Downloading {name}...")
-            download_file(f"{base_url}/{name}", arc_path)
-        else:
-            print(f"[{idx}/{len(assets)}] Using cached {name}")
-
-        if not skip_verify:
-            if not expected_hash:
-                raise RuntimeError(f"No SHA-256 checksum available for {name}")
-            verify_file(arc_path, expected_hash)
-            print("    [OK] SHA-256 verified")
-
-        cnt, extracted_paths = safe_extract_tar_gz(arc_path, dest_dir)
-        total_files += cnt
-        print(f"    [OK] Extracted {cnt:,} file(s) -> {dest_dir}")
-
-        if (
-            manifest.get("release_type") == "delta"
-            and asset.get("kind") == "sqlite-db"
-        ):
-            mod = str(asset.get("module") or "")
-            for relp in extracted_paths:
-                if relp.endswith(".db"):
-                    msg = merge_delta_sqlite_db(relp, dest_dir, mod)
-                    print(f"    [OK] {msg}")
+    # Every archive is checked and staged before any content is promoted.
+    with tempfile.TemporaryDirectory(prefix=".wmz-stage-", dir=dest_dir) as staging:
+        stage_root = Path(staging)
+        staged = []
+        for idx, asset in enumerate(assets, 1):
+            name = asset["name"]
+            arc_path = work_dir / name
+            expected_hash = asset["sha256"]
+            if checksums.get(name) and checksums[name] != expected_hash:
+                raise ValueError(f"Manifest/checksum mismatch for {name}")
+            if not arc_path.is_file():
+                if base_url is None:
+                    raise FileNotFoundError(f"Missing local archive {arc_path}")
+                download_file(f"{base_url}/{name}", arc_path)
+            if not skip_verify:
+                verify_file(arc_path, expected_hash)
+            asset_stage = stage_root / str(idx)
+            asset_stage.mkdir()
+            cnt, paths = safe_extract_tar_gz(arc_path, asset_stage)
+            validate_asset_paths(paths, asset, manifest.get("release_type", "base"))
+            if asset.get("kind") == "sqlite-db":
+                for rel in paths:
+                    validate_sqlite(asset_stage / rel, asset["module"], manifest.get("db_schema_version", 1))
+            staged.append((asset, asset_stage, paths))
+            total_files += cnt
+        state["in_progress"]["step"] = "apply"
+        # Persist invalidation before the first file replacement, including interrupted replays.
+        invalidate_descendants(state, actual_tag)
+        atomic_write_json(state_path, state)
+        for asset, asset_stage, paths in staged:
+            for rel in paths:
+                destination = dest_dir / rel
+                # Reject existing destination symlink escapes as well as archive traversal.
+                if dest_dir.resolve() not in destination.resolve().parents:
+                    raise ValueError(f"Destination escapes root: {rel}")
+                resolved_rel = destination.resolve().relative_to(dest_dir.resolve()).as_posix()
+                validate_asset_paths([resolved_rel], asset, manifest.get("release_type", "base"))
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(asset_stage / rel, destination)
+                if manifest.get("release_type") == "delta" and asset.get("kind") == "sqlite-db" and not standalone:
+                    print(merge_delta_sqlite_db(rel, dest_dir, asset["module"], changes, groups))
+    if not standalone:
+        previous = prior
+        scopes = previous.get("scopes", [])
+        if scope not in scopes:
+            scopes.append(scope)
+        state["releases"][actual_tag] = {"manifest_sha256": sha256_file(manifest_path), "scopes": scopes,
+            "assets": {**previous.get("assets", {}), **{a["name"]: a["sha256"] for a in assets}},
+            "files": sorted(set(previous.get("files", [])) | {rel for _, _, paths in staged for rel in paths}),
+            "sequence": manifest.get("sequence", entry.get("sequence", 1 if dependency else 0)),
+            "db_schema_version": manifest.get("db_schema_version", 1), "base_tag": manifest.get("base_tag"), "parent_tag": dependency}
+    state.pop("in_progress", None)
+    atomic_write_json(state_path, state)
 
     return len(assets), total_files
 
@@ -743,6 +924,31 @@ def main() -> int:
             tmp_ctx = tempfile.TemporaryDirectory(prefix="wmz_restore_")
             base_cache = Path(tmp_ctx.name)
 
+        if args.tag == "latest" and not args.list:
+            pending = load_restore_state(dest_dir / ".weimingzi-restore.json").get("in_progress")
+            if pending:
+                positions = [i for i, (_, t) in enumerate(targets) if t == pending["tag"]]
+                if not positions:
+                    raise RuntimeError(f"Interrupted release {pending['tag']} is outside current index; resume it with --tag")
+                targets = targets[positions[0]:]
+
+        # Resolve and validate all control metadata before modifying destination data.
+        for _, target_tag in targets:
+            control_dir = base_cache / target_tag
+            control_dir.mkdir(parents=True, exist_ok=True)
+            control_path = control_dir / "MANIFEST.json"
+            if not control_path.is_file():
+                download_file(f"https://github.com/{args.repo}/releases/download/{target_tag}/MANIFEST.json", control_path)
+            if target_tag in MANIFEST_PINS:
+                verify_file(control_path, MANIFEST_PINS[target_tag])
+            control = validate_manifest(json.loads(control_path.read_text(encoding="utf-8")))
+            if control["tag"] != target_tag:
+                raise ValueError("Manifest tag mismatch")
+            for key in ("base_tag", "parent_tag", "sequence"):
+                expected = RELEASE_ENTRIES.get(target_tag, {}).get(key)
+                if control.get("schema_version") == 2 and expected is not None and control.get(key) != expected:
+                    raise ValueError(f"Manifest/index mismatch for {target_tag}: {key}")
+
         total_archives = 0
         total_files = 0
         for mod_hint, tag in targets:
@@ -777,6 +983,9 @@ def main() -> int:
             f"HTTP error {e.code} while accessing GitHub Releases: {e.url}",
             file=sys.stderr,
         )
+        return 1
+    except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
+        print(f"Restore failed: {exc}", file=sys.stderr)
         return 1
     finally:
         if tmp_ctx is not None:

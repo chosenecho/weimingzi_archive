@@ -11,7 +11,10 @@ weimingzi_archive/
 ├── CONTENT-RIGHTS.md             # 权利归属与争议处理
 ├── LICENSE                       # 代码与文档 MIT 许可
 ├── catalog/                      # 在线可检索目录（UTF-8 CSV + stats.json）
-│   ├── stats.json
+│   ├── stats.json                 # 统计唯一事实源
+│   ├── releases.json              # 已发布恢复链与 manifest SHA-256
+│   ├── items_asr.jsonl            # ASR 已发布实体摘要
+│   ├── items_archive.jsonl        # 归档实体与评论载体摘要
 │   ├── asr_bili_23191782.csv
 │   ├── asr_yt_wujixuanshi.csv
 │   ├── videos_bili_23191782.csv
@@ -26,10 +29,16 @@ weimingzi_archive/
 ├── docs/
 │   ├── LAYOUT.md                 # 本文件
 │   └── MAINTENANCE.md            # 发版与验收流程
-└── scripts/
-    ├── package_asr.py            # ASR 流打包与发布
-    ├── package_archive.py        # 多平台归档流打包与发布
-    └── restore.py                # 下载、校验与还原
+├── scripts/
+│   ├── package_asr.py            # ASR 流打包与发布
+│   ├── package_archive.py        # 多平台归档流打包与发布
+│   ├── package_delta.py          # 指纹变化检测、增量打包与迁移
+│   ├── archive_common.py         # manifest、发布链、哈希与原子写入
+│   ├── publish_state.py          # 发布事务与远端对账
+│   ├── export_policy.py          # 导出规则与实体摘要
+│   ├── source_snapshot.py        # 固定输入与前后观测复核
+│   └── restore.py                # 下载、校验、依赖检查与事务合并
+└── tests/                        # unittest 临时数据库与故障注入
 ```
 
 ## 2. 还原后的 `data/` 目录
@@ -55,7 +64,7 @@ data/
 - **统一版本标签与标题规范**（同区间修订追加 `-r2`）：
   - **Tag**：`<stream>-<base|delta>-YYYY.MM.DD-YYYY.MM.DD`
     - 全量基线：`asr-base-YYYY.MM.DD-YYYY.MM.DD`、`archive-base-YYYY.MM.DD-YYYY.MM.DD`
-    - 时间段增量：`asr-delta-YYYY.MM.DD-YYYY.MM.DD`、`archive-delta-YYYY.MM.DD-YYYY.MM.DD`（仅打包区间新增文件与 `data/db/deltas/*.db`，不覆写基线库，由 `restore.py` 自动合并）
+    - 时间段增量：`asr-delta-YYYY.MM.DD-YYYY.MM.DD`、`archive-delta-YYYY.MM.DD-YYYY.MM.DD`（打包本次新增或更新的实体及 `data/db/deltas/*.db`，按发布链由 `restore.py` 自动合并；标签日期不决定应用顺序）
   - **Title**：`[ASR · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`、`[归档 · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`
 - **归档格式**：UTF-8 PAX `.tar.gz`，大体积分组按原始体积 ≤ 450 MB 拆分为 `-partXX.tar.gz`，单包严格低于 GitHub Releases 2 GiB 限制，随附 `MANIFEST.json` 与 `SHA256SUMS.txt`。
 - **分包前缀**：
@@ -81,4 +90,28 @@ data/
 | 表名 | 说明 |
 | --- | --- |
 | `media_items` | 转录任务记录，含平台分组、视频 ID、时长、状态与归一化后的输出相对路径 |
-| `pipeline_runs` | 脱敏后的流水线运行统计（已移除服务端 URL 与本机路径） |
+| `pipeline_runs` | 兼容表结构，新导出不复制上游运行记录 |
+
+逻辑 schema v1 的 `media_items` 显式保留现存已发布基线的 33 列形状，供旧基线合并新增量。私服地址、音频本机路径、任务标识与运行诊断清空；未知上游列不复制。任务时间、重试次数、进度及本机文件时间等运行字段不参与内容指纹。
+
+## 5. 发布控制元数据
+
+`catalog/releases.json` 的 `schema_version` 为 1。每条流包含一个 `base` 和按应用顺序排列的 `deltas`。每条记录有 `tag`、`manifest_sha256`；增量还含 `base_tag`、`parent_tag`、连续递增的 `sequence`。新基线替换该流的当前恢复链；旧资产仍可显式按标签获取。
+
+新 manifest 为 `schema_version: 2`，数据库结构另用 `db_schema_version: 1`。增量声明 `base_tag`、`parent_tag`、`sequence`；`changes` 声明 `CHANGES.jsonl` 的名称和 SHA-256；`source_snapshot` 保存规则版本、输入摘要与一致性保证类型。现有资产字段保留，旧 v1 manifest 继续读取。
+
+每个新 Release 的 `CHANGES.jsonl` 是控制文件，不受 preset 过滤，纳入 `SHA256SUMS.txt`。每行保存实体键、内容摘要、文件路径及摘要、变化类型和发布标签；评论以 `group:comments:carrier_kind:oid` 为实体键。评论载体按整组替换，空集合也可表达删除该组旧评论；其他上游暂时缺失的实体不自动删除。
+
+两个 `items_*.jsonl` 首行 `_meta` 声明格式和 `initialized`。后续行按 `entity_key` 排序，包含 `fingerprint_version`、`content_sha256`、`files`、`file_sizes`、`last_release_tag` 及统计字段。未初始化状态必须先从完整已发布恢复结果迁移，或显式选择完整重发，见 [维护流程](MAINTENANCE.md)。
+
+## 6. 本地暂存与恢复状态
+
+以下内容不提交 Git：
+
+- `.state/publication.lock`：三条发布入口共用的进程锁，进程退出后由操作系统释放。
+- `.state/publish/<id>.json`：父提交、资产摘要、阶段与发布提交。
+- `.state/publish/<id>/metadata/`：待发布目录；写入正式目录前先在此准备。
+- `release_dist/<tag>/inputs/`：冻结的数据库与文件；`metadata/` 是可审阅的目录副本。
+- `<dest>/.weimingzi-restore.json`：已应用版本、实际范围、资产摘要及进行中的操作。文件丢失后不能仅凭数据库存在就认定依赖已完成。
+
+恢复先解压到临时目录，检查模块、分组和数据库路径归属，再应用文件与数据库。恢复日志先失效受影响的后继状态，成功后记录本次范围；中断只能重放相同版本与范围。数据库合并出错会回滚。文件写入与数据库事务之间没有共同原子提交，日志承担重放协调。
