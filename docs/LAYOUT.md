@@ -15,8 +15,11 @@ weimingzi_archive/
 │   ├── releases.json              # 已发布恢复链与 manifest SHA-256
 │   ├── items_asr.jsonl            # ASR 已发布实体摘要
 │   ├── items_archive.jsonl        # 归档实体与评论载体摘要
+│   ├── items_polished.jsonl       # 润色精校已发布实体摘要
 │   ├── asr_bili_23191782.csv
 │   ├── asr_yt_wujixuanshi.csv
+│   ├── polished_bili_23191782.csv
+│   ├── polished_yt_wujixuanshi.csv
 │   ├── videos_bili_23191782.csv
 │   ├── videos_yt_wujixuanshi.csv
 │   ├── dynamics_bili_23191782.csv
@@ -25,13 +28,16 @@ weimingzi_archive/
 │   ├── asr-base-YYYY.MM.DD-YYYY.MM.DD/
 │   ├── asr-delta-YYYY.MM.DD-YYYY.MM.DD/
 │   ├── archive-base-YYYY.MM.DD-YYYY.MM.DD/
-│   └── archive-delta-YYYY.MM.DD-YYYY.MM.DD/
+│   ├── archive-delta-YYYY.MM.DD-YYYY.MM.DD/
+│   ├── polished-base-YYYY.MM.DD-YYYY.MM.DD/
+│   └── polished-delta-YYYY.MM.DD-YYYY.MM.DD/
 ├── docs/
 │   ├── LAYOUT.md                 # 本文件
 │   └── MAINTENANCE.md            # 发版与验收流程
 ├── scripts/
 │   ├── package_asr.py            # ASR 流打包与发布
 │   ├── package_archive.py        # 多平台归档流打包与发布
+│   ├── package_polished.py       # 润色精校流打包与发布
 │   ├── package_delta.py          # 指纹变化检测、增量打包与迁移
 │   ├── archive_common.py         # manifest、发布链、哈希与原子写入
 │   ├── publish_state.py          # 发布事务与远端对账
@@ -50,11 +56,15 @@ data/
 ├── db/
 │   ├── asr_pipeline.db           # ASR 状态库（相对路径，已脱敏）
 │   ├── biliyt.db                 # 多平台合并库（相对路径，已脱敏，含 FTS5）
+│   ├── polished.db               # 润色精校轻量索引库（相对路径，已脱敏）
 │   └── deltas/                   # 时间段增量库（restore.py 自动合入上述基线库）
-├── transcripts/                  # 来自 asr-v* 与 asr-delta-*
+├── transcripts/                  # 来自 asr-base-* 与 asr-delta-*
 │   ├── bili_23191782/            # *.txt / *.srt / *.json（词级时间戳）
 │   └── yt_wujixuanshi/           # *.txt / *.srt
-└── archive/                      # 来自 archive-v* 与 archive-delta-*
+├── polished/                     # 来自 polished-base-* 与 polished-delta-*
+│   ├── bili_23191782/            # *.md（文件头含 `# 标题`，与 transcripts 同名一一对应）
+│   └── yt_wujixuanshi/           # *.md（文件头含 `# 标题`，与 transcripts 同名一一对应）
+└── archive/                      # 来自 archive-base-* 与 archive-delta-*
     ├── bilibili/bili_23191782/   # profile、dynamics/、articles/、videos/、comments/、images/
     └── youtube/yt_wujixuanshi/   # videos/（.info.json、平台 .srt、封面）
 ```
@@ -63,12 +73,13 @@ data/
 
 - **统一版本标签与标题规范**（同区间修订追加 `-r2`）：
   - **Tag**：`<stream>-<base|delta>-YYYY.MM.DD-YYYY.MM.DD`
-    - 全量基线：`asr-base-YYYY.MM.DD-YYYY.MM.DD`、`archive-base-YYYY.MM.DD-YYYY.MM.DD`
-    - 时间段增量：`asr-delta-YYYY.MM.DD-YYYY.MM.DD`、`archive-delta-YYYY.MM.DD-YYYY.MM.DD`（打包本次新增或更新的实体及 `data/db/deltas/*.db`，按发布链由 `restore.py` 自动合并；标签日期不决定应用顺序）
-  - **Title**：`[ASR · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`、`[归档 · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`
+    - 全量基线：`asr-base-YYYY.MM.DD-YYYY.MM.DD`、`archive-base-YYYY.MM.DD-YYYY.MM.DD`、`polished-base-YYYY.MM.DD-YYYY.MM.DD`
+    - 时间段增量：`asr-delta-YYYY.MM.DD-YYYY.MM.DD`、`archive-delta-YYYY.MM.DD-YYYY.MM.DD`、`polished-delta-YYYY.MM.DD-YYYY.MM.DD`（打包本次新增或更新的实体及 `data/db/deltas/*.db`，按发布链由 `restore.py` 自动合并；标签日期不决定应用顺序）
+  - **Title**：`[ASR · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`、`[归档 · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`、`[润色 · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`
 - **归档格式**：UTF-8 PAX `.tar.gz`，大体积分组按原始体积 ≤ 450 MB 拆分为 `-partXX.tar.gz`，单包严格低于 GitHub Releases 2 GiB 限制，随附 `MANIFEST.json` 与 `SHA256SUMS.txt`。
 - **分包前缀**：
   - `asr-<group>-text.tar.gz`（`light`）、`asr-<group>-json-partXX.tar.gz`（`full`）、`asr-pipeline-db.tar.gz`（`light` / `sqlite-db`）
+  - `polished-<group>-md.tar.gz`（`light` / `markdown`）、`polished-meta-db.tar.gz`（`light` / `sqlite-db`）
   - `archive-<group>-md.tar.gz`（`light`）、`archive-biliyt-db.tar.gz`（`light` / `sqlite-db`）、`archive-<group>-images[-partXX].tar.gz`（`images`）、`archive-<group>-{meta-json,platform-srt,comments-json-partXX,raw}.tar.gz`（`raw`）
 - **排除项**：`.mp4`/`.mkv`/`.m4a` 等音视频文件、中间缓存、`sync_runs` 本地运行日志、Cookies/配置文件及任何非白名单创作者数据。
 
@@ -93,6 +104,12 @@ data/
 | `pipeline_runs` | 兼容表结构，新导出不复制上游运行记录 |
 
 逻辑 schema v1 的 `media_items` 显式保留现存已发布基线的 33 列形状，供旧基线合并新增量。私服地址、音频本机路径、任务标识与运行诊断清空；未知上游列不复制。任务时间、重试次数、进度及本机文件时间等运行字段不参与内容指纹。
+
+### `data/db/polished.db`
+
+| 表名 | 说明 |
+| --- | --- |
+| `polished_documents` | 润色精校文档索引表，以 `(source_group, video_id)` 唯一标识，记录标题、日期、原 ASR 路径、成稿 `.md` 相对路径与 SHA-256、润色状态、模型标识、字数及审校/修订计数（不导出本机路径、运行日志或中间轮次草稿） |
 
 ## 5. 发布控制元数据
 

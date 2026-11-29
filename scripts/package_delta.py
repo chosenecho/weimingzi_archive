@@ -2150,11 +2150,35 @@ def update_readme_snapshot_section(repo_root: Path, stats: dict) -> None:
         lines.append(
             f"| **多平台归档** (`archive`) | 增量 [`{dtag}`](https://github.com/{repo}/releases/tag/{dtag}) | {span} | 时间段新增视频/动态/专栏/评论与增量 FTS5 库（压缩 {sz}） | [`MANIFEST`](manifests/{dtag}/MANIFEST.json) |"
         )
+    pol = stats.get("modules", {}).get("polished")
+    if isinstance(pol, dict) and pol.get("latest_tag"):
+        pol_base = pol["latest_tag"]
+        pol_deltas = pol.get("delta_tags") or []
+        pol_groups = pol.get("groups") or {}
+        pb = pol_groups.get("bili_23191782", {})
+        py = pol_groups.get("yt_wujixuanshi", {})
+        pol_span = f"{pol.get('content_date_min', '2017-12-14')} ~ {pol.get('content_date_max', '?')}"
+        lines.append(
+            f"| **润色精校** (`polished`) | 基线 [`{pol_base}`](https://github.com/{repo}/releases/tag/{pol_base}) | {pol_span} | "
+            f"B 站 {pb.get('md_files', 0):,} 篇 + YouTube {py.get('md_files', 0):,} 篇（共 {pol.get('total_md_files', 0):,} 份 `# 标题` Markdown 成稿 / {pol.get('total_output_chars', 0):,} 字、`polished.db`） | "
+            f"[`polished_bili`](catalog/polished_bili_23191782.csv) · [`polished_yt`](catalog/polished_yt_wujixuanshi.csv) · [`MANIFEST`](manifests/{pol_base}/MANIFEST.json) |"
+        )
+        for dtag in pol_deltas:
+            span, sz = manifest_range_and_size(dtag)
+            lines.append(
+                f"| **润色精校** (`polished`) | 增量 [`{dtag}`](https://github.com/{repo}/releases/tag/{dtag}) | {span} | 时间段新增或更新的润色成稿与增量索引库（压缩 {sz}） | [`MANIFEST`](manifests/{dtag}/MANIFEST.json) |"
+            )
     lines.append("")
+    pol_summary = ""
+    if isinstance(pol, dict) and pol.get("latest_tag"):
+        pol_summary = (
+            f"；润色精校共 **{pol.get('total_md_files', 0):,} 份 Markdown（{pol.get('total_db_records', 0):,} 条记录 / "
+            f"{pol.get('total_output_chars', 0):,} 字）**（`{pol.get('content_date_min', '2017-12-14')} ~ {pol.get('content_date_max', '?')}`）"
+        )
     lines.append(
         f"> 累计覆盖（基线 + 增量）：ASR 共 **{asr['total_db_records']:,} 条 / {asr['total_duration_hours']:,.2f}h**（`2017-12-14 ~ {asr['content_date_max']}`）；"
-        f"多平台归档共 **{arc['total_videos']:,} 条视频、{arc['total_dynamics']:,} 条动态、{arc['total_articles']:,} 篇专栏、{arc['total_comments']:,} 条精选评论**。"
-        "完整统计见 [`catalog/stats.json`](catalog/stats.json)。"
+        f"多平台归档共 **{arc['total_videos']:,} 条视频、{arc['total_dynamics']:,} 条动态、{arc['total_articles']:,} 篇专栏、{arc['total_comments']:,} 条精选评论**"
+        f"{pol_summary}。完整统计见 [`catalog/stats.json`](catalog/stats.json)。"
     )
     lines.append(README_TABLE_END)
 

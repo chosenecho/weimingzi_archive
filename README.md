@@ -17,8 +17,8 @@ cd weimingzi_archive
 # 1. 查看最新全量快照 + 增量补充包与体积（不下载）
 python scripts/restore.py --preset full --list
 
-# 2. 推荐：一键还原双流全量 + 最新增量轻量包（约 345.40 MiB，自动合并 SQLite 增量库）
-#    输出到 data/：全部 ASR .txt/.srt + 可读 Markdown + 脱敏 SQLite 库
+# 2. 推荐：一键还原三流全量 + 最新增量轻量包（约 369.21 MiB，自动合并 SQLite 增量库）
+#    输出到 data/：全部 ASR .txt/.srt + 润色精校 .md + 可读归档 Markdown + 脱敏 SQLite 库
 python scripts/restore.py --preset light
 ```
 
@@ -31,6 +31,9 @@ python -c "import sqlite3; c=sqlite3.connect('data/db/biliyt.db'); print(c.execu
 按需下载示例：
 
 ```bash
+# 只下润色精校 Markdown + polished.db（约 23.81 MiB，每篇文件头含 `# 标题`）
+python scripts/restore.py --modules polished --preset light
+
 # 只下 ASR 语音转录（全量 + 增量：light 约 66.16 MiB；full 含词级 JSON 约 472.90 MiB）
 python scripts/restore.py --modules asr --preset light
 
@@ -52,7 +55,7 @@ python scripts/restore.py --src-dir ./downloaded_release --preset light
 
 ## 当前快照与增量包
 
-两条上游流水线统一采用 **`<stream>-<base|delta>-YYYY.MM.DD-YYYY.MM.DD`** 标签与 **`[流 · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`** 标题；默认 `restore.py` 按序还原基线并自动叠加增量与合并 SQLite：
+三条上游流水线统一采用 **`<stream>-<base|delta>-YYYY.MM.DD-YYYY.MM.DD`** 标签与 **`[流 · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`** 标题；默认 `restore.py` 按序还原基线并自动叠加增量与合并 SQLite：
 
 <!-- AUTO_SNAPSHOT_TABLE_START -->
 | 发布流 | 类型与版本 | 时间跨度 | 覆盖内容 | 在线目录与账本 |
@@ -69,19 +72,19 @@ python scripts/restore.py --src-dir ./downloaded_release --preset light
 
 单个分包体积与 SHA-256 见对应版本的 `MANIFEST.json`，或运行 `python scripts/restore.py --preset full --list`。
 
-| `--preset` | `asr` 包含内容（压缩体积） | `archive` 包含内容（压缩体积） |
-| --- | --- | --- |
-| `light`（默认） | `.txt` + `.srt` + `asr_pipeline.db`（65.93 MiB） | 可读 Markdown + `biliyt.db`（278.81 MiB） |
-| `media` | 同 `light`（65.93 MiB） | `light` + 原图与封面（958.67 MiB） |
-| `raw` | `light` + 词级时间戳 `.json`（471.26 MiB） | `light` + 原始元信息/评论 `.json` + 平台 `.srt`（509.34 MiB） |
-| `full` | 全部 ASR 分包（471.26 MiB） | 全部归档分包（1.16 GiB） |
-| `db` | 仅 `asr_pipeline.db`（491.67 KiB） | 仅 `biliyt.db`（258.18 MiB） |
+| `--preset` | `asr` 包含内容（压缩体积） | `archive` 包含内容（压缩体积） | `polished` 包含内容（压缩体积） |
+| --- | --- | --- | --- |
+| `light`（默认） | `.txt` + `.srt` + `asr_pipeline.db`（65.93 MiB） | 可读 Markdown + `biliyt.db`（278.81 MiB） | `# 标题` Markdown + `polished.db`（23.81 MiB） |
+| `media` | 同 `light`（65.93 MiB） | `light` + 原图与封面（958.67 MiB） | 同 `light`（23.81 MiB） |
+| `raw` | `light` + 词级时间戳 `.json`（471.26 MiB） | `light` + 原始元信息/评论 `.json` + 平台 `.srt`（509.34 MiB） | 同 `light`（23.81 MiB） |
+| `full` | 全部 ASR 分包（471.26 MiB） | 全部归档分包（1.16 GiB） | 全部润色分包（23.81 MiB） |
+| `db` | 仅 `asr_pipeline.db`（491.67 KiB） | 仅 `biliyt.db`（258.18 MiB） | 仅 `polished.db`（484.46 KiB） |
 
 ## 持续更新与维护
 
-增量按实体指纹检测已有内容修订、后补字幕和独立评论变化，每个新版本附 `CHANGES.jsonl`。三个发布入口共用可续跑事务：先核验并公开资产，再提交与推送目录；故障时保留本地 `.state/` 与暂存包，使用 `resume` 完成原事务。
+增量按实体指纹检测已有内容修订、后补字幕和独立评论变化，每个新版本附 `CHANGES.jsonl`。各发布入口共用可续跑事务：先核验并公开资产，再提交与推送目录；故障时保留本地 `.state/` 与暂存包，使用 `resume` 完成原事务。
 
-首次升级需从已发布资产的完整恢复结果初始化实体摘要；当前两个新增 JSONL 明确标记为未初始化，默认正式运行会提示迁移。迁移、基线发布、每周增量和恢复命令见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)。离线回归入口：
+首次升级可从已发布资产的完整恢复结果初始化实体摘要；迁移、基线发布、每周增量和恢复命令见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)。离线回归入口：
 
 ```bash
 python -m unittest discover -s tests -v

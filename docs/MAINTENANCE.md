@@ -4,6 +4,7 @@
 
 - ASR 上游：[qwen3-asr-pipeline](https://github.com/chosenecho/qwen3-asr-pipeline)。基线默认目录 `C:\WorkSpace\asr`。
 - 归档上游：[biliyt-archiver](https://github.com/chosenecho/biliyt-archiver)。基线默认目录 `C:\WorkSpace\bli-youtube`，历史下载源 `D:\bili_yt_dl`。
+- 润色上游：通用双 Agent 润色引擎。基线默认目录 `C:\WorkSpace\润色`（读取 `.data/state.db` 与 `.data/output/`，并结合本仓库 `catalog/asr_*.csv` 关联 `video_id`、完整标题与时长）。
 - ECS 增量入口默认读取 `/opt/qwen3-asr-pipeline` 与 `/opt/biliyt`。其他目录通过 `--asr-root`、`--biliyt-root` 指定。完整参数以各入口 `--help` 为准。
 
 ## 1. 首次升级：初始化已发布摘要
@@ -33,6 +34,10 @@ python scripts/package_asr.py publish --tag <asr-base-tag> --skip-package --clea
 # 多平台归档基线
 python scripts/package_archive.py package --tag auto --update-repo-metadata
 python scripts/package_archive.py publish --tag <archive-base-tag> --skip-package --clean
+
+# 润色精校基线（导出 `# 标题` Markdown + 轻量脱敏 `polished.db`）
+python scripts/package_polished.py package --tag auto --update-repo-metadata
+python scripts/package_polished.py publish --tag <polished-base-tag> --skip-package --clean
 ```
 
 将示例标签替换成打包输出的真实标签。发布前检查资产清单、`CHANGES.jsonl`、暂存 SQLite 和 `metadata/`。不要先把暂存目录手工复制到 Git 正式目录。发布命令会自行提交并推送已核验版本的目录。
@@ -42,6 +47,7 @@ python scripts/package_archive.py publish --tag <archive-base-tag> --skip-packag
 ```bash
 python scripts/package_asr.py resume --tag <asr-base-tag>
 python scripts/package_archive.py resume --tag <archive-base-tag>
+python scripts/package_polished.py resume --tag <polished-base-tag>
 ```
 
 存在未完成草稿时，应先完成或人工核对该事务，再启动新发布。`--clean` 只在事务完成后清理；自定义输出目录会保留，避免递归删除错误目录。基线打包期间如果同一流的发布链已变化，应重新基于当前链打包；另一流的更新会在发布时合并保留。

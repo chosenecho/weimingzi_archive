@@ -10,7 +10,7 @@ from pathlib import Path
 
 GROUPS = frozenset(('bili_23191782', 'yt_wujixuanshi'))
 DIGEST = re.compile(r'^[0-9a-fA-F]{64}$')
-TAG = re.compile(r'^(asr|archive)-(?:((?:base|delta))-\d{4}\.\d{2}\.\d{2}-\d{4}\.\d{2}\.\d{2}|v\d{4}\.\d{2}\.\d{2})(?:-r[1-9]\d*)?$')
+TAG = re.compile(r'^(asr|archive|polished)-(?:((?:base|delta))-\d{4}\.\d{2}\.\d{2}-\d{4}\.\d{2}\.\d{2}|v\d{4}\.\d{2}\.\d{2})(?:-r[1-9]\d*)?$')
 
 
 def atomic_write_json(path, value):
@@ -57,7 +57,7 @@ def validate_manifest(manifest):
     if manifest.get('release_type', 'base') not in ('base', 'delta'):
         raise ValueError('Invalid release_type')
     modules = manifest.get('modules', [manifest['tag'].split('-')[0]])
-    if not isinstance(modules, list) or not modules or any(m not in ('asr', 'archive') for m in modules):
+    if not isinstance(modules, list) or not modules or any(m not in ('asr', 'archive', 'polished') for m in modules):
         raise ValueError('Invalid manifest modules')
     if len(set(modules)) != len(modules) or not manifest['tag'].startswith(tuple(m + '-' for m in modules)):
         raise ValueError('Manifest tag/module mismatch')
@@ -83,7 +83,8 @@ def validate_manifest(manifest):
         if asset.get('module') not in modules or asset.get('group') not in GROUPS | {'_meta'}:
             raise ValueError('Invalid asset module/group')
         kinds = {'asr': {'text+srt', 'word-json', 'sqlite-db'},
-                 'archive': {'markdown', 'markdown+profile', 'images', 'meta-json', 'platform-srt', 'comments-json', 'meta-json+platform-srt', 'raw', 'sqlite-db'}}
+                 'archive': {'markdown', 'markdown+profile', 'images', 'meta-json', 'platform-srt', 'comments-json', 'meta-json+platform-srt', 'raw', 'sqlite-db'},
+                 'polished': {'markdown', 'sqlite-db'}}
         if asset.get('tier') not in ('light', 'images', 'raw', 'full') or asset.get('kind') not in kinds[asset['module']]:
             raise ValueError('Invalid asset tier/kind')
         if asset['kind'] == 'sqlite-db' and asset['group'] != '_meta':
@@ -108,7 +109,7 @@ def load_release_index(path_or_dict):
         raise ValueError('Unsupported release index schema')
     tags = set()
     for module, stream in index['streams'].items():
-        if module not in ('asr', 'archive') or not isinstance(stream, dict):
+        if module not in ('asr', 'archive', 'polished') or not isinstance(stream, dict):
             raise ValueError('Unknown or invalid release stream')
         base = stream.get('base')
         deltas = stream.get('deltas', [])

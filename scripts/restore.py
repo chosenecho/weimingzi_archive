@@ -41,23 +41,25 @@ DOWNLOAD_TIMEOUT_SEC = 45
 DOWNLOAD_RETRIES = 6
 DOWNLOAD_RESUME_DELAY_SEC = 0.5
 
-KNOWN_MODULES: tuple[str, ...] = ("asr", "archive")
+KNOWN_MODULES: tuple[str, ...] = ("asr", "archive", "polished")
 MODULE_BASE_PREFIXES: dict[str, tuple[str, ...]] = {
     "asr": ("asr-base-", "asr-v"),
     "archive": ("archive-base-", "archive-v"),
+    "polished": ("polished-base-", "polished-v"),
 }
 MODULE_DELTA_PREFIX: dict[str, str] = {
     "asr": "asr-delta-",
     "archive": "archive-delta-",
+    "polished": "polished-delta-",
 }
 BASE_RANGE_TAG_RE = re.compile(
-    r"^(?:asr|archive)-base-(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})(?:-r(\d+))?$"
+    r"^(?:asr|archive|polished)-base-(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})(?:-r(\d+))?$"
 )
 LEGACY_BASE_TAG_RE = re.compile(
-    r"^(?:asr|archive)-v(\d{4}\.\d{2}\.\d{2})(?:-r(\d+))?$"
+    r"^(?:asr|archive|polished)-v(\d{4}\.\d{2}\.\d{2})(?:-r(\d+))?$"
 )
 DELTA_TAG_RE = re.compile(
-    r"^(?:asr|archive)-delta-(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})(?:-r(\d+))?$"
+    r"^(?:asr|archive|polished)-delta-(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})(?:-r(\d+))?$"
 )
 
 
@@ -440,8 +442,12 @@ def validate_sqlite(path, module, db_schema_version=1):
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as con:
         if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise ValueError(f"Corrupt database: {path.name}")
-        required = {"media_items": {"source_group", "video_id", "video_path"}} if module == "asr" else {
-            "videos": {"target_id", "video_id"}, "comments": {"target_id", "carrier_kind", "oid", "rpid"}}
+        if module == "asr":
+            required = {"media_items": {"source_group", "video_id", "video_path"}}
+        elif module == "polished":
+            required = {"polished_documents": {"source_group", "video_id", "polished_md_path"}}
+        else:
+            required = {"videos": {"target_id", "video_id"}, "comments": {"target_id", "carrier_kind", "oid", "rpid"}}
         for table, columns in required.items():
             if not columns.issubset(_columns(con, table)):
                 raise ValueError(f"Unsupported database schema: {table}")
@@ -473,7 +479,8 @@ def _comment_carriers(changes):
 def merge_delta_sqlite_db(delta_rel, dest_dir, module, changes=None, groups=None):
     """Apply an entire DB delta in one transaction; errors leave the base unchanged."""
     delta_path = dest_dir / delta_rel
-    base_path = dest_dir / "data/db" / ("asr_pipeline.db" if module == "asr" else "biliyt.db")
+    base_names = {"asr": "asr_pipeline.db", "archive": "biliyt.db", "polished": "polished.db"}
+    base_path = dest_dir / "data/db" / base_names[module]
     validate_sqlite(delta_path, module)
     if not base_path.is_file():
         return f"Standalone delta DB saved at {delta_rel}; incomplete restore (base missing)"
@@ -482,8 +489,13 @@ def merge_delta_sqlite_db(delta_rel, dest_dir, module, changes=None, groups=None
     target = sqlite3.connect(str(base_path))
     try:
         target.execute("BEGIN IMMEDIATE")
-        tables = ("media_items",) if module == "asr" else (
-            "profiles", "profile_snapshots", "videos", "dynamics", "articles", "comments", "favorites", "favorite_items", "search_fts")
+        if module == "asr":
+            tables = ("media_items",)
+        elif module == "polished":
+            tables = ("polished_documents",)
+        else:
+            tables = (
+                "profiles", "profile_snapshots", "videos", "dynamics", "articles", "comments", "favorites", "favorite_items", "search_fts")
         if module == "archive":
             if _columns(target, "search_fts"):
                 for entity_table, item_column, entity_kinds in (
@@ -509,7 +521,9 @@ def merge_delta_sqlite_db(delta_rel, dest_dir, module, changes=None, groups=None
                     prefix = f"{kind}:{oid}:"
                     target.execute("DELETE FROM search_fts WHERE target_id=? AND kind IN ('comment','comments') AND substr(item_id,1,?)=?", (group, len(prefix), prefix))
                 target.execute("DELETE FROM comments WHERE target_id=? AND carrier_kind=? AND oid=?", (group, kind, oid))
-        keys = {"media_items": ("source_group", "video_id"), "videos": ("target_id", "video_id"),
+        keys = {"media_items": ("source_group", "video_id"),
+                "polished_documents": ("source_group", "video_id"),
+                "videos": ("target_id", "video_id"),
                 "dynamics": ("target_id", "dynamic_id"), "articles": ("target_id", "cv_id"),
                 "comments": ("target_id", "carrier_kind", "oid", "rpid"), "profiles": ("target_id",),
                 "favorites": ("target_id", "media_id"), "favorite_items": ("target_id", "media_id", "bvid"),
@@ -523,7 +537,7 @@ def merge_delta_sqlite_db(delta_rel, dest_dir, module, changes=None, groups=None
                 raise ValueError(f"Incompatible delta/base columns: {table}")
             columns = [c for c in scols if c != "id"]
             rows = source.execute(f'SELECT {",".join(columns)} FROM "{table}"').fetchall()
-            group_col = "source_group" if table == "media_items" else "target_id"
+            group_col = "source_group" if table in ("media_items", "polished_documents") else "target_id"
             if groups and group_col in columns:
                 rows = [r for r in rows if r[columns.index(group_col)] in groups]
             identity = keys.get(table, tuple(columns))
@@ -545,13 +559,16 @@ def merge_delta_sqlite_db(delta_rel, dest_dir, module, changes=None, groups=None
 def validate_asset_paths(paths, asset, release_type):
     module, group = asset["module"], asset["group"]
     if asset.get("kind") == "sqlite-db":
-        expected = "data/db/" + ("asr_pipeline.db" if module == "asr" else "biliyt.db")
+        db_names = {"asr": "asr_pipeline.db", "archive": "biliyt.db", "polished": "polished.db"}
+        expected = "data/db/" + db_names[module]
         if release_type == "delta":
             good = lambda p: p.startswith("data/db/deltas/") and p.endswith(".db")
         else:
             good = lambda p: p == expected
     elif module == "asr":
         good = lambda p: p.startswith(f"data/transcripts/{group}/")
+    elif module == "polished":
+        good = lambda p: p.startswith(f"data/polished/{group}/")
     else:
         platform = "bilibili" if group == "bili_23191782" else "youtube"
         good = lambda p: p.startswith(f"data/archive/{platform}/{group}/")
@@ -799,9 +816,9 @@ def main() -> int:
         "--modules",
         dest="modules",
         nargs="+",
-        choices=("all", "asr", "archive"),
+        choices=("all", "asr", "archive", "polished"),
         default=None,
-        help="Pipeline module(s) to restore: all (default), asr, archive.",
+        help="Pipeline module(s) to restore: all (default), asr, archive, polished.",
     )
     parser.add_argument(
         "--tag",

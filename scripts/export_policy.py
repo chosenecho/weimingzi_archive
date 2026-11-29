@@ -184,6 +184,94 @@ def export_asr_db(src: Path, dest: Path, transcripts_dir: Path, groups) -> dict:
         source.close()
 
 
+POLISHED_COLUMNS = {
+    "id": "INTEGER PRIMARY KEY",
+    "source_group": "TEXT NOT NULL",
+    "video_id": "TEXT NOT NULL",
+    "upload_date": "TEXT",
+    "title": "TEXT NOT NULL",
+    "source_url": "TEXT",
+    "duration_sec": "REAL",
+    "source_txt_path": "TEXT",
+    "polished_md_path": "TEXT NOT NULL",
+    "flow_id": "TEXT NOT NULL",
+    "status": "TEXT NOT NULL",
+    "model_id": "TEXT",
+    "input_chars": "INTEGER NOT NULL",
+    "output_chars": "INTEGER NOT NULL",
+    "output_bytes": "INTEGER NOT NULL",
+    "output_sha256": "TEXT NOT NULL",
+    "total_chunks": "INTEGER NOT NULL",
+    "completed_chunks": "INTEGER NOT NULL",
+    "audit_status": "TEXT",
+    "audit_findings": "INTEGER NOT NULL",
+    "audit_high": "INTEGER NOT NULL",
+    "audit_medium": "INTEGER NOT NULL",
+    "audit_low": "INTEGER NOT NULL",
+    "revision_status": "TEXT",
+    "revision_applied": "INTEGER NOT NULL",
+    "revision_skipped": "INTEGER NOT NULL",
+    "revision_failed": "INTEGER NOT NULL",
+    "updated_at": "TEXT",
+}
+
+
+def export_polished_db(rows: list[dict], dest: Path, groups) -> dict:
+    """Create a lightweight sanitized polished.db from validated public row dicts."""
+    if not groups or not set(groups).issubset(ALLOWED_GROUPS):
+        raise ValueError("Invalid creator whitelist")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        dest.unlink()
+    cols = list(POLISHED_COLUMNS)
+    insert_cols = [c for c in cols if c != "id"]
+    target = sqlite3.connect(dest)
+    try:
+        col_defs = ", ".join(f'"{k}" {v}' for k, v in POLISHED_COLUMNS.items())
+        target.execute(
+            f'CREATE TABLE polished_documents ({col_defs}, UNIQUE("source_group", "video_id"))'
+        )
+        target.execute(
+            'CREATE INDEX idx_polished_group_status ON polished_documents("source_group", "status")'
+        )
+        target.execute(
+            'CREATE INDEX idx_polished_upload_date ON polished_documents("upload_date")'
+        )
+        target.execute(
+            'CREATE INDEX idx_polished_md_path ON polished_documents("polished_md_path")'
+        )
+        placeholders = ",".join("?" for _ in insert_cols)
+        quoted_cols = ",".join(f'"{c}"' for c in insert_cols)
+        allowed = set(groups)
+        for item in rows:
+            grp = item.get("source_group")
+            if grp not in allowed:
+                raise ValueError(f"Unexpected creator group in polished export: {grp!r}")
+            md_path = str(item.get("polished_md_path") or "")
+            if not md_path.startswith(f"data/polished/{grp}/") or not md_path.endswith(".md"):
+                raise ValueError(f"Invalid polished_md_path: {md_path!r}")
+            validate_file_path(md_path)
+            src_txt = item.get("source_txt_path")
+            if src_txt:
+                if not str(src_txt).startswith(f"data/transcripts/{grp}/"):
+                    raise ValueError(f"Invalid source_txt_path: {src_txt!r}")
+                validate_file_path(str(src_txt))
+            values = [item.get(c) for c in insert_cols]
+            target.execute(
+                f"INSERT INTO polished_documents ({quoted_cols}) VALUES ({placeholders})",
+                values,
+            )
+        sanitize_database(target)
+        target.commit()
+        target.execute("VACUUM")
+        return {
+            "exported_rows": len(rows),
+            "policy_version": POLICY_VERSION,
+        }
+    finally:
+        target.close()
+
+
 def build_baseline_records(stream: str, db: Path, files: dict[str, Path], tag: str) -> list[dict]:
     """Build the same entity digest records used by incremental publication."""
     from package_delta import entity_record
@@ -204,6 +292,36 @@ def build_baseline_records(stream: str, db: Path, files: dict[str, Path], tag: s
             for r in conn.execute("SELECT * FROM media_items WHERE source_group IN (?,?)", ALLOWED_GROUPS):
                 row = dict(r)
                 record(row["source_group"], "asr", row["video_id"], {k: row[k] for k in ("video_id", "title", "duration_sec", "asr_status")}, [row[k] for k in ("txt_path", "srt_path", "json_path") if row[k]], duration_sec=row["duration_sec"] or 0)
+        elif stream == "polished":
+            for r in conn.execute("SELECT * FROM polished_documents WHERE source_group IN (?,?)", ALLOWED_GROUPS):
+                row = dict(r)
+                content = {
+                    k: row[k]
+                    for k in (
+                        "video_id",
+                        "upload_date",
+                        "title",
+                        "flow_id",
+                        "status",
+                        "model_id",
+                        "input_chars",
+                        "output_chars",
+                        "audit_status",
+                        "audit_findings",
+                        "revision_status",
+                        "revision_applied",
+                    )
+                }
+                arcs = [row["polished_md_path"]] if row.get("polished_md_path") else []
+                record(
+                    row["source_group"],
+                    "polished",
+                    row["video_id"],
+                    content,
+                    arcs,
+                    status=row["status"],
+                    output_chars=row["output_chars"],
+                )
         else:
             carriers = {}
             for table, kind, key in (("videos", "video", "video_id"), ("dynamics", "dynamic", "dynamic_id"), ("articles", "article", "cv_id")):
