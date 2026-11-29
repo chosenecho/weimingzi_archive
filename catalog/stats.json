@@ -1,7 +1,8 @@
 {
   "latest_tags": {
     "asr": "asr-base-2017.12.14-2026.07.17",
-    "archive": "archive-base-2017.12.14-2026.11.27"
+    "archive": "archive-base-2017.12.14-2026.11.27",
+    "polished": "polished-base-2017.12.14-2026.11.26"
   },
   "delta_tags": {
     "asr": [
@@ -9,9 +10,10 @@
     ],
     "archive": [
       "archive-delta-2026.11.24-2026.11.27"
-    ]
+    ],
+    "polished": []
   },
-  "updated_at_utc": "2026-11-28T07:14:26Z",
+  "updated_at_utc": "2026-11-29T11:24:47Z",
   "creator": {
     "name": "未明子 / wujixuanshi",
     "bilibili": {
@@ -154,6 +156,67 @@
       "delta_tags": [
         "archive-delta-2026.11.24-2026.11.27"
       ]
+    },
+    "polished": {
+      "status": "published",
+      "latest_tag": "polished-base-2017.12.14-2026.11.26",
+      "content_date_min": "2017-12-14",
+      "content_date_max": "2026-11-26",
+      "flow_id": "asr-polish",
+      "format": "markdown-h1",
+      "total_db_records": 2088,
+      "total_md_files": 2087,
+      "total_completed_records": 1688,
+      "total_completed_with_failures_records": 400,
+      "total_input_chars": 30067579,
+      "total_output_chars": 23806304,
+      "total_raw_md_bytes": 64367775,
+      "total_audit_findings": 26287,
+      "total_revision_applied": 31274,
+      "groups": {
+        "bili_23191782": {
+          "db_records": 1983,
+          "md_files": 1982,
+          "completed_records": 1626,
+          "completed_with_failures_records": 357,
+          "input_chars": 26949499,
+          "output_chars": 21359444,
+          "raw_bytes": {
+            "md": 58467894
+          },
+          "audit_findings": 24759,
+          "revision_applied": 29405,
+          "models": {
+            "auto/deepseek-v4.1-flash": 1979,
+            "auto/gpt-6.1-sol": 4
+          },
+          "date_min": "2017-12-14",
+          "date_max": "2026-11-26",
+          "shared_output_paths": [
+            "data/polished/bili_23191782/2021-05-24 - 【主义主义】致分哲小将2.md"
+          ]
+        },
+        "yt_wujixuanshi": {
+          "db_records": 105,
+          "md_files": 105,
+          "completed_records": 62,
+          "completed_with_failures_records": 43,
+          "input_chars": 3118080,
+          "output_chars": 2446860,
+          "raw_bytes": {
+            "md": 5899881
+          },
+          "audit_findings": 1528,
+          "revision_applied": 1869,
+          "models": {
+            "auto/deepseek-v4.1-flash": 105
+          },
+          "date_min": "2020-12-23",
+          "date_max": "2025-09-27",
+          "shared_output_paths": []
+        }
+      },
+      "delta_tags": []
     }
   }
 }
