@@ -253,6 +253,28 @@ class PublishRecoveryTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 ps._metadata_target(self.root, path)
 
+    def test_backend_release_finds_draft_via_list_fallback(self):
+        backend = ps.PublishBackend(self.root, "fixture/archive")
+        calls = []
+
+        def fake_run(args, *, missing_ok=False):
+            calls.append(args)
+            if args[:2] == ["gh", "api"] and "/releases/tags/" in args[2]:
+                return None
+            if args[:2] == ["gh", "api"] and "/releases?per_page=100" in args[2]:
+                return json.dumps([[{"id": 42, "tag_name": "polished-base-2017.12.14-2026.11.26", "draft": True}]])
+            if args[:2] == ["gh", "api"] and "/releases/42/assets" in args[2]:
+                return json.dumps([[{"name": "MANIFEST.json", "size": 10}]])
+            raise AssertionError(f"Unexpected call: {args}")
+
+        backend.run = fake_run  # type: ignore[method-assign]
+        rel = backend.release("polished-base-2017.12.14-2026.11.26")
+        self.assertIsNotNone(rel)
+        self.assertEqual(rel["id"], 42)
+        self.assertTrue(rel["draft"])
+        self.assertEqual(rel["assets"], [{"name": "MANIFEST.json", "size": 10}])
+        self.assertEqual(len(calls), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

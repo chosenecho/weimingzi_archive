@@ -156,9 +156,21 @@ class PublishBackend:
 
     def release(self, tag: str) -> dict | None:
         text = self.run(["gh", "api", f"repos/{self.repo}/releases/tags/{tag}"], missing_ok=True)
-        if text is None:
-            return None
-        value = json.loads(text)
+        if text is not None:
+            value = json.loads(text)
+        else:
+            # GitHub's /releases/tags/{tag} endpoint returns 404 for draft releases.
+            raw_list = self.run(["gh", "api", f"repos/{self.repo}/releases?per_page=100", "--paginate", "--slurp"])
+            pages = json.loads(raw_list)
+            matches = [
+                item
+                for page in pages
+                for item in (page if isinstance(page, list) else [])
+                if isinstance(item, dict) and item.get("tag_name") == tag
+            ]
+            if not matches:
+                return None
+            value = next((m for m in matches if not m.get("draft", False)), matches[0])
         # List assets independently: the embedded array may be truncated.
         raw = self.run(["gh", "api", f"repos/{self.repo}/releases/{value['id']}/assets?per_page=100", "--paginate", "--slurp"])
         pages = json.loads(raw)
