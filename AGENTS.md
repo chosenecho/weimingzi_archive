@@ -15,13 +15,20 @@
 - **Strict creator whitelist**: only `bili_23191782` and `yt_wujixuanshi` may appear in `catalog/`, `manifests/`, SQLite DBs, or Release assets.
 - **Lightweight Git main**: commit only text catalogs, manifests, docs, and scripts; keep `data/`, `release_dist/`, `.tar.gz`, `.db`, and raw media binaries out of Git.
 - **Sanitized exports**: strip local absolute paths (`C:\`, `D:\`), usernames, cookies, private server URLs, and `sync_runs` rows before publishing. Exclude `.mp4`/`.mkv`/`.m4a` and other raw media binaries from Release archives.
-- **GitHub asset cap**: keep every `.tar.gz` under 2 GiB (scripts split large tiers at 450 MB raw by default) and ship `MANIFEST.json` + `SHA256SUMS.txt`.
+- **GitHub asset cap**: keep every `.tar.gz` under 2 GiB (scripts split large tiers at 450 MB raw by default) and ship `MANIFEST.json` + `SHA256SUMS.txt`; new v2 Releases also ship hashed `CHANGES.jsonl`.
+- **Release order**: `catalog/releases.json` pins manifests and defines base/parent/sequence. Content dates never determine dependency order. Keep existing v1 artifacts immutable; write new manifests as v2 with `db_schema_version: 1`.
+- **Publication boundary**: all entrypoints use `publish_state.py`: verified assets become public before metadata is committed/pushed. Package-only work stays in staging. Preserve unfinished journals/assets; never clean an intentional draft. New baseline publication checks its captured stream chain and merges only its own stream statistics.
+- **Published fingerprints**: `items_*.jsonl` describes published content. Bootstrap only from a completed full restore with matching pinned chain, or explicitly request replay via `--allow-uninitialized-index`. Never seed published fingerprints from live upstream by assumption.
+- **Restore progress**: preserve `.weimingzi-restore.json`; partial scopes do not satisfy full dependencies. Interrupted application must replay the same version and scope. Files and SQLite have no shared atomic transaction.
 
 ## Commands
 
 ```bash
 # Syntax-check all scripts
-python -m py_compile scripts/package_asr.py scripts/package_archive.py scripts/package_delta.py scripts/restore.py
+python -m compileall -q scripts tests
+
+# Offline regression with temporary SQLite fixtures and injected failures
+python -m unittest discover -s tests -v
 
 # Inspect CLI flags (authoritative source)
 python scripts/restore.py --help

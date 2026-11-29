@@ -46,6 +46,10 @@ python scripts/restore.py --tag archive-base-2017.12.14-2026.11.27 --preset medi
 python scripts/restore.py --src-dir ./downloaded_release --preset light
 ```
 
+在线 `latest` 按 [`catalog/releases.json`](catalog/releases.json) 的发布依赖链恢复，历史日期的补档也会包含在内；旧仓库无索引时使用完整分页回退。恢复器继续支持现有 v1 资产，新生成的 v2 资产请使用本仓库更新后的脚本。
+
+本地进度保存在目标目录的 `.weimingzi-restore.json`，按实际 preset、分组和资产记录完成情况。显式增量需先应用匹配范围的前驱；中断后使用相同标签和范围重放。单独离线保存增量会标记为不完整恢复。文件先暂存校验，SQLite 合并出错回滚。
+
 ## 当前快照与增量包
 
 两条上游流水线统一采用 **`<stream>-<base|delta>-YYYY.MM.DD-YYYY.MM.DD`** 标签与 **`[流 · 全量|增量] YYYY-MM-DD ~ YYYY-MM-DD`** 标题；默认 `restore.py` 按序还原基线并自动叠加增量与合并 SQLite：
@@ -72,6 +76,16 @@ python scripts/restore.py --src-dir ./downloaded_release --preset light
 | `raw` | `light` + 词级时间戳 `.json`（471.26 MiB） | `light` + 原始元信息/评论 `.json` + 平台 `.srt`（509.34 MiB） |
 | `full` | 全部 ASR 分包（471.26 MiB） | 全部归档分包（1.16 GiB） |
 | `db` | 仅 `asr_pipeline.db`（491.67 KiB） | 仅 `biliyt.db`（258.18 MiB） |
+
+## 持续更新与维护
+
+增量按实体指纹检测已有内容修订、后补字幕和独立评论变化，每个新版本附 `CHANGES.jsonl`。三个发布入口共用可续跑事务：先核验并公开资产，再提交与推送目录；故障时保留本地 `.state/` 与暂存包，使用 `resume` 完成原事务。
+
+首次升级需从已发布资产的完整恢复结果初始化实体摘要；当前两个新增 JSONL 明确标记为未初始化，默认正式运行会提示迁移。迁移、基线发布、每周增量和恢复命令见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)。离线回归入口：
+
+```bash
+python -m unittest discover -s tests -v
+```
 
 ## 相关文档
 

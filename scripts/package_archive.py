@@ -29,6 +29,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from export_policy import ALLOWED_EXTENSIONS, validate_file_path, sanitize_database, assert_public
+from source_snapshot import create_snapshot
+from export_policy import capture_baseline_context, promote_baseline_metadata, recover_before_package, build_baseline_records, synchronize_comment_files
+from archive_common import atomic_write_json, validate_manifest, update_release_index
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "chosenecho/weimingzi_archive"
 DEFAULT_BILIYT_ROOT = Path(r"C:\WorkSpace\bli-youtube")
@@ -294,11 +299,8 @@ BILIYT_DDL: tuple[str, ...] = (
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    from archive_common import sha256_file as hash_file
+    return hash_file(path)
 
 
 def format_size(num_bytes: int) -> str:
@@ -400,11 +402,14 @@ def collect_group_files(
             for fn in filenames:
                 fp = dp / fn
                 ext = fp.suffix.lower()
-                if ext in EXCLUDED_EXTENSIONS:
+                if ext not in ALLOWED_EXTENSIONS:
                     continue
                 if fn.startswith(".") or fn.lower() in {"cookies.txt", "config.yaml"}:
                     continue
                 rel = fp.relative_to(root).as_posix()
+                validate_file_path(rel)
+                if fp.is_symlink():
+                    raise ValueError(f"Symlink export input: {rel}")
                 merged[rel] = fp
     return merged
 
@@ -440,6 +445,8 @@ def classify_group_files(
                     raise RuntimeError(
                         f"Unclassified file in {group}/{parts[0]}: {rel}"
                     )
+            elif parts[0] == "comments" and name_lower.endswith((".comments.json", ".comments.md")):
+                buckets["comments-json" if ext == ".json" else "md"].append((src, arcname))
             elif len(parts) == 1:
                 if name_lower.endswith(".comments.md"):
                     buckets["md"].append((src, arcname))
@@ -493,34 +500,9 @@ def split_entries_by_raw_size(
     return parts
 
 
-def build_tar_gz(
-    archive_path: Path,
-    entries: Iterable[tuple[Path, str]],
-    compresslevel: int = 6,
-) -> tuple[int, int]:
-    """Create a deterministic UTF-8 PAX .tar.gz archive."""
-    archive_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = archive_path.with_suffix(archive_path.suffix + ".tmp")
-    file_count = 0
-    raw_bytes = 0
-    try:
-        with tarfile.open(
-            tmp_path,
-            mode="w:gz",
-            format=tarfile.PAX_FORMAT,
-            encoding="utf-8",
-            compresslevel=compresslevel,
-        ) as tf:
-            for src_path, arcname in entries:
-                arcname = arcname.replace("\\", "/").lstrip("/")
-                tf.add(src_path, arcname=arcname, recursive=False)
-                file_count += 1
-                raw_bytes += src_path.stat().st_size
-        tmp_path.replace(archive_path)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
-    return file_count, raw_bytes
+def build_tar_gz(archive_path: Path, entries: Iterable[tuple[Path, str]], compresslevel: int = 6) -> tuple[int, int]:
+    from archive_common import build_tar_gz as build_normalized_tar
+    return build_normalized_tar(archive_path, entries, compresslevel)
 
 
 def build_bv_date_lookup(files_map: dict[str, Path]) -> dict[str, str]:
@@ -546,331 +528,84 @@ def build_merged_sanitized_db(
     groups: list[str],
     collected_files: dict[str, dict[str, Path]],
 ) -> dict:
-    """Merge biliyt_db + videos_db strictly for whitelisted groups and sanitize."""
+    """Archive source wins; rebuild FTS from the same exported entity rows."""
+    if not groups or not set(groups).issubset(ALLOWED_GROUPS):
+        raise ValueError("Invalid creator whitelist")
     if dest_db.exists():
         dest_db.unlink()
     dest_db.parent.mkdir(parents=True, exist_ok=True)
-
-    allowed_set = set(groups)
-    placeholders = ",".join("?" for _ in groups)
-    group_params = tuple(groups)
-
-    bv_date_lookup = (
-        build_bv_date_lookup(collected_files["bili_23191782"])
-        if "bili_23191782" in collected_files
-        else {}
-    )
-
-    dst = sqlite3.connect(str(dest_db))
-    dst.execute("PRAGMA journal_mode = MEMORY")
-    dst.execute("PRAGMA synchronous = OFF")
-    for ddl in BILIYT_DDL:
-        dst.execute(ddl)
-    dst.execute(
-        "INSERT INTO schema_migrations(version, applied_at, description) VALUES (?, ?, ?)",
-        (
-            1,
-            datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "Merged & sanitized biliyt archive snapshot (whitelist-filtered)",
-        ),
-    )
-
-    def copy_table(
-        src_con: sqlite3.Connection,
-        table: str,
-        columns: list[str],
-        mode: str = "INSERT OR REPLACE",
-        row_filter=None,
-    ) -> int:
-        col_sql = ", ".join(f'"{c}"' for c in columns)
-        qmarks = ", ".join("?" for _ in columns)
-        rows = src_con.execute(
-            f'SELECT {col_sql} FROM "{table}" WHERE target_id IN ({placeholders})',
-            group_params,
-        ).fetchall()
-        inserted = 0
-        batch = []
-        for r in rows:
-            if row_filter is not None:
-                r = row_filter(r)
-                if r is None:
-                    continue
-            batch.append(r)
-            inserted += 1
-        if batch:
-            dst.executemany(
-                f'{mode} INTO "{table}" ({col_sql}) VALUES ({qmarks})', batch
-            )
-        return inserted
-
-    seen_videos: set[tuple[str, str]] = set()
-    seen_fts: set[tuple[str, str, str]] = set()
-
-    video_cols = [
-        "target_id",
-        "platform",
-        "video_id",
-        "aid",
-        "title",
-        "description",
-        "uploader",
-        "upload_date",
-        "duration",
-        "view_count",
-        "like_count",
-        "comment_count",
-        "webpage_url",
-        "subtitle_text",
-        "video_relpath",
-        "info_json_relpath",
-        "subtitle_relpath",
-        "thumbnail_relpath",
-        "raw_json",
-        "archived_at",
-        "updated_at",
-    ]
-    comment_cols = [
-        "target_id",
-        "carrier_kind",
-        "oid",
-        "rtype",
-        "rpid",
-        "root_rpid",
-        "author_mid",
-        "author_name",
-        "is_up",
-        "is_pinned",
-        "has_up_reply",
-        "content",
-        "like_count",
-        "ctime",
-        "published_at",
-        "fetched_at",
-    ]
-    fts_cols = [
-        "target_id",
-        "kind",
-        "item_id",
-        "display_title",
-        "title",
-        "body",
-        "published_at",
-        "source_url",
-    ]
-
-    # 1) Load historical full videos + video comments from videos_db first
-    if videos_db.is_file():
-        vcon = sqlite3.connect(f"file:{videos_db}?mode=ro", uri=True)
-        try:
-            def fix_video_row(r: tuple) -> tuple:
-                row = list(r)
-                tid, vid, udate = row[0], row[2], row[7]
-                if tid == "bili_23191782" and (not udate or udate == "unknown"):
-                    if vid in bv_date_lookup:
-                        row[7] = bv_date_lookup[vid]
-                seen_videos.add((tid, vid))
-                return tuple(row)
-
-            copy_table(vcon, "videos", video_cols, "INSERT OR REPLACE", fix_video_row)
-            copy_table(vcon, "comments", comment_cols, "INSERT OR REPLACE")
-
-            def dedup_fts_v(r: tuple) -> tuple | None:
-                key = (r[0], r[1], r[2])
-                if key in seen_fts:
-                    return None
-                seen_fts.add(key)
-                return r
-
-            copy_table(vcon, "search_fts", fts_cols, "INSERT", dedup_fts_v)
-        finally:
-            vcon.close()
-
-    # 2) Merge profiles, dynamics, articles, dynamic/article comments, and incremental new videos from biliyt_db
-    if biliyt_db.is_file():
-        bcon = sqlite3.connect(f"file:{biliyt_db}?mode=ro", uri=True)
-        try:
-            profile_cols = [
-                "target_id",
-                "platform",
-                "uid",
-                "name",
-                "sign",
-                "level",
-                "official_title",
-                "follower",
-                "following",
-                "archive_views",
-                "likes",
-                "avatar_relpath",
-                "banner_relpath",
-                "collections_json",
-                "raw_json",
-                "updated_at",
-            ]
-            snap_cols = [
-                "target_id",
-                "fetched_at",
-                "follower",
-                "following",
-                "archive_views",
-                "likes",
-            ]
-            dyn_cols = [
-                "target_id",
-                "dynamic_id",
-                "dynamic_type",
-                "published_at",
-                "pub_ts",
-                "author_name",
-                "text_content",
-                "markdown_content",
-                "is_forward",
-                "orig_dynamic_id",
-                "orig_text",
-                "like_count",
-                "comment_count",
-                "forward_count",
-                "comment_oid",
-                "comment_type",
-                "images_json",
-                "folder_relpath",
-                "raw_json",
-                "archived_at",
-            ]
-            art_cols = [
-                "target_id",
-                "cv_id",
-                "opus_id",
-                "title",
-                "category",
-                "published_at",
-                "pub_ts",
-                "summary",
-                "text_content",
-                "markdown_content",
-                "words",
-                "view_count",
-                "like_count",
-                "reply_count",
-                "images_json",
-                "folder_relpath",
-                "raw_json",
-                "archived_at",
-            ]
-            fav_cols = ["target_id", "media_id", "title", "media_count", "updated_at"]
-            favi_cols = [
-                "target_id",
-                "media_id",
-                "bvid",
-                "title",
-                "upper_name",
-                "duration",
-                "fav_time",
-                "url",
-            ]
-
-            copy_table(bcon, "profiles", profile_cols, "INSERT OR REPLACE")
-            copy_table(bcon, "profile_snapshots", snap_cols, "INSERT")
-            copy_table(bcon, "dynamics", dyn_cols, "INSERT OR REPLACE")
-            copy_table(bcon, "articles", art_cols, "INSERT OR REPLACE")
-            copy_table(bcon, "favorites", fav_cols, "INSERT OR REPLACE")
-            copy_table(bcon, "favorite_items", favi_cols, "INSERT OR REPLACE")
-            copy_table(bcon, "comments", comment_cols, "INSERT OR REPLACE")
-
-            def merge_incremental_video(r: tuple) -> tuple | None:
-                tid, vid, info_rel = r[0], r[2], r[15]
-                if (tid, vid) in seen_videos:
-                    return None
-                # Only import videos that actually have archived files on disk
-                gfiles = collected_files.get(tid, {})
-                if info_rel and info_rel not in gfiles:
-                    return None
-                seen_videos.add((tid, vid))
-                return r
-
-            copy_table(
-                bcon, "videos", video_cols, "INSERT OR IGNORE", merge_incremental_video
-            )
-
-            def dedup_fts_b(r: tuple) -> tuple | None:
-                tid, kind, item_id = r[0], r[1], r[2]
-                key = (tid, kind, item_id)
-                if key in seen_fts:
-                    return None
-                if kind in ("video", "subtitle") and (tid, item_id) not in seen_videos:
-                    return None
-                seen_fts.add(key)
-                return r
-
-            copy_table(bcon, "search_fts", fts_cols, "INSERT", dedup_fts_b)
-        finally:
-            bcon.close()
-
-    dst.commit()
-
-    # Security & whitelist verification on merged DB
-    for tbl in (
-        "profiles",
-        "profile_snapshots",
-        "videos",
-        "dynamics",
-        "articles",
-        "comments",
-        "favorites",
-        "favorite_items",
-        "search_fts",
-    ):
-        bad = dst.execute(
-            f'SELECT count(*) FROM "{tbl}" WHERE target_id NOT IN ({placeholders})',
-            group_params,
-        ).fetchone()[0]
-        if bad > 0:
-            raise RuntimeError(
-                f"Sanitization check failed: {bad} non-whitelisted rows in {tbl}"
-            )
-
-    path_checks = [
-        ("profiles", "avatar_relpath"),
-        ("profiles", "banner_relpath"),
-        ("videos", "video_relpath"),
-        ("videos", "info_json_relpath"),
-        ("videos", "subtitle_relpath"),
-        ("videos", "thumbnail_relpath"),
-        ("dynamics", "folder_relpath"),
-        ("articles", "folder_relpath"),
-    ]
-    for tbl, col in path_checks:
-        for (val,) in dst.execute(
-            f'SELECT "{col}" FROM "{tbl}" WHERE "{col}" IS NOT NULL'
-        ):
-            for tok in FORBIDDEN_PATH_TOKENS:
-                if tok in val:
-                    raise RuntimeError(
-                        f"Sanitization check failed: forbidden token '{tok}' in {tbl}.{col}: {val}"
-                    )
-
-    sync_cnt = dst.execute("SELECT count(*) FROM sync_runs").fetchone()[0]
-    if sync_cnt != 0:
-        raise RuntimeError(f"Expected empty sync_runs, got {sync_cnt}")
-
-    # Collect summary counts before compacting
-    summary = {
-        "profiles": dst.execute("SELECT count(*) FROM profiles").fetchone()[0],
-        "profile_snapshots": dst.execute(
-            "SELECT count(*) FROM profile_snapshots"
-        ).fetchone()[0],
-        "videos": dst.execute("SELECT count(*) FROM videos").fetchone()[0],
-        "dynamics": dst.execute("SELECT count(*) FROM dynamics").fetchone()[0],
-        "articles": dst.execute("SELECT count(*) FROM articles").fetchone()[0],
-        "comments": dst.execute("SELECT count(*) FROM comments").fetchone()[0],
-        "search_fts": dst.execute("SELECT count(*) FROM search_fts").fetchone()[0],
-    }
-
-    dst.execute("PRAGMA journal_mode = DELETE")
-    dst.execute("PRAGMA optimize")
-    dst.execute("VACUUM")
-    dst.close()
-    return summary
+    dst = sqlite3.connect(dest_db)
+    dst.row_factory = sqlite3.Row
+    try:
+        for ddl in BILIYT_DDL:
+            dst.execute(ddl)
+        tables = ("profiles", "profile_snapshots", "videos", "dynamics", "articles", "comments", "favorites", "favorite_items")
+        dates = build_bv_date_lookup(collected_files.get("bili_23191782", {}))
+        for path in (videos_db, biliyt_db):
+            if not path.is_file():
+                continue
+            src = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+            src.row_factory = sqlite3.Row
+            try:
+                existing = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                for table in tables:
+                    if table not in existing:
+                        continue
+                    public_cols = [r[1] for r in dst.execute(f'PRAGMA table_info("{table}")') if r[1] != "id"]
+                    upstream_cols = {r[1] for r in src.execute(f'PRAGMA table_info("{table}")')}
+                    cols = [c for c in public_cols if c in upstream_cols]
+                    if "target_id" not in cols:
+                        continue
+                    sql = ','.join('"' + c + '"' for c in cols)
+                    ph = ','.join('?' for _ in groups)
+                    rows = src.execute(f'SELECT {sql} FROM "{table}" WHERE target_id IN ({ph})', groups).fetchall()
+                    # Presence in the current source replaces the entire carrier,
+                    # including an empty comment set. Absent entities keep history.
+                    if path == biliyt_db:
+                        carriers = set()
+                        entity_keys = {"videos": ("video", "video_id", "aid"),
+                                       "dynamics": ("dynamic", "dynamic_id", "comment_oid"),
+                                       "articles": ("article", "cv_id", None)}
+                        if table in entity_keys:
+                            kind, key, comment_key = entity_keys[table]
+                            for record in rows:
+                                row = dict(record)
+                                oid = row.get(comment_key) or row.get(key)
+                                if oid is not None:
+                                    carriers.add((row["target_id"], kind, str(oid)))
+                        elif table == "comments":
+                            carriers = {(r["target_id"], r["carrier_kind"], str(r["oid"])) for r in rows}
+                        for carrier in carriers:
+                            dst.execute("DELETE FROM comments WHERE target_id=? AND carrier_kind=? AND oid=?", carrier)
+                    for record in rows:
+                        row = dict(record)
+                        if table == "videos" and row.get("target_id") == "bili_23191782" and row.get("upload_date") in (None, "", "unknown"):
+                            row["upload_date"] = dates.get(row.get("video_id"), row.get("upload_date"))
+                        dst.execute(f'INSERT OR REPLACE INTO "{table}" ({sql}) VALUES (' + ','.join('?' for _ in cols) + ')', [row[c] for c in cols])
+            finally:
+                src.close()
+        # Never import upstream FTS or local synchronization rows.
+        sanitize_database(dst)
+        def fts(group, kind, key, title, body, published, url):
+            dst.execute("INSERT INTO search_fts VALUES (?,?,?,?,?,?,?,?)", (group, kind, str(key), title or "", title or "", body or "", published or "", url or ""))
+        for r in dst.execute("SELECT * FROM videos").fetchall():
+            fts(r["target_id"], "video", r["video_id"], r["title"], r["description"], r["upload_date"], r["webpage_url"])
+            if r["subtitle_text"]:
+                fts(r["target_id"], "subtitle", r["video_id"], r["title"], r["subtitle_text"], r["upload_date"], r["webpage_url"])
+        for table, key, kind in (("dynamics", "dynamic_id", "dynamic"), ("articles", "cv_id", "article")):
+            for r in dst.execute(f'SELECT * FROM "{table}"').fetchall():
+                title = r["title"] if table == "articles" else r["text_content"][:120] if r["text_content"] else ""
+                url = "https://t.bilibili.com/" + str(r[key]) if table == "dynamics" else "https://www.bilibili.com/read/cv" + str(r[key])
+                fts(r["target_id"], kind, r[key], title, r["text_content"], r["published_at"], url)
+        for r in dst.execute("SELECT * FROM comments").fetchall():
+            fts(r["target_id"], "comment", f'{r["carrier_kind"]}:{r["oid"]}:{r["rpid"]}', r["author_name"], r["content"], r["published_at"], "")
+        sanitize_database(dst)
+        dst.commit()
+        summary = {table: dst.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0] for table in tables + ("search_fts",)}
+        dst.execute("VACUUM")
+        return summary
+    finally:
+        dst.close()
 
 
 def build_catalogs_and_stats(
@@ -1235,8 +970,10 @@ def write_repo_metadata(
     catalogs: dict[str, tuple[list[str], list[dict]]],
     stats: dict,
     out_dir: Path,
+    repo_root: Path | None = None,
 ) -> None:
-    catalog_dir = REPO_ROOT / "catalog"
+    repo_root = repo_root or REPO_ROOT
+    catalog_dir = repo_root / "catalog"
     catalog_dir.mkdir(parents=True, exist_ok=True)
 
     for filename, (fieldnames, rows) in catalogs.items():
@@ -1250,10 +987,12 @@ def write_repo_metadata(
         json.dumps(stats, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
-    manifest_dest = REPO_ROOT / "manifests" / tag
+    manifest_dest = repo_root / "manifests" / tag
     manifest_dest.mkdir(parents=True, exist_ok=True)
-    for fn in ("MANIFEST.json", "SHA256SUMS.txt"):
+    for fn in ("MANIFEST.json", "SHA256SUMS.txt", "CHANGES.jsonl"):
         shutil.copy2(out_dir / fn, manifest_dest / fn)
+
+    update_release_index(repo_root, json.loads((out_dir / "MANIFEST.json").read_text(encoding="utf-8")), out_dir / "MANIFEST.json")
 
 
 def render_release_notes(
@@ -1370,10 +1109,11 @@ def render_release_notes(
             "内容权利声明见 [`CONTENT-RIGHTS.md`](https://github.com/chosenecho/weimingzi_archive/blob/main/CONTENT-RIGHTS.md)。",
         ]
     )
+    lines.extend(["", "恢复要求：使用支持 manifest v2 的当前 scripts/restore.py。"] )
     return "\n".join(lines) + "\n"
 
 
-def package_archive(
+def _package_archive_fixed(
     tag: str,
     biliyt_root: Path,
     videos_root: Path,
@@ -1382,6 +1122,7 @@ def package_archive(
     compresslevel: int = 6,
     max_part_raw_mb: int = DEFAULT_MAX_PART_RAW_MB,
     update_repo_metadata: bool = False,
+    _snapshot=None,
 ) -> tuple[dict, dict]:
     started = time.time()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1392,10 +1133,22 @@ def package_archive(
         f"-> {out_dir} (max_part_raw={max_part_raw_mb} MB)"
     )
 
+    public_db = out_dir / "inputs" / "biliyt_public.db"
+    preliminary = {}
+    for grp in groups:
+        prefix = f"data/archive/{GROUP_PLATFORMS[grp]}/{grp}/"
+        preliminary[grp] = {arc[len(prefix):]: path for arc, path in _snapshot.files.items() if arc.startswith(prefix)}
+    db_summary = build_merged_sanitized_db(
+        _snapshot.databases.get("biliyt", out_dir / "inputs" / "missing.db"),
+        _snapshot.databases.get("videos", out_dir / "inputs" / "missing.db"),
+        public_db, groups, preliminary)
+    synchronize_comment_files(public_db, _snapshot.files)
+    _snapshot.metadata["files"] = {arc: {"sha256": sha256_file(path), "bytes": path.stat().st_size} for arc, path in _snapshot.files.items()}
     collected_files: dict[str, dict[str, Path]] = {}
     buckets_by_group: dict[str, dict[str, list[tuple[Path, str]]]] = {}
     for grp in groups:
-        fmap = collect_group_files(grp, biliyt_root, videos_root)
+        prefix = f"data/archive/{GROUP_PLATFORMS[grp]}/{grp}/"
+        fmap = {arc[len(prefix):]: path for arc, path in _snapshot.files.items() if arc.startswith(prefix)}
         collected_files[grp] = fmap
         buckets_by_group[grp] = classify_group_files(grp, fmap)
 
@@ -1475,18 +1228,11 @@ def package_archive(
             )
 
     # Merge & sanitize SQLite database + build catalogs
-    biliyt_db = biliyt_root / "state" / "biliyt.db"
-    videos_db = videos_root / "_state_videos" / "biliyt.db"
+    biliyt_db = _snapshot.databases.get("biliyt", out_dir / "inputs" / "missing.db")
+    videos_db = _snapshot.databases.get("videos", out_dir / "inputs" / "missing.db")
     with tempfile.TemporaryDirectory(prefix="wmz_archive_db_") as tmpdir:
-        merged_db = Path(tmpdir) / "biliyt.db"
+        merged_db = public_db
         t0 = time.time()
-        db_summary = build_merged_sanitized_db(
-            biliyt_db=biliyt_db,
-            videos_db=videos_db,
-            dest_db=merged_db,
-            groups=groups,
-            collected_files=collected_files,
-        )
         print(
             f"  [OK] Merged sanitized DB: {db_summary} "
             f"({format_size(merged_db.stat().st_size)}, {time.time() - t0:.1f}s)"
@@ -1517,6 +1263,7 @@ def package_archive(
             f"{format_size(rbytes)} -> {format_size(abytes)} ({time.time() - t0:.1f}s)"
         )
 
+        records = build_baseline_records("archive", merged_db, _snapshot.files, tag)
         catalogs, stats = build_catalogs_and_stats(
             merged_db=merged_db,
             groups=groups,
@@ -1532,8 +1279,15 @@ def package_archive(
         )
         raise RuntimeError(f"Assets exceed GitHub 2 GiB limit: {names}")
 
+    changes_path = out_dir / "CHANGES.jsonl"
+    changes_path.write_text("".join(json.dumps({**r, "change": "added"}, ensure_ascii=False, sort_keys=True) + "\n" for r in records), encoding="utf-8")
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "db_schema_version": 1,
+        "sequence": 0,
+        "release_type": "base",
+        "source_snapshot": _snapshot.metadata,
+        "changes": {"name": "CHANGES.jsonl", "sha256": sha256_file(changes_path)},
         "tag": tag,
         "repo": DEFAULT_REPO,
         "created_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1544,12 +1298,15 @@ def package_archive(
         "assets": assets,
     }
 
+    assert_public(manifest, "manifest")
+    validate_manifest(manifest)
     manifest_path = out_dir / "MANIFEST.json"
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
     sums_lines = [f"{a['sha256']}  {a['name']}" for a in assets]
+    sums_lines.append(f"{sha256_file(changes_path)}  CHANGES.jsonl")
     sums_lines.append(f"{sha256_file(manifest_path)}  {manifest_path.name}")
     sums_path = out_dir / "SHA256SUMS.txt"
     sums_path.write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
@@ -1559,9 +1316,23 @@ def package_archive(
         render_release_notes(tag, manifest, stats), encoding="utf-8"
     )
 
+    # Always prepare an isolated metadata tree; publication alone promotes it.
+    metadata_root = out_dir / "metadata"
+    metadata_root.mkdir(exist_ok=True)
+    existing_index = REPO_ROOT / "catalog" / "releases.json"
+    if existing_index.is_file():
+        (metadata_root / "catalog").mkdir(exist_ok=True)
+        shutil.copy2(existing_index, metadata_root / "catalog" / "releases.json")
+    else:
+        atomic_write_json(metadata_root / "catalog" / "releases.json", {"schema_version": 1, "streams": {}})
+    if stats is not None:
+        assert_public(catalogs, "catalogs")
+        assert_public(stats, "stats")
+        write_repo_metadata(tag, catalogs, stats, out_dir, repo_root=metadata_root)
+    from package_delta import write_item_index
+    write_item_index(metadata_root / "catalog" / "items_archive.jsonl", records)
     if update_repo_metadata:
-        write_repo_metadata(tag, catalogs, stats, out_dir)
-        print(f"Updated repo metadata: catalog/ ({len(catalogs)} CSVs + stats.json) and manifests/{tag}/")
+        print(f"Staged metadata for review: {metadata_root}; publish promotes it after Release verification")
 
     print(
         f"Done in {time.time() - started:.1f}s | {len(assets)} archives | "
@@ -1569,6 +1340,21 @@ def package_archive(
         f"packed={format_size(manifest['total_archive_bytes'])}"
     )
     return manifest, stats
+
+
+def package_archive(tag, biliyt_root, videos_root, out_dir, groups,
+                    compresslevel=6, max_part_raw_mb=DEFAULT_MAX_PART_RAW_MB,
+                    update_repo_metadata=False, lock=None):
+    def discover():
+        return {f"data/archive/{GROUP_PLATFORMS[grp]}/{grp}/{rel}": path
+                for grp in groups for rel, path in collect_group_files(grp, biliyt_root, videos_root).items()}
+    databases = {name: path for name, path in {
+        "biliyt": biliyt_root / "state" / "biliyt.db",
+        "videos": videos_root / "_state_videos" / "biliyt.db"}.items() if path.is_file()}
+    capture_baseline_context(out_dir, REPO_ROOT, "archive")
+    snapshot = create_snapshot(databases, discover, out_dir / "inputs", lock=lock)
+    return _package_archive_fixed(tag, biliyt_root, videos_root, out_dir, groups,
+                                  compresslevel, max_part_raw_mb, update_repo_metadata, snapshot)
 
 
 def run_cmd_with_retry(cmd: list[str], retries: int = 4, label: str = "") -> None:
@@ -1598,101 +1384,16 @@ def publish_release(
     title: str | None,
     manifest: dict,
     draft: bool = False,
+    keep_dist: bool = True,
 ) -> None:
-    if not shutil.which("gh"):
-        raise RuntimeError("GitHub CLI `gh` not found in PATH.")
-
-    notes_path = out_dir / "RELEASE_NOTES.md"
-    if not notes_path.is_file():
-        notes_path.write_text(render_release_notes(tag, manifest), encoding="utf-8")
-
-    m_range = re.match(r"^archive-base-(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})", tag)
-    if m_range:
-        span = f"{m_range.group(1).replace('.', '-')} ~ {m_range.group(2).replace('.', '-')}"
-        default_title = f"[归档 · 全量] {span}"
-    else:
-        default_title = f"[归档 · 全量] {tag}"
-    release_title = title or default_title
-
-    probe = subprocess.run(
-        ["gh", "release", "view", tag, "-R", repo],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    if probe.returncode != 0:
-        create_cmd = [
-            "gh",
-            "release",
-            "create",
-            tag,
-            "-R",
-            repo,
-            "--title",
-            release_title,
-            "--notes-file",
-            str(notes_path),
-            str(out_dir / "MANIFEST.json"),
-            str(out_dir / "SHA256SUMS.txt"),
-        ]
-        if draft:
-            create_cmd.append("--draft")
-        print(f"Creating GitHub Release {tag} on {repo}...")
-        run_cmd_with_retry(create_cmd, label=f"create release {tag}")
-    else:
-        print(f"Release {tag} already exists on {repo}; updating notes & metadata...")
-        run_cmd_with_retry(
-            [
-                "gh",
-                "release",
-                "edit",
-                tag,
-                "-R",
-                repo,
-                "--title",
-                release_title,
-                "--notes-file",
-                str(notes_path),
-            ],
-            label=f"edit release {tag}",
-        )
-        run_cmd_with_retry(
-            [
-                "gh",
-                "release",
-                "upload",
-                tag,
-                "-R",
-                repo,
-                "--clobber",
-                str(out_dir / "MANIFEST.json"),
-                str(out_dir / "SHA256SUMS.txt"),
-            ],
-            label="upload MANIFEST/SHA256SUMS",
-        )
-
-    assets = manifest["assets"]
-    for idx, asset in enumerate(assets, 1):
-        arc_path = out_dir / asset["name"]
-        if not arc_path.is_file():
-            raise FileNotFoundError(f"Expected staged asset missing: {arc_path}")
-        print(
-            f"  [{idx}/{len(assets)}] Uploading {asset['name']} "
-            f"({format_size(asset['archive_bytes'])})..."
-        )
-        run_cmd_with_retry(
-            [
-                "gh",
-                "release",
-                "upload",
-                tag,
-                "-R",
-                repo,
-                "--clobber",
-                str(arc_path),
-            ],
-            label=f"upload {asset['name']}",
-        )
-    print(f"Published {tag} -> https://github.com/{repo}/releases/tag/{tag}")
+    from publish_state import publish_packages
+    def promote(shadow_repo_root):
+        promote_baseline_metadata(out_dir, shadow_repo_root, "archive", manifest)
+    span = re.search(r"(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})", tag)
+    default_title = "[归档 · 全量] " + (f"{span[1].replace('.', '-')} ~ {span[2].replace('.', '-')}" if span else tag)
+    return publish_packages([{"tag": tag, "out_dir": out_dir, "manifest": manifest,
+                              "title": title or default_title}], REPO_ROOT, repo,
+                             promote, keep_dist=keep_dist, draft=draft)
 
 
 def main() -> int:
@@ -1745,7 +1446,7 @@ def main() -> int:
         p.add_argument(
             "--update-repo-metadata",
             action="store_true",
-            help="Sync catalog/*.csv, catalog/stats.json, and manifests/<tag>/ in repo",
+            help="Stage catalog and manifest changes under out-dir/metadata; publish promotes them",
         )
 
     p_pack = sub.add_parser("package", help="Package archive release assets locally")
@@ -1767,7 +1468,17 @@ def main() -> int:
         help="Remove staging directory after successful publish",
     )
 
+    resume = sub.add_parser("resume", help="Finish a pending publication including an explicitly staged draft")
+    resume.add_argument("--tag", required=True)
+    resume.add_argument("--repo", default=DEFAULT_REPO)
+    resume.add_argument("--clean", action="store_true")
     args = parser.parse_args()
+    if args.cmd == "resume":
+        from publish_state import recover_pending
+        recover_pending(REPO_ROOT, args.repo, tag=args.tag, keep_dist=not args.clean)
+        return 0
+    if args.cmd == "publish" and recover_before_package(REPO_ROOT, args.repo, args.tag, keep_dist=not args.clean):
+        return 0
     tag = (
         detect_latest_dynamic_tag(args.biliyt_root)
         if args.tag == "auto"
@@ -1816,10 +1527,8 @@ def main() -> int:
             title=args.title,
             manifest=manifest,
             draft=args.draft,
+            keep_dist=not args.clean,
         )
-        if args.clean:
-            shutil.rmtree(out_dir, ignore_errors=True)
-            print(f"Cleaned staging directory: {out_dir}")
         return 0
 
     return 1

@@ -27,6 +27,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from export_policy import export_asr_db, assert_public
+from source_snapshot import create_snapshot
+from export_policy import capture_baseline_context, promote_baseline_metadata, recover_before_package, build_baseline_records
+from archive_common import atomic_write_json, validate_manifest, update_release_index
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "chosenecho/weimingzi_archive"
 DEFAULT_ASR_ROOT = Path(r"C:\WorkSpace\asr")
@@ -53,11 +58,8 @@ FORBIDDEN_SANITIZE_TOKENS = (
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    from archive_common import sha256_file as hash_file
+    return hash_file(path)
 
 
 def format_size(num_bytes: int) -> str:
@@ -146,31 +148,9 @@ def extract_upload_date(video_rel_path: str | None, title: str | None) -> str:
     return ""
 
 
-def build_tar_gz(
-    archive_path: Path,
-    files: Iterable[tuple[Path, str]],
-    compresslevel: int = 6,
-) -> tuple[int, int]:
-    """Write a UTF-8 PAX .tar.gz archive; returns (file_count, raw_bytes)."""
-    count = 0
-    raw_bytes = 0
-    tmp_path = archive_path.with_suffix(archive_path.suffix + ".tmp")
-    try:
-        with tarfile.open(
-            tmp_path,
-            mode="w:gz",
-            format=tarfile.PAX_FORMAT,
-            compresslevel=compresslevel,
-        ) as tf:
-            for src, arcname in files:
-                tf.add(src, arcname=arcname, recursive=False)
-                count += 1
-                raw_bytes += src.stat().st_size
-        tmp_path.replace(archive_path)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
-    return count, raw_bytes
+def build_tar_gz(archive_path: Path, entries: Iterable[tuple[Path, str]], compresslevel: int = 6) -> tuple[int, int]:
+    from archive_common import build_tar_gz as build_normalized_tar
+    return build_normalized_tar(archive_path, entries, compresslevel)
 
 
 def collect_group_files(
@@ -221,97 +201,8 @@ def export_sanitized_db(
     transcripts_dir: Path,
     groups: list[str],
 ) -> None:
-    """Create a WAL-merged, whitelist-filtered, path-normalized, sanitized SQLite DB."""
-    if dest_db.exists():
-        dest_db.unlink()
-
-    src_conn = sqlite3.connect(f"file:{src_db}?mode=ro", uri=True)
-    dst_conn = sqlite3.connect(str(dest_db))
-    try:
-        src_conn.backup(dst_conn)
-        dst_conn.commit()
-
-        # 1. Strict whitelist filtering on media_items & pipeline_runs
-        placeholders = ",".join("?" for _ in groups)
-        dst_conn.execute(
-            f"DELETE FROM media_items WHERE source_group NOT IN ({placeholders})",
-            groups,
-        )
-        tables = {
-            r[0]
-            for r in dst_conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        }
-        if "pipeline_runs" in tables:
-            dst_conn.execute(
-                f"DELETE FROM pipeline_runs WHERE source_group IS NOT NULL "
-                f"AND source_group NOT IN ({placeholders})",
-                groups,
-            )
-            run_cols = {
-                r[1]
-                for r in dst_conn.execute("PRAGMA table_info(pipeline_runs)").fetchall()
-            }
-            for col in ("config_json", "params_json"):
-                if col in run_cols:
-                    dst_conn.execute(
-                        f"UPDATE pipeline_runs SET {col} = NULL WHERE {col} IS NOT NULL"
-                    )
-
-        # 2. Sanitize local absolute paths & private server URLs in media_items
-        rows = dst_conn.execute(
-            "SELECT id, source_group, video_rel_path, txt_path, srt_path, json_path "
-            "FROM media_items"
-        ).fetchall()
-        updates = []
-        for row_id, grp, video_rel_path, txt_path, srt_path, json_path in rows:
-            group_dir = transcripts_dir / grp
-            norm_video = f"videos/{grp}/{Path(video_rel_path.replace(chr(92), '/')).name}"
-            norm_txt = normalize_transcript_rel_path(txt_path, grp, group_dir)
-            norm_srt = normalize_transcript_rel_path(srt_path, grp, group_dir)
-            norm_json = normalize_transcript_rel_path(json_path, grp, group_dir)
-            updates.append((norm_video, norm_txt, norm_srt, norm_json, row_id))
-
-        dst_conn.executemany(
-            "UPDATE media_items "
-            "SET video_path = ?, audio_path = NULL, asr_server_url = NULL, "
-            "    txt_path = ?, srt_path = ?, json_path = ? "
-            "WHERE id = ?",
-            updates,
-        )
-        dst_conn.commit()
-
-        # 3. Verify whitelist and sanitization invariants
-        found_groups = {
-            r[0]
-            for r in dst_conn.execute(
-                "SELECT DISTINCT source_group FROM media_items"
-            ).fetchall()
-        }
-        if not found_groups.issubset(set(ALLOWED_GROUPS)):
-            raise RuntimeError(
-                f"Whitelist violation in exported DB: {found_groups - set(ALLOWED_GROUPS)}"
-            )
-
-        for tbl in ("media_items", "pipeline_runs"):
-            if tbl not in tables:
-                continue
-            for row in dst_conn.execute(f"SELECT * FROM {tbl}").fetchall():
-                for val in row:
-                    if isinstance(val, str):
-                        for tok in FORBIDDEN_SANITIZE_TOKENS:
-                            if tok in val:
-                                raise RuntimeError(
-                                    f"Sanitization check failed in {tbl}: found '{tok}' in '{val[:120]}'"
-                                )
-
-        dst_conn.execute("PRAGMA journal_mode=DELETE")
-        dst_conn.execute("VACUUM")
-        dst_conn.commit()
-    finally:
-        dst_conn.close()
-        src_conn.close()
+    """Export only the public schema from a fixed SQL input."""
+    return export_asr_db(src_db, dest_db, transcripts_dir, groups)
 
 
 def build_catalog_and_stats(
@@ -475,8 +366,10 @@ def write_repo_metadata(
     catalogs: dict[str, list[dict]],
     stats: dict,
     out_dir: Path,
+    repo_root: Path | None = None,
 ) -> None:
-    catalog_dir = REPO_ROOT / "catalog"
+    repo_root = repo_root or REPO_ROOT
+    catalog_dir = repo_root / "catalog"
     catalog_dir.mkdir(parents=True, exist_ok=True)
 
     fieldnames = [
@@ -502,10 +395,12 @@ def write_repo_metadata(
         json.dumps(stats, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
-    manifest_dest_dir = REPO_ROOT / "manifests" / tag
+    manifest_dest_dir = repo_root / "manifests" / tag
     manifest_dest_dir.mkdir(parents=True, exist_ok=True)
-    for fn in ("MANIFEST.json", "SHA256SUMS.txt"):
+    for fn in ("MANIFEST.json", "SHA256SUMS.txt", "CHANGES.jsonl"):
         shutil.copy2(out_dir / fn, manifest_dest_dir / fn)
+
+    update_release_index(repo_root, json.loads((out_dir / "MANIFEST.json").read_text(encoding="utf-8")), out_dir / "MANIFEST.json")
 
 
 def render_release_notes(tag: str, manifest: dict, stats: dict | None = None) -> str:
@@ -610,10 +505,11 @@ def render_release_notes(tag: str, manifest: dict, stats: dict | None = None) ->
             "内容权利声明见 [`CONTENT-RIGHTS.md`](https://github.com/chosenecho/weimingzi_archive/blob/main/CONTENT-RIGHTS.md)。",
         ]
     )
+    lines.extend(["", "恢复要求：使用支持 manifest v2 的当前 scripts/restore.py。"] )
     return "\n".join(lines) + "\n"
 
 
-def package_asr(
+def _package_asr_fixed(
     tag: str,
     asr_root: Path,
     out_dir: Path,
@@ -623,9 +519,10 @@ def package_asr(
     compresslevel: int = 6,
     max_part_raw_mb: int = DEFAULT_MAX_PART_RAW_MB,
     update_repo_metadata: bool = False,
+    _snapshot=None,
 ) -> tuple[dict, dict | None]:
-    transcripts_dir = asr_root / "data" / "transcripts"
-    src_db = asr_root / "data" / "pipeline.db"
+    transcripts_dir = out_dir / "inputs" / "files" / "data" / "transcripts"
+    src_db = _snapshot.databases.get("asr")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for stale in list(out_dir.glob("*.tar.gz")) + [
@@ -634,6 +531,13 @@ def package_asr(
         out_dir / "RELEASE_NOTES.md",
     ]:
         stale.unlink(missing_ok=True)
+
+    if src_db is not None:
+        clean_input = out_dir / "inputs" / "asr_public.db"
+        export_sanitized_db(src_db, clean_input, transcripts_dir, groups)
+        src_db = clean_input
+    else:
+        src_db = out_dir / "inputs" / "missing.db"
 
     max_raw_bytes = max_part_raw_mb * 1024 * 1024 if max_part_raw_mb > 0 else 0
     started = time.time()
@@ -730,8 +634,16 @@ def package_asr(
     if src_db.is_file():
         catalogs, stats = build_catalog_and_stats(src_db, transcripts_dir, groups, tag)
 
+    records = build_baseline_records("asr", src_db, _snapshot.files, tag) if src_db.is_file() else []
+    changes_path = out_dir / "CHANGES.jsonl"
+    changes_path.write_text("".join(json.dumps({**r, "change": "added"}, ensure_ascii=False, sort_keys=True) + "\n" for r in records), encoding="utf-8")
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "db_schema_version": 1,
+        "sequence": 0,
+        "release_type": "base",
+        "source_snapshot": _snapshot.metadata,
+        "changes": {"name": "CHANGES.jsonl", "sha256": sha256_file(changes_path)},
         "tag": tag,
         "repo": DEFAULT_REPO,
         "created_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -742,12 +654,15 @@ def package_asr(
         "assets": assets,
     }
 
+    assert_public(manifest, "manifest")
+    validate_manifest(manifest)
     manifest_path = out_dir / "MANIFEST.json"
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
     sums_lines = [f"{a['sha256']}  {a['name']}" for a in assets]
+    sums_lines.append(f"{sha256_file(changes_path)}  CHANGES.jsonl")
     sums_lines.append(f"{sha256_file(manifest_path)}  {manifest_path.name}")
     sums_path = out_dir / "SHA256SUMS.txt"
     sums_path.write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
@@ -755,9 +670,23 @@ def package_asr(
     notes_path = out_dir / "RELEASE_NOTES.md"
     notes_path.write_text(render_release_notes(tag, manifest, stats), encoding="utf-8")
 
-    if update_repo_metadata and stats is not None:
-        write_repo_metadata(tag, catalogs, stats, out_dir)
-        print(f"Updated repo metadata: catalog/ and manifests/{tag}/")
+    # Always prepare an isolated metadata tree; publication alone promotes it.
+    metadata_root = out_dir / "metadata"
+    metadata_root.mkdir(exist_ok=True)
+    existing_index = REPO_ROOT / "catalog" / "releases.json"
+    if existing_index.is_file():
+        (metadata_root / "catalog").mkdir(exist_ok=True)
+        shutil.copy2(existing_index, metadata_root / "catalog" / "releases.json")
+    else:
+        atomic_write_json(metadata_root / "catalog" / "releases.json", {"schema_version": 1, "streams": {}})
+    if stats is not None:
+        assert_public(catalogs, "catalogs")
+        assert_public(stats, "stats")
+        write_repo_metadata(tag, catalogs, stats, out_dir, repo_root=metadata_root)
+    from package_delta import write_item_index
+    write_item_index(metadata_root / "catalog" / "items_asr.jsonl", records)
+    if update_repo_metadata:
+        print(f"Staged metadata for review: {metadata_root}; publish promotes it after Release verification")
 
     print(
         f"Done in {time.time() - started:.1f}s | {len(assets)} archives | "
@@ -765,6 +694,20 @@ def package_asr(
         f"packed={format_size(manifest['total_archive_bytes'])}"
     )
     return manifest, stats
+
+
+def package_asr(tag, asr_root, out_dir, groups, include_json=True, include_db=True,
+                compresslevel=6, max_part_raw_mb=DEFAULT_MAX_PART_RAW_MB,
+                update_repo_metadata=False, lock=None):
+    transcripts = asr_root / "data" / "transcripts"
+    def discover():
+        return {arc: path for grp in groups for path, arc in collect_group_files(transcripts, grp, {".txt", ".srt", ".json"} if include_json else {".txt", ".srt"})}
+    db = asr_root / "data" / "pipeline.db"
+    databases = {"asr": db} if db.is_file() else {}
+    capture_baseline_context(out_dir, REPO_ROOT, "asr")
+    snapshot = create_snapshot(databases, discover, out_dir / "inputs", lock=lock)
+    return _package_asr_fixed(tag, asr_root, out_dir, groups, include_json, include_db,
+                              compresslevel, max_part_raw_mb, update_repo_metadata, snapshot)
 
 
 def run_cmd_with_retry(cmd: list[str], retries: int = 4, label: str = "") -> None:
@@ -794,102 +737,16 @@ def publish_release(
     title: str | None,
     manifest: dict,
     draft: bool = False,
+    keep_dist: bool = True,
 ) -> None:
-    if not shutil.which("gh"):
-        raise RuntimeError("GitHub CLI `gh` not found in PATH.")
-
-    notes_path = out_dir / "RELEASE_NOTES.md"
-    if not notes_path.is_file():
-        notes_path.write_text(render_release_notes(tag, manifest), encoding="utf-8")
-
-    m_range = re.match(r"^asr-base-(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})", tag)
-    if m_range:
-        span = f"{m_range.group(1).replace('.', '-')} ~ {m_range.group(2).replace('.', '-')}"
-        default_title = f"[ASR · 全量] {span}"
-    else:
-        default_title = f"[ASR · 全量] {tag}"
-    release_title = title or default_title
-
-    # Check if release already exists
-    probe = subprocess.run(
-        ["gh", "release", "view", tag, "-R", repo],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    if probe.returncode != 0:
-        create_cmd = [
-            "gh",
-            "release",
-            "create",
-            tag,
-            "-R",
-            repo,
-            "--title",
-            release_title,
-            "--notes-file",
-            str(notes_path),
-            str(out_dir / "MANIFEST.json"),
-            str(out_dir / "SHA256SUMS.txt"),
-        ]
-        if draft:
-            create_cmd.append("--draft")
-        print(f"Creating GitHub Release {tag} on {repo}...")
-        run_cmd_with_retry(create_cmd, label=f"create release {tag}")
-    else:
-        print(f"Release {tag} already exists on {repo}; updating notes & metadata...")
-        run_cmd_with_retry(
-            [
-                "gh",
-                "release",
-                "edit",
-                tag,
-                "-R",
-                repo,
-                "--title",
-                release_title,
-                "--notes-file",
-                str(notes_path),
-            ],
-            label=f"edit release {tag}",
-        )
-        run_cmd_with_retry(
-            [
-                "gh",
-                "release",
-                "upload",
-                tag,
-                str(out_dir / "MANIFEST.json"),
-                str(out_dir / "SHA256SUMS.txt"),
-                "-R",
-                repo,
-                "--clobber",
-            ],
-            label="upload manifest & checksums",
-        )
-
-    # Upload archives sequentially with retries for stability
-    for idx, asset in enumerate(manifest["assets"], 1):
-        arc_path = out_dir / asset["name"]
-        if not arc_path.is_file():
-            raise FileNotFoundError(f"Missing packaged asset: {arc_path}")
-        print(
-            f"  [{idx}/{len(manifest['assets'])}] Uploading {arc_path.name} "
-            f"({format_size(asset['archive_bytes'])})..."
-        )
-        run_cmd_with_retry(
-            [
-                "gh",
-                "release",
-                "upload",
-                tag,
-                str(arc_path),
-                "-R",
-                repo,
-                "--clobber",
-            ],
-            label=f"upload {arc_path.name}",
-        )
-    print(f"Published {tag} -> https://github.com/{repo}/releases/tag/{tag}")
+    from publish_state import publish_packages
+    def promote(shadow_repo_root):
+        promote_baseline_metadata(out_dir, shadow_repo_root, "asr", manifest)
+    span = re.search(r"(\d{4}\.\d{2}\.\d{2})-(\d{4}\.\d{2}\.\d{2})", tag)
+    default_title = "[ASR · 全量] " + (f"{span[1].replace('.', '-')} ~ {span[2].replace('.', '-')}" if span else tag)
+    return publish_packages([{"tag": tag, "out_dir": out_dir, "manifest": manifest,
+                              "title": title or default_title}], REPO_ROOT, repo,
+                             promote, keep_dist=keep_dist, draft=draft)
 
 
 def main() -> int:
@@ -938,7 +795,7 @@ def main() -> int:
         p.add_argument(
             "--update-repo-metadata",
             action="store_true",
-            help="Sync catalog/*.csv, catalog/stats.json, and manifests/<tag>/ in repo",
+            help="Stage catalog and manifest changes under out-dir/metadata; publish promotes them",
         )
 
     p_pack = sub.add_parser("package", help="Package ASR release assets locally")
@@ -960,7 +817,17 @@ def main() -> int:
         help="Remove staging directory after successful publish",
     )
 
+    resume = sub.add_parser("resume", help="Finish a pending publication including an explicitly staged draft")
+    resume.add_argument("--tag", required=True)
+    resume.add_argument("--repo", default=DEFAULT_REPO)
+    resume.add_argument("--clean", action="store_true")
     args = parser.parse_args()
+    if args.cmd == "resume":
+        from publish_state import recover_pending
+        recover_pending(REPO_ROOT, args.repo, tag=args.tag, keep_dist=not args.clean)
+        return 0
+    if args.cmd == "publish" and recover_before_package(REPO_ROOT, args.repo, args.tag, keep_dist=not args.clean):
+        return 0
     if args.tag == "auto":
         detected_groups = validate_groups(args.groups, args.asr_root / "data" / "transcripts")
         tag = detect_latest_asr_tag(args.asr_root / "data" / "transcripts", detected_groups)
@@ -1012,10 +879,8 @@ def main() -> int:
             title=args.title,
             manifest=manifest,
             draft=args.draft,
+            keep_dist=not args.clean,
         )
-        if args.clean:
-            shutil.rmtree(out_dir, ignore_errors=True)
-            print(f"Cleaned staging directory: {out_dir}")
         return 0
 
     return 1
