@@ -326,6 +326,22 @@ class ExportSnapshotTests(unittest.TestCase):
     def test_public_https_is_not_a_drive_path(self):
         policy.assert_public('https://www.bilibili.com/video/BVsample')
         policy.assert_public('chosenecho/weimingzi_archive')
+        policy.assert_public('人生的维度和艺术\\\\宇宙这两个维度\\n后续')
+        policy.assert_public('http://caddy监听的域名:caddy监听的端口;')
+        with self.assertRaises(ValueError):
+            policy.assert_public(r'\\fileserver\share\secret.txt')
+        with self.assertRaises(ValueError):
+            policy.assert_public('http://intranet:8080/api')
+
+    def test_sanitize_database_handles_escaped_backslashes_in_json(self):
+        db = self.root / 'backslash.db'
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute('CREATE TABLE videos (id INTEGER PRIMARY KEY, title TEXT, raw_json TEXT)')
+            payload = json.dumps({'title': r'草根\学院\遗老派', 'cookie': 'secret'}, ensure_ascii=False)
+            conn.execute('INSERT INTO videos(title, raw_json) VALUES (?, ?)', (r'草根\学院\遗老派', payload))
+            policy.sanitize_database(conn)
+            cleaned = json.loads(conn.execute('SELECT raw_json FROM videos').fetchone()[0])
+            self.assertEqual(cleaned, {'title': r'草根\学院\遗老派'})
 
     def test_interrupted_input_staging_retries_preserving_evidence(self):
         dest = self.root / 'dist' / 'inputs'

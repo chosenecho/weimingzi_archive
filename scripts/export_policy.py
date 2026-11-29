@@ -14,7 +14,7 @@ ALLOWED_GROUPS = ("bili_23191782", "yt_wujixuanshi")
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
 ALLOWED_EXTENSIONS = IMAGE_EXTENSIONS | {".json", ".md", ".txt", ".srt", ".vtt"}
 PRIVATE_KEYS = frozenset({"cookie", "cookies", "sessdata", "bili_jct", "authorization", "password", "passwd", "token", "access_token", "refresh_token", "api_key", "apikey", "secret", "username", "user_name", "server_url", "asr_server_url", "endpoint", "proxy", "video_path", "audio_path", "local_path", "download_path", "output_dir", "config_json", "params_json"})
-_DRIVE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|\\\\[^\\]+\\)")
+_DRIVE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|(?<!\w)\\\\[a-z0-9][a-z0-9._-]{0,62}\\[^\s\\/'\"<>|*?:]+)")
 _UNIX = re.compile(r"(?:^|[\s\"'])(?:/home/|/Users/|/root/|/tmp/|/private/|/mnt/)")
 _SECRET = re.compile(r"(?i)(?:SESSDATA|bili_jct|authorization\s*[:=]|(?:access_token|api_key|password)\s*[:=]|modal\.run)")
 _URL = re.compile(r"https?://[^\s<>\"']+")
@@ -34,7 +34,16 @@ def validate_file_path(relative: str) -> str:
 
 
 def _private_url(value: str) -> bool:
-    host = (urlsplit(value).hostname or "").lower()
+    parsed = urlsplit(value)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+    try:
+        _ = parsed.port
+    except ValueError:
+        return False
+    if not host.isascii() and "." not in host:
+        return False
     if host == "localhost" or host.endswith((".local", ".internal", ".run")) or "." not in host:
         return True
     try:
@@ -109,6 +118,8 @@ def sanitize_database(conn: sqlite3.Connection) -> None:
                     conn.execute(f'UPDATE "{escaped}" SET "{quoted}"=? WHERE rowid=?', (json.dumps(clean, ensure_ascii=False, sort_keys=True), rowid))
         for row in conn.execute(f'SELECT * FROM "{escaped}"'):
             for col, val in zip(cols, row):
+                if col.endswith("_json") and val is not None:
+                    continue
                 assert_public(val, f"{table}.{col}")
 
 

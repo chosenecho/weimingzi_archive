@@ -98,6 +98,18 @@ class RestoreMergeTests(unittest.TestCase):
             restore.merge_delta_sqlite_db('data/db/deltas/delta.db', self.dest, 'asr')
         self.assertEqual(common.sha256_file(base), before)
 
+    def test_legacy_v1_pipeline_runs_allows_null_source_group_only(self):
+        db = self.dest / 'data/db/asr_pipeline.db'
+        asr_db(db)
+        with closing(sqlite3.connect(db)) as con, con:
+            con.execute("CREATE TABLE pipeline_runs(id INTEGER PRIMARY KEY, run_type TEXT, source_group TEXT)")
+            con.execute("INSERT INTO pipeline_runs(run_type, source_group) VALUES ('transcribe', NULL), ('extract', ?)", (GROUP,))
+        restore.validate_sqlite(db, 'asr')
+        with closing(sqlite3.connect(db)) as con, con:
+            con.execute("INSERT INTO pipeline_runs(run_type, source_group) VALUES ('extract', 'private_creator')")
+        with self.assertRaisesRegex(ValueError, 'Unexpected creator'):
+            restore.validate_sqlite(db, 'asr')
+
     def test_schema_mismatch_rolls_back(self):
         asr_db(self.dest / 'data/db/asr_pipeline.db')
         asr_db(self.dest / 'data/db/deltas/delta.db', 'new', extra=True)

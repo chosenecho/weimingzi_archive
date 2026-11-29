@@ -450,7 +450,12 @@ def validate_sqlite(path, module, db_schema_version=1):
             for group_column in ("source_group", "target_id"):
                 if group_column not in _columns(con, escaped):
                     continue
-                if con.execute(f'SELECT 1 FROM "{escaped}" WHERE "{group_column}" IS NULL OR "{group_column}" NOT IN (?,?) LIMIT 1', tuple(sorted(GROUPS))).fetchone():
+                # Legacy v1 ASR base includes multi-group pipeline_runs rows with NULL source_group.
+                if table == "pipeline_runs" and group_column == "source_group":
+                    query = f'SELECT 1 FROM "{escaped}" WHERE "{group_column}" IS NOT NULL AND "{group_column}" NOT IN (?,?) LIMIT 1'
+                else:
+                    query = f'SELECT 1 FROM "{escaped}" WHERE "{group_column}" IS NULL OR "{group_column}" NOT IN (?,?) LIMIT 1'
+                if con.execute(query, tuple(sorted(GROUPS))).fetchone():
                     raise ValueError(f"Unexpected creator in database table: {table}")
 
 
