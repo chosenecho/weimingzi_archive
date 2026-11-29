@@ -234,6 +234,78 @@ class ExportSnapshotTests(unittest.TestCase):
             self.assertNotIn('private_unknown', {r[0] for r in conn.execute("SELECT name FROM sqlite_master")})
             self.assertEqual(conn.execute('SELECT count(*) FROM sync_runs').fetchone()[0], 0)
 
+    def test_current_empty_comment_carriers_replace_history(self):
+        preferred = self.archive_source('archive.db', 'current source')
+        historical = self.archive_source('history.db', 'historical source')
+        for path in (preferred, historical):
+            with closing(sqlite3.connect(path)) as conn:
+                conn.execute("DELETE FROM comments")
+                conn.execute("UPDATE videos SET aid='12345'")
+                for group in (GROUP, 'private_creator'):
+                    conn.execute("INSERT INTO dynamics(target_id,dynamic_id,comment_oid,text_content,archived_at) VALUES (?,?,?,?,?)", (group, 'dynamic-id', 'dynamic-oid', 'public dynamic', '2026-01-01'))
+                    conn.execute("INSERT INTO articles(target_id,cv_id,text_content,archived_at) VALUES (?,?,?,?)", (group, 'article-id', 'public article', '2026-01-01'))
+                if path == historical:
+                    conn.execute("INSERT INTO videos(target_id,platform,video_id,archived_at,updated_at) VALUES (?,?,?,?,?)", (GROUP, 'bilibili', 'history-only', '2026-01-01', '2026-01-01'))
+                    for kind, oid in (('video', '12345'), ('dynamic', 'dynamic-oid'), ('article', 'article-id'), ('video', 'history-only')):
+                        conn.execute("INSERT INTO comments(target_id,carrier_kind,oid,rtype,rpid,content,fetched_at) VALUES (?,?,?,?,?,?,?)", (GROUP, kind, oid, 1, oid, 'historicalneedle ' + oid, '2026-01-01'))
+                    conn.execute("INSERT INTO comments(target_id,carrier_kind,oid,rtype,rpid,content,fetched_at) VALUES (?,?,?,?,?,?,?)", ('private_creator', 'dynamic', 'dynamic-oid', 1, 'private', 'private comment', '2026-01-01'))
+                conn.commit()
+        output = self.root / 'merged.db'
+        archive.build_merged_sanitized_db(preferred, historical, output, [GROUP], {})
+        with closing(sqlite3.connect(output)) as conn:
+            self.assertEqual(conn.execute('SELECT carrier_kind,oid FROM comments').fetchall(), [('video', 'history-only')])
+            self.assertEqual(conn.execute("SELECT item_id FROM search_fts WHERE search_fts MATCH 'historicalneedle'").fetchall(), [('video:history-only:history-only',)])
+            self.assertEqual(conn.execute("SELECT count(*) FROM dynamics WHERE target_id='private_creator'").fetchone()[0], 0)
+        files = {}
+        policy.synchronize_comment_files(output, files, self.root / 'rendered')
+        for kind, oid in (('video', '12345'), ('dynamic', 'dynamic-oid'), ('article', 'article-id')):
+            arc = f'data/archive/bilibili/{GROUP}/comments/{kind}-{oid}.comments.json'
+            self.assertEqual(json.loads(files[arc].read_text(encoding='utf-8')), [])
+        kept = f'data/archive/bilibili/{GROUP}/comments/video-history-only.comments.json'
+        self.assertEqual(json.loads(files[kept].read_text(encoding='utf-8'))[0]['content'], 'historicalneedle history-only')
+
+    def test_current_entities_clear_comments_without_comments_table(self):
+        preferred = self.archive_source('archive.db', 'current source')
+        historical = self.archive_source('history.db', 'historical source')
+        with closing(sqlite3.connect(preferred)) as conn:
+            conn.execute('DROP TABLE comments')
+            conn.commit()
+        output = self.root / 'merged.db'
+        archive.build_merged_sanitized_db(preferred, historical, output, [GROUP], {})
+        with closing(sqlite3.connect(output)) as conn:
+            self.assertEqual(conn.execute('SELECT count(*) FROM comments').fetchone()[0], 0)
+
+    def test_youtube_baseline_accepts_generated_markdown_and_v1_kind(self):
+        import tarfile
+        from archive_common import validate_manifest
+        group = 'yt_wujixuanshi'
+        db = self.archive_source('archive.db', 'public youtube title')
+        biliyt, videos = self.root / 'biliyt', self.root / 'videos'
+        (biliyt / 'state').mkdir(parents=True)
+        import shutil
+        shutil.copy2(db, biliyt / 'state/biliyt.db')
+        with closing(sqlite3.connect(biliyt / 'state/biliyt.db')) as conn:
+            conn.execute("UPDATE videos SET target_id=?,platform='youtube',video_id='abcdefghijk'", (group,))
+            conn.execute("UPDATE comments SET target_id=?,oid='abcdefghijk'", (group,))
+            conn.commit()
+        fake_repo = self.root / 'repo'
+        fake_repo.mkdir()
+        out = self.root / 'dist'
+        with patch.object(archive, 'REPO_ROOT', fake_repo):
+            manifest, _ = archive.package_archive('archive-base-2026.01.01-2026.01.01', biliyt, videos, out, [group])
+        asset = next(a for a in manifest['assets'] if a['kind'] == 'markdown')
+        self.assertEqual(asset['tier'], 'light')
+        with tarfile.open(out / asset['name'], 'r:gz') as tar:
+            name = f'data/archive/youtube/{group}/comments/video-abcdefghijk.comments.md'
+            self.assertIn('public youtube title comment', tar.extractfile(name).read().decode('utf-8'))
+        changes = [json.loads(line) for line in (out / 'CHANGES.jsonl').read_text(encoding='utf-8').splitlines()]
+        comments = next(r for r in changes if r['entity_type'] == 'comments')
+        self.assertTrue(any(path.endswith('.comments.md') for path in comments['files']))
+        legacy = dict(manifest, schema_version=1)
+        for key in ('db_schema_version', 'changes', 'source_snapshot', 'sequence'):
+            legacy.pop(key, None)
+        self.assertIs(validate_manifest(legacy), legacy)
+
     def test_baseline_asr_stages_v2_without_advancing_repo(self):
         source, _, _ = self.asr_source()
         fake_repo = self.root / 'repo'

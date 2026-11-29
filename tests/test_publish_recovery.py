@@ -38,6 +38,13 @@ class FakeBackend:
     def remote_head(self):
         return self.remote
 
+    def fetch_remote(self, expected):
+        if expected not in ("parent", "publication-commit"):
+            raise RuntimeError("Remote main changed outside this transaction")
+
+    def contains(self, ancestor, descendant):
+        return ancestor == descendant or (ancestor == "parent" and descendant == "publication-commit")
+
     def transaction_commit(self, txid, parent):
         if self.local == parent:
             return None

@@ -83,7 +83,7 @@ def validate_manifest(manifest):
         if asset.get('module') not in modules or asset.get('group') not in GROUPS | {'_meta'}:
             raise ValueError('Invalid asset module/group')
         kinds = {'asr': {'text+srt', 'word-json', 'sqlite-db'},
-                 'archive': {'markdown+profile', 'images', 'meta-json', 'platform-srt', 'comments-json', 'meta-json+platform-srt', 'raw', 'sqlite-db'}}
+                 'archive': {'markdown', 'markdown+profile', 'images', 'meta-json', 'platform-srt', 'comments-json', 'meta-json+platform-srt', 'raw', 'sqlite-db'}}
         if asset.get('tier') not in ('light', 'images', 'raw', 'full') or asset.get('kind') not in kinds[asset['module']]:
             raise ValueError('Invalid asset tier/kind')
         if asset['kind'] == 'sqlite-db' and asset['group'] != '_meta':

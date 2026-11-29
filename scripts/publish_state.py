@@ -108,6 +108,26 @@ class PublishBackend:
             return head
         raise RuntimeError("HEAD changed outside the pending publication; preserve the transaction and reconcile it before resuming")
 
+    def fetch_remote(self, expected: str) -> None:
+        self.run(["git", "fetch", "--no-tags", "origin", "refs/heads/main"])
+        if self.run(["git", "rev-parse", "FETCH_HEAD"]).strip() != expected:
+            raise RuntimeError("Remote main changed while fetching; resume to reconcile")
+
+    def contains(self, ancestor: str, descendant: str) -> bool:
+        return self.run(["git", "merge-base", ancestor, descendant]).strip() == ancestor
+
+    def changed_paths(self, before: str, after: str) -> set[str]:
+        return set(self.run(["git", "diff", "--no-renames", "--name-only", "-z", before, after, "--"]).split("\0")) - {""}
+
+    def merge_remote(self, remote: str, committed: bool) -> None:
+        # Never rewrite a published transaction commit or force-push. A merge
+        # preserves it when both main branches advanced; otherwise fast-forward.
+        option = "--no-ff" if committed else "--ff-only"
+        self.run(["git", "merge", option, "--no-edit", remote])
+
+    def merge_parents(self) -> list[str]:
+        return self.run(["git", "rev-list", "--parents", "-n", "1", "HEAD"]).split()[1:]
+
     def status_paths(self) -> list[str]:
         # NUL output keeps Unicode, whitespace and newline filenames unambiguous.
         text = self.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
@@ -286,35 +306,96 @@ def _verify_staged(state: dict) -> None:
                 raise ValueError(f"Pending publication asset changed: {name}; restore its original bytes before resuming")
 
 
+def _validate_metadata(state: dict, path: Path, root: Path, backend: PublishBackend) -> None:
+    allowed = {entry["path"] for entry in state["metadata"]}
+    if set(backend.status_paths()) - allowed:
+        raise RuntimeError("Unrelated working-tree changes found; preserve them before resuming publication")
+    shadow = path.with_suffix("") / "metadata"
+    for entry in state["metadata"]:
+        acceptable = (entry["after"],) if state.get("commit") else (entry["before"], entry["after"])
+        if _digest(_metadata_target(root, entry["path"])) not in acceptable:
+            raise RuntimeError(f"Independent edit to publication metadata: {entry['path']}")
+        if _digest(_metadata_target(shadow, entry["path"])) != entry["after"]:
+            raise ValueError("Pending metadata snapshot changed")
+
+
+def _finish_integration(path: Path, state: dict, backend: PublishBackend) -> None:
+    """Replay a recorded merge intent, including a lost successful Git response."""
+    integration = state.get("integration")
+    if not integration:
+        return
+    if backend.head() == integration["head"]:
+        backend.merge_remote(integration["remote"], integration["committed"])
+    head = backend.head()
+    if integration["committed"]:
+        if backend.merge_parents() != [integration["head"], integration["remote"]]:
+            raise RuntimeError("HEAD changed outside the recorded publication merge")
+        state["commit"] = head
+    else:
+        if head != integration["remote"]:
+            raise RuntimeError("HEAD changed outside the recorded publication fast-forward")
+        state["parent_commit"] = head
+    del state["integration"]
+    _save(path, state, state["phase"])
+
+
+def _reconcile_remote(path: Path, state: dict, backend: PublishBackend) -> None:
+    remote = backend.remote_head()
+    if remote in {state["parent_commit"], state.get("commit")}:
+        return
+    backend.fetch_remote(remote)
+    if state.get("commit") and (backend.contains(state["commit"], remote) or backend.contains(remote, state["commit"])):
+        # Either the push already succeeded, or this remote tip was included in
+        # our recorded merge and only the ordinary fast-forward push remains.
+        return
+    if not backend.contains(state["parent_commit"], remote):
+        raise RuntimeError("Remote main changed history; transaction retained for reconciliation")
+    # No semantic merge of shared metadata: even another stream's edit to a
+    # shared file is a conflict. Protect the captured chain also when a callback
+    # did not modify the index itself (older/custom transactions).
+    protected = {entry["path"] for entry in state["metadata"]} | {"catalog/releases.json"}
+    if backend.changed_paths(state["parent_commit"], remote) & protected:
+        raise RuntimeError("Remote main changed publication metadata or release chain; conflict retained for reconciliation")
+    state["integration"] = {"head": backend.head(), "remote": remote, "committed": bool(state.get("commit"))}
+    _save(path, state, state["phase"])
+    _finish_integration(path, state, backend)
+
+
+def _remote_acknowledged(state: dict, backend: PublishBackend) -> bool:
+    remote = backend.remote_head()
+    if remote == state["commit"]:
+        return True
+    if remote == state["parent_commit"]:
+        return False
+    backend.fetch_remote(remote)
+    return backend.contains(state["commit"], remote)
+
+
 def _run_transaction(path: Path, root: Path, repo: str, backend: PublishBackend, *, finish_draft: bool = False) -> None:
     state = _load_state(path, repo)
     if state["phase"] == "complete":
         return
     _verify_staged(state)
-    if backend.head() != state["parent_commit"]:
-        found_commit = backend.transaction_commit(state["id"], state["parent_commit"])
-        if state.get("commit") not in (None, found_commit):
-            raise RuntimeError("Pending transaction commit changed")
-        state["commit"] = found_commit
-    expected_remote = {state["parent_commit"]}
+    # Validate before any merge, including replay of an interrupted merge intent.
+    # Partly applied transaction bytes are allowed; independent edits are not.
+    _validate_metadata(state, path, root, backend)
+    _finish_integration(path, state, backend)
     if state.get("commit"):
-        expected_remote.add(state["commit"])
-    if backend.remote_head() not in expected_remote:
-        raise RuntimeError("Remote main changed outside this transaction; metadata retained for reconciliation")
-    # Metadata may be partly applied from a previous interrupted attempt. Only our
-    # exact before/after bytes are accepted; unrelated user edits are preserved.
+        if backend.head() != state["commit"]:
+            raise RuntimeError("Pending transaction commit changed")
+    elif backend.head() != state["parent_commit"]:
+        try:
+            state["commit"] = backend.transaction_commit(state["id"], state["parent_commit"])
+        except RuntimeError:
+            if backend.head() != backend.remote_head():
+                raise
+            # A maintainer may already have fast-forwarded the clean checkout.
+            # Apply the same ancestry/path checks before adopting that new base.
+            _reconcile_remote(path, state, backend)
+    _validate_metadata(state, path, root, backend)
+    _reconcile_remote(path, state, backend)
     allowed_paths = {entry["path"] for entry in state["metadata"]}
-    unrelated = set(backend.status_paths()) - allowed_paths
-    if unrelated:
-        raise RuntimeError("Unrelated working-tree changes found; preserve them before resuming publication")
     shadow = path.with_suffix("") / "metadata"
-    for entry in state["metadata"]:
-        target = _metadata_target(root, entry["path"])
-        acceptable = (entry["after"],) if state.get("commit") else (entry["before"], entry["after"])
-        if _digest(target) not in acceptable:
-            raise RuntimeError(f"Independent edit to publication metadata: {entry['path']}")
-        if _digest(_metadata_target(shadow, entry["path"])) != entry["after"]:
-            raise ValueError("Pending metadata snapshot changed")
     for pkg in state["packages"]:
         release = backend.release(pkg["tag"])
         if release is None:
@@ -371,9 +452,9 @@ def _run_transaction(path: Path, root: Path, repo: str, backend: PublishBackend,
         state["commit"] = backend.commit(state["id"], sorted(allowed_paths))
         _save(path, state, "committed")
     # A successful push whose response was lost is detected without a second commit.
-    if backend.remote_head() != state["commit"]:
+    if not _remote_acknowledged(state, backend):
         backend.push()
-    if backend.remote_head() != state["commit"]:
+    if not _remote_acknowledged(state, backend):
         raise RuntimeError("Remote main has not acknowledged the publication commit")
     _save(path, state, "complete")
     if not state["keep_dist"]:

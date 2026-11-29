@@ -559,9 +559,23 @@ def build_merged_sanitized_db(
                     sql = ','.join('"' + c + '"' for c in cols)
                     ph = ','.join('?' for _ in groups)
                     rows = src.execute(f'SELECT {sql} FROM "{table}" WHERE target_id IN ({ph})', groups).fetchall()
-                    # A carrier's current comment set replaces its older set.
-                    if table == "comments" and path == biliyt_db:
-                        for carrier in {(r["target_id"], r["carrier_kind"], str(r["oid"])) for r in rows}:
+                    # Presence in the current source replaces the entire carrier,
+                    # including an empty comment set. Absent entities keep history.
+                    if path == biliyt_db:
+                        carriers = set()
+                        entity_keys = {"videos": ("video", "video_id", "aid"),
+                                       "dynamics": ("dynamic", "dynamic_id", "comment_oid"),
+                                       "articles": ("article", "cv_id", None)}
+                        if table in entity_keys:
+                            kind, key, comment_key = entity_keys[table]
+                            for record in rows:
+                                row = dict(record)
+                                oid = row.get(comment_key) or row.get(key)
+                                if oid is not None:
+                                    carriers.add((row["target_id"], kind, str(oid)))
+                        elif table == "comments":
+                            carriers = {(r["target_id"], r["carrier_kind"], str(r["oid"])) for r in rows}
+                        for carrier in carriers:
                             dst.execute("DELETE FROM comments WHERE target_id=? AND carrier_kind=? AND oid=?", carrier)
                     for record in rows:
                         row = dict(record)
