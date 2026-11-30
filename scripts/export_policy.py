@@ -9,11 +9,11 @@ import sqlite3
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
+from export_constants import ALLOWED_GROUPS, PRIVATE_KEYS, IMAGE_EXTENSIONS
+from entity_index import build_baseline_records
+
 POLICY_VERSION = 1
-ALLOWED_GROUPS = ("bili_23191782", "yt_wujixuanshi")
-IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
 ALLOWED_EXTENSIONS = IMAGE_EXTENSIONS | {".json", ".md", ".txt", ".srt", ".vtt"}
-PRIVATE_KEYS = frozenset({"cookie", "cookies", "sessdata", "bili_jct", "authorization", "password", "passwd", "token", "access_token", "refresh_token", "api_key", "apikey", "secret", "username", "user_name", "server_url", "asr_server_url", "endpoint", "proxy", "video_path", "audio_path", "local_path", "download_path", "output_dir", "config_json", "params_json"})
 _DRIVE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|(?<!\w)\\\\[a-z0-9][a-z0-9._-]{0,62}\\[^\s\\/'\"<>|*?:]+)")
 _UNIX = re.compile(r"(?:^|[\s\"'])(?:/home/|/Users/|/root/|/tmp/|/private/|/mnt/)")
 _SECRET = re.compile(r"(?i)(?:SESSDATA|bili_jct|authorization\s*[:=]|(?:access_token|api_key|password)\s*[:=]|modal\.run)")
@@ -92,7 +92,7 @@ def sanitize_file(src: Path, dest: Path) -> None:
     if src.suffix.lower() in IMAGE_EXTENSIONS:
         dest.write_bytes(src.read_bytes())
     elif src.suffix.lower() == ".json":
-        from package_delta import stable_content
+        from entity_index import stable_content
         value = stable_content(sanitize_value(json.loads(src.read_text(encoding="utf-8")), "JSON file"))
         dest.write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     else:
@@ -272,85 +272,6 @@ def export_polished_db(rows: list[dict], dest: Path, groups) -> dict:
         target.close()
 
 
-def build_baseline_records(stream: str, db: Path, files: dict[str, Path], tag: str) -> list[dict]:
-    """Build the same entity digest records used by incremental publication."""
-    from package_delta import entity_record
-    from archive_common import sha256_file
-    records = []
-    with closing(sqlite3.connect(db)) as conn:
-        conn.row_factory = sqlite3.Row
-        def record(group, kind, key, content, arcs, **extra):
-            # All frozen files share a root; entity_record hashes those bytes.
-            paths = [files[a] for a in sorted(set(arcs)) if a in files]
-            root = next(iter(files.values())).parents[len(next(iter(files)).split('/')) - 1] if files else db.parent
-            item = entity_record(group, kind, str(key), content, paths, root, last_release_tag=tag, **extra)
-            # Use the externally declared archive path even for caller-specific layouts.
-            item["files"] = {a: sha256_file(files[a]) for a in sorted(set(arcs)) if a in files}
-            item["file_sizes"] = {a: files[a].stat().st_size for a in item["files"]}
-            records.append(item)
-        if stream == "asr":
-            for r in conn.execute("SELECT * FROM media_items WHERE source_group IN (?,?)", ALLOWED_GROUPS):
-                row = dict(r)
-                record(row["source_group"], "asr", row["video_id"], {k: row[k] for k in ("video_id", "title", "duration_sec", "asr_status")}, [row[k] for k in ("txt_path", "srt_path", "json_path") if row[k]], duration_sec=row["duration_sec"] or 0)
-        elif stream == "polished":
-            for r in conn.execute("SELECT * FROM polished_documents WHERE source_group IN (?,?)", ALLOWED_GROUPS):
-                row = dict(r)
-                content = {
-                    k: row[k]
-                    for k in (
-                        "video_id",
-                        "upload_date",
-                        "title",
-                        "flow_id",
-                        "status",
-                        "model_id",
-                        "input_chars",
-                        "output_chars",
-                        "audit_status",
-                        "audit_findings",
-                        "revision_status",
-                        "revision_applied",
-                    )
-                }
-                arcs = [row["polished_md_path"]] if row.get("polished_md_path") else []
-                record(
-                    row["source_group"],
-                    "polished",
-                    row["video_id"],
-                    content,
-                    arcs,
-                    status=row["status"],
-                    output_chars=row["output_chars"],
-                )
-        else:
-            carriers = {}
-            for table, kind, key in (("videos", "video", "video_id"), ("dynamics", "dynamic", "dynamic_id"), ("articles", "article", "cv_id")):
-                for r in conn.execute(f'SELECT * FROM "{table}" WHERE target_id IN (?,?)', ALLOWED_GROUPS):
-                    row = dict(r)
-                    group = row["target_id"]
-                    platform = "bilibili" if group.startswith("bili_") else "youtube"
-                    prefix = f"data/archive/{platform}/{group}/"
-                    if table == "videos":
-                        info = row.get("info_json_relpath") or ""
-                        stem = info[:-10] if info.endswith(".info.json") else ""
-                        selected = [a for a in files if a.startswith(prefix) and ((stem and a[len(prefix):].startswith(stem + '.')) or f'[{row[key]}]' in Path(a).name or a[len(prefix):] in [row.get(c) for c in ("info_json_relpath", "subtitle_relpath", "thumbnail_relpath")])]
-                    else:
-                        folder = (row.get("folder_relpath") or "").rstrip('/')
-                        selected = [a for a in files if folder and a.startswith(prefix + folder + '/')]
-                    cfiles = [a for a in selected if '.comments.' in a or Path(a).name in {"comments.json", "comments.md"}]
-                    oid = str(row.get("aid") or row[key]) if kind == "video" else str(row.get("comment_oid") or row[key])
-                    carriers[(group, kind, oid)] = cfiles
-                    record(group, kind, row[key], row, [a for a in selected if a not in cfiles], comment_oid=oid)
-            carriers.update({(r[0], r[1], str(r[2])): carriers.get((r[0], r[1], str(r[2])), []) for r in conn.execute("SELECT DISTINCT target_id,carrier_kind,oid FROM comments WHERE target_id IN (?,?)", ALLOWED_GROUPS)})
-            for (group, kind, oid), arcs in sorted(carriers.items()):
-                rows = [dict(r) for r in conn.execute("SELECT * FROM comments WHERE target_id=? AND carrier_kind=? AND oid=? ORDER BY rpid", (group, kind, oid))]
-                platform = "bilibili" if group.startswith("bili_") else "youtube"
-                generated = f"data/archive/{platform}/{group}/comments/{kind}-{oid}.comments."
-                arcs = list(arcs) + [a for a in files if a.startswith(generated)]
-                record(group, "comments", f"{kind}:{oid}", rows, arcs, carrier_kind=kind, oid=oid, comment_stats={"comments": len(rows), "carriers": int(bool(rows)), "pinned": sum(int(r.get("is_pinned") or 0) for r in rows), "up_comments": sum(int(r.get("is_up") or 0) for r in rows), "date_max": max((str(r.get("published_at") or "")[:10] for r in rows), default="")})
-    return records
-
-
 def synchronize_comment_files(db: Path, files: dict[str, Path], staging_root: Path | None = None) -> None:
     """Render carrier files from exported SQL, including emptied carriers.
 
@@ -377,7 +298,7 @@ def synchronize_comment_files(db: Path, files: dict[str, Path], staging_root: Pa
                 target = files.get(arc, root / arc)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if target.suffix.lower() == ".json":
-                    from package_delta import stable_content
+                    from entity_index import stable_content
                     target.write_text(json.dumps(stable_content(rows), ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
                 elif target.suffix.lower() == ".md":
                     text = "\n\n".join(str(r.get("author_name") or "") + ": " + str(r.get("content") or "") for r in rows) + "\n"
@@ -386,66 +307,48 @@ def synchronize_comment_files(db: Path, files: dict[str, Path], staging_root: Pa
                 files[arc] = target
 
 
-def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str, manifest: dict) -> None:
-    """Promote only this stream's staged state, merging the current other stream."""
-    import shutil
-    from archive_common import atomic_write_json, update_release_index
-    context_path = out_dir / "PACKAGE_CONTEXT.json"
-    if not context_path.is_file():
-        raise ValueError("Missing baseline package context; repackage before publishing")
-    context = json.loads(context_path.read_text(encoding="utf-8"))
-    index_path = shadow_repo_root / "catalog" / "releases.json"
-    index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.is_file() else {"streams": {}}
-    if index.get("streams", {}).get(stream) != context.get("expected_stream"):
-        raise ValueError("This release stream changed after packaging; prepare a new baseline")
-    staged = out_dir / "metadata"
-    if not staged.is_dir():
-        raise FileNotFoundError("Missing staged metadata; repackage before publishing")
-    for source in staged.rglob("*"):
-        relative = source.relative_to(staged)
-        if source.is_file() and relative.as_posix() not in {"catalog/releases.json", "catalog/stats.json"}:
-            target = shadow_repo_root / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-    stats_path = shadow_repo_root / "catalog" / "stats.json"
-    current = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
-    prepared_path = staged / "catalog" / "stats.json"
-    if prepared_path.is_file():
-        prepared = json.loads(prepared_path.read_text(encoding="utf-8"))
-        current.setdefault("modules", {})[stream] = prepared["modules"][stream]
-        current["modules"][stream]["delta_tags"] = []
-        current.setdefault("latest_tags", {})[stream] = manifest["tag"]
-        current.setdefault("delta_tags", {})[stream] = []
-        current["updated_at_utc"] = prepared["updated_at_utc"]
-        current.setdefault("creator", prepared.get("creator", {}))
-        assert_public(current, "promoted stats")
-        atomic_write_json(stats_path, current)
-    update_release_index(shadow_repo_root, manifest, out_dir / "MANIFEST.json")
-    if all(current.get("modules", {}).get(key, {}).get("latest_tag") for key in ("asr", "archive")):
-        from package_delta import update_readme_snapshot_section
-        update_readme_snapshot_section(shadow_repo_root, current)
-
-
 def recover_before_package(repo_root: Path, repo: str, tag: str, keep_dist: bool = False) -> bool:
-    """Resume transactions before touching input staging; report same-tag recovery."""
-    from publish_state import recover_pending
-    same_tag = False
-    for path in (repo_root / ".state" / "publish").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if state.get("repo") != repo or state.get("phase") == "complete":
-            continue
-        matching = tag == "auto" or any(p.get("tag") == tag for p in state.get("packages", []))
-        if matching and state.get("draft_only"):
-            raise RuntimeError("A verified draft is pending; use the resume command to finish it")
-        same_tag = same_tag or matching
-    recover_pending(repo_root, repo, keep_dist=keep_dist)
-    return same_tag
+    from release_metadata import recover_before_package as recover
+    return recover(repo_root, repo, tag, keep_dist=keep_dist)
 
 
+FORBIDDEN_TOKENS: tuple[str, ...] = (
+    "/opt/",
+    "C:\\",
+    "D:\\",
+    "c:\\",
+    "d:\\",
+    "ChosenEcho",
+    "SESSDATA",
+    "bili_jct",
+    "buvid3",
+    "modal.run",
+    "127.0.0.1",
+    "localhost:",
+    "182.92.",
+    "ghp_",
+    "github_pat_",
+)
+
+
+def verify_text_file_sanitized(path: Path) -> None:
+    if path.suffix.lower() in IMAGE_EXTENSIONS or path.suffix.lower() in (".db", ".gz"):
+        return
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    for tok in FORBIDDEN_TOKENS:
+        if tok in text:
+            idx = text.find(tok)
+            snippet = text[max(0, idx - 30) : idx + 80].replace("\n", " ")
+            raise RuntimeError(
+                f"Sanitization check FAILED in {path}: found '{tok}' near '{snippet}'"
+            )
+
+# Compatibility seams for existing integrations. Metadata implementation lives separately.
 def capture_baseline_context(out_dir: Path, repo_root: Path, stream: str) -> None:
-    from archive_common import atomic_write_json
-    from publish_state import assert_staging_available
-    assert_staging_available(repo_root, out_dir)
-    path = repo_root / "catalog" / "releases.json"
-    index = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"streams": {}}
-    atomic_write_json(out_dir / "PACKAGE_CONTEXT.json", {"stream": stream, "expected_stream": index.get("streams", {}).get(stream)})
+    from release_metadata import capture_baseline_context as capture
+    capture(out_dir, repo_root, stream)
+
+
+def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str, manifest: dict) -> None:
+    from release_metadata import promote_baseline_metadata as promote
+    promote(out_dir, shadow_repo_root, stream, manifest)

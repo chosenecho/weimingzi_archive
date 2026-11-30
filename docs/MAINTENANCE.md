@@ -9,16 +9,24 @@
 
 ## 1. 首次升级：初始化已发布摘要
 
-现有四版 v1 manifest 保持原样。`catalog/releases.json` 用其真实 SHA-256 建立恢复链。随代码新增的两个 `catalog/items_*.jsonl` 初始为 `initialized: false`，表示尚未从已发布内容取得实体指纹；它不表示归档为空。
+既有 v1 manifest 保持原样。`catalog/releases.json` 用真实 SHA-256 建立恢复链。三流的 `catalog/items_*.jsonl` 描述已发布实体；`initialized: false` 表示尚未从已发布内容取得实体指纹，不表示归档为空。
 
-先用当前恢复器，将两条已发布链完整恢复到一个独立目录，然后生成摘要：
+先用当前恢复器，将选中的已发布链完整恢复到一个独立目录，然后生成摘要：
 
 ```bash
 python scripts/restore.py --preset full --dest ./_published_baseline
 python scripts/package_delta.py --bootstrap-from ./_published_baseline
 ```
 
-迁移会检查恢复状态、manifest 摘要、完整范围和已恢复文件，准备全部选中流成功后才写入实体索引。它只读取已恢复资产，不扫描实时上游来推定发布水位。恢复后保留状态文件及 data 内容，直接进行迁移；迁移不依赖下载缓存中的 manifest 副本。状态文件不是签名证明，不要把手工改动过的恢复目录当作已发布原件。随后审阅并提交这两个 JSONL；正常发布要求工作区干净且本地与远端 main 一致。
+迁移会检查恢复状态、manifest 摘要、完整范围和已恢复文件，准备全部选中流成功后才写入实体索引。它只读取已恢复资产，不扫描实时上游来推定发布水位。恢复后保留状态文件及 data 内容，直接进行迁移；润色迁移还核对仓库中已 pin 的 manifest 和 CHANGES。状态文件不是签名证明，不要把手工改动过的恢复目录当作已发布原件。随后审阅并提交选中流的 JSONL；正常发布要求工作区干净且本地与远端 main 一致。
+
+旧润色索引若缺少完整公开行 `polished_row`，升级后需要补全，以检测审计严重度、修订失败数和分块状态等独立变化。使用原发布资产的完整恢复结果执行：
+
+```bash
+python scripts/package_delta.py --modules polished --bootstrap-from ./_published_baseline
+```
+
+该迁移校验既有实体与已发布指纹，保留原指纹版本、摘要及版本归属，再补入公开行。旧版摘要未覆盖的额外状态字段依赖完整恢复来源和恢复后未被修改这一前提；仅凭旧指纹无法独立证明这些字段。新版本的变更记录保留公开行供后续核对。
 
 另有显式选择 `--allow-uninitialized-index`：将当前可用内容作为完整的新增/更新重新发布，再建立摘要。这会增加一版可能较大的增量。默认运行会阻止未初始化摘要直接进入正式打包；`--dry-run` 允许预览重新发布范围。也可以用新的完整基线重新建立摘要。
 
@@ -66,11 +74,19 @@ python scripts/package_delta.py
 # 完整发布：会创建 Release、提交并推送正式目录
 python scripts/package_delta.py --publish
 
+# 仅检测/打包润色流（上游路径通过 --polish-root 指定）
+python scripts/package_delta.py --modules polished --polish-root ./polish --dry-run
+
+# 仅处理现有 ASR 与归档来源
+python scripts/package_delta.py --modules asr archive
+
 # 仅续跑指定未完成事务，不重新打包
 python scripts/package_delta.py --resume <delta-tag>
 ```
 
-ECS 上可继续使用 `systemd/weimingzi-publish.{service,timer}`。首次启用新代码前完成摘要迁移；定时任务不会自动选择全量重发。正常 `--publish` 先对账未完成事务，再同步 main 和检测新变化；无变化时不产生空包或统计累加。
+`--modules all`（默认）检查 ASR、归档、润色三流。润色按已发布实体指纹比较正文、文件和导出状态，正文共享路径变化时更新全部相关实体；缺失上游实体不自动删除已归档记录。未部署的来源保持缺席，有来源但未初始化指纹时仍需先迁移或显式重发。
+
+ECS 上可继续使用 `systemd/weimingzi-publish.{service,timer}`。模板显式指定 `--modules asr archive`，保留原定时任务的双流范围。启用润色自动发布时，在服务命令增加 `polished` 并提供 `--polish-root`，先完成润色指纹迁移和 dry-run。首次启用新代码前完成摘要迁移；定时任务不会自动选择全量重发。正常 `--publish` 先对账未完成事务，再同步 main 和检测新变化；无变化时不产生空包或统计累加。
 
 ## 4. 发布顺序与中断恢复
 
@@ -100,7 +116,11 @@ Git 与 Releases 没有共同原子事务。正式索引只引用已公开且已
 
 在线 `latest` 从默认分支读取恢复索引，并校验 manifest pins、base/parent/sequence；没有索引的旧仓库回退完整分页。内容日期只用于描述，不决定增量先后。新生成的 v2 Release 需使用本次升级后的恢复器；现存四版 v1 继续可读。
 
-恢复状态在 `<dest>/.weimingzi-restore.json`，记录已应用版本、范围和进行中的操作。部分 preset 或分组恢复不代表 full。显式增量要求先恢复匹配范围的前驱；离线单独保存增量时会标记不完整。文件先暂存并检查路径归属，SQLite 合并采用事务；中断后用相同版本和范围重放。没有共同文件/数据库事务，因此应保留状态文件和下载缓存。
+恢复状态在 `<dest>/.weimingzi-restore.json`，记录已应用版本、范围和进行中的操作。部分 preset 或分组恢复不代表 full。显式增量要求先恢复匹配范围的前驱；离线单独保存增量时会标记不完整并输出仅保存结果。文件先暂存并检查路径归属，需合并的主库提前核验，SQLite 合并采用事务；中断后用相同版本和范围重放。没有共同文件/数据库事务，因此应保留状态文件和下载缓存。
+
+恢复目标目录使用 `.weimingzi-restore.lock` 进程锁；同一目标的第二个写入者立即退出，待前一次结束再重试。在线 `latest` 跨多个版本持续持锁，进程退出后锁自动释放；空锁文件无需删除。`--list` 不持写锁。不同目标目录并发执行时，为每个任务指定独立 `--cache-dir`，或使用默认临时缓存。
+
+若主库被删除，后续增量会在应用前报错，不会登记完成。即使日志记有前驱，也要从原基线按匹配范围重放完整链，单独重放直接父增量不足以重建主库。若已有中断日志阻止回到基线，保留现场，在新目标目录完整恢复并核验后切换使用目录。
 
 ```bash
 # 离线回归：临时样本，不创建真实 Release 或 Git 提交

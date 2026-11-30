@@ -1,6 +1,6 @@
 """Real tiny SQLite/tar fixtures for transactional and replay restore contracts."""
 import io
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 import json
 import sqlite3
 import sys
@@ -39,19 +39,30 @@ def archive_db(path, new=False):
         con.execute('INSERT INTO search_fts VALUES(?,?,?,?)', (GROUP, 'video', 'BV1', 'new title' if new else 'old title'))
 
 
-def make_release(work, tag=BASE, title='old', release_type='base', version=1):
+def polished_db(path, title='old'):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as con, con:
+        con.execute('CREATE TABLE polished_documents(source_group TEXT,video_id TEXT,polished_md_path TEXT,title TEXT)')
+        con.execute('INSERT INTO polished_documents VALUES(?,?,?,?)', (GROUP, 'BV1', 'data/polished/x.md', title))
+
+
+def make_release(work, tag=BASE, title='old', release_type='base', version=1, delta_name='delta.db', module='asr'):
     work.mkdir(parents=True, exist_ok=True)
     db = work / 'input.db'
-    asr_db(db, title)
-    rel = 'data/db/asr_pipeline.db' if release_type == 'base' else 'data/db/deltas/delta.db'
+    if module == 'archive':
+        archive_db(db, new=title != 'old')
+    else:
+        (asr_db if module == 'asr' else polished_db)(db, title)
+    rel = restore.main_database_path(Path(), module).as_posix() if release_type == 'base' else 'data/db/deltas/' + delta_name
     archive = work / 'db.tar.gz'
     with tarfile.open(archive, 'w:gz') as tar:
         tar.add(db, arcname=rel)
-    asset = {'name': archive.name, 'module': 'asr', 'group': '_meta', 'tier': 'light', 'kind': 'sqlite-db',
+    asset = {'name': archive.name, 'module': module, 'group': '_meta', 'tier': 'light', 'kind': 'sqlite-db',
              'sha256': common.sha256_file(archive), 'files': 1, 'raw_bytes': db.stat().st_size, 'archive_bytes': archive.stat().st_size}
-    manifest = {'schema_version': version, 'tag': tag, 'modules': ['asr'], 'release_type': release_type, 'assets': [asset]}
+    manifest = {'schema_version': version, 'tag': tag, 'modules': [module], 'release_type': release_type, 'assets': [asset]}
     if release_type == 'delta':
-        manifest.update(base_tag=BASE, parent_tag=BASE, sequence=1)
+        baseline = BASE.replace('asr-', module + '-', 1)
+        manifest.update(base_tag=baseline, parent_tag=baseline, sequence=1)
     if version == 2:
         changes = work / 'CHANGES.jsonl'
         changes.write_text('', encoding='utf-8')
@@ -78,13 +89,109 @@ class RestoreMergeTests(unittest.TestCase):
         restore.MANIFEST_PINS.clear()
         restore.RELEASE_ENTRIES.clear()
 
-    def test_asr_replace_and_replay(self):
-        asr_db(self.dest / 'data/db/asr_pipeline.db')
-        asr_db(self.dest / 'data/db/deltas/delta.db', 'new')
+    def two_delta_chain(self, module='asr'):
+        base_tag = BASE.replace('asr-', module + '-', 1)
+        first_tag = DELTA.replace('asr-', module + '-', 1)
+        next_tag = module + '-delta-2019.01.01-2019.01.02'
+        base, first, second = [self.root / name for name in ('base', 'first', 'second')]
+        make_release(base, tag=base_tag, module=module)
+        make_release(first, first_tag, 'new', 'delta', 2, 'first.db', module)
+        manifest = make_release(second, next_tag, 'newest', 'delta', 2, 'second.db', module)
+        manifest.update(parent_tag=first_tag, sequence=2)
+        common.atomic_write_json(second / 'MANIFEST.json', manifest)
+        (second / 'SHA256SUMS.txt').write_text('')
+        apply(base, self.dest)
+        apply(first, self.dest)
+        return second, next_tag
+
+    def test_missing_main_after_two_level_chain_never_completes_or_promotes(self):
+        for online in (False, True):
+            for module in ('asr', 'archive', 'polished'):
+                with self.subTest(online=online, module=module), tempfile.TemporaryDirectory() as tmp:
+                    original_root, original_dest = self.root, self.dest
+                    self.root = Path(tmp)
+                    self.dest = self.root / 'dest'
+                    self.dest.mkdir()
+                    try:
+                        second, next_tag = self.two_delta_chain(module)
+                        main = restore.main_database_path(self.dest, module)
+                        main.unlink()
+                        state_path = self.dest / '.weimingzi-restore.json'
+                        before = restore.load_restore_state(state_path)['releases']
+                        files = {p.relative_to(self.dest).as_posix(): common.sha256_file(p)
+                                 for p in self.dest.rglob('*') if p.is_file() and p != state_path}
+                        with self.assertRaisesRegex(RuntimeError, 'matching baseline.*delta chain'):
+                            apply(second, self.dest, online=online)
+                        after = restore.load_restore_state(state_path)
+                        self.assertEqual(after['releases'], before)
+                        self.assertNotIn(next_tag, after['releases'])
+                        self.assertEqual(after['in_progress']['step'], 'prepare')
+                        self.assertEqual(files, {p.relative_to(self.dest).as_posix(): common.sha256_file(p)
+                                         for p in self.dest.rglob('*') if p.is_file() and p != state_path})
+                    finally:
+                        self.root, self.dest = original_root, original_dest
+
+    def test_two_distinct_delta_databases_apply_and_replay(self):
+        second, next_tag = self.two_delta_chain()
         for _ in range(2):
-            restore.merge_delta_sqlite_db('data/db/deltas/delta.db', self.dest, 'asr')
-        with closing(sqlite3.connect(self.dest / 'data/db/asr_pipeline.db')) as con, con:
-            self.assertEqual(con.execute('SELECT title FROM media_items').fetchall(), [('new',)])
+            self.assertEqual(apply(second, self.dest), restore.RestoreResult(1, 1, 'applied'))
+        with closing(sqlite3.connect(restore.main_database_path(self.dest, 'asr'))) as con:
+            self.assertEqual(con.execute('SELECT title FROM media_items').fetchall(), [('newest',)])
+        state = restore.load_restore_state(self.dest / '.weimingzi-restore.json')
+        self.assertEqual(set(state['releases']), {BASE, DELTA, next_tag})
+        self.assertNotIn('in_progress', state)
+
+    def test_invalid_main_fails_before_file_promotion(self):
+        second, next_tag = self.two_delta_chain()
+        main = restore.main_database_path(self.dest, 'asr')
+        with closing(sqlite3.connect(main)) as con, con:
+            con.execute('DROP TABLE media_items')
+        before = common.sha256_file(main)
+        with self.assertRaisesRegex(ValueError, 'Unsupported database schema'):
+            apply(second, self.dest)
+        self.assertEqual(common.sha256_file(main), before)
+        self.assertFalse((self.dest / 'data/db/deltas/second.db').exists())
+        self.assertNotIn(next_tag, restore.load_restore_state(self.dest / '.weimingzi-restore.json')['releases'])
+
+    def test_main_disappears_after_preflight_keeps_apply_for_replay(self):
+        second, next_tag = self.two_delta_chain()
+        main = restore.main_database_path(self.dest, 'asr')
+        real_merge = restore.merge_delta_sqlite_db
+        def remove_main(*args, **kwargs):
+            main.unlink()
+            return real_merge(*args, **kwargs)
+        with patch.object(restore, 'merge_delta_sqlite_db', side_effect=remove_main):
+            with self.assertRaisesRegex(RuntimeError, 'Required main database missing'):
+                apply(second, self.dest)
+        state = restore.load_restore_state(self.dest / '.weimingzi-restore.json')
+        self.assertEqual(state['in_progress']['step'], 'apply')
+        self.assertNotIn(next_tag, state['releases'])
+        with self.assertRaisesRegex(RuntimeError, 'Required main database missing'):
+            apply(second, self.dest)
+        self.assertEqual(restore.load_restore_state(self.dest / '.weimingzi-restore.json')['in_progress']['tag'], next_tag)
+
+    def test_results_distinguish_no_match_listing_and_noop(self):
+        work = self.root / 'base'
+        make_release(work)
+        result = restore.restore_single_release(repo='o/r', tag=BASE, work_dir=work, dest_dir=self.dest,
+            preset='light', groups=None, modules=['archive'], tiers=None, online=False, skip_verify=False, list_only=False)
+        self.assertEqual(result, restore.RestoreResult(0, 0, 'no_match'))
+        self.assertFalse((self.dest / '.weimingzi-restore.json').exists())
+        result = restore.restore_single_release(repo='o/r', tag=BASE, work_dir=work, dest_dir=self.dest,
+            preset='light', groups=None, modules=None, tiers=None, online=False, skip_verify=False, list_only=True)
+        self.assertEqual(result, restore.RestoreResult(1, 0, 'listed'))
+        self.assertEqual(apply(work, self.dest).status, 'applied')
+
+    def test_offline_cli_reports_saved_only_and_keeps_success_exit(self):
+        work = self.root / 'delta'
+        make_release(work, DELTA, 'new', 'delta')
+        output = io.StringIO()
+        with patch.object(sys, 'argv', ['restore', '--src-dir', str(work), '--dest', str(self.dest)]), redirect_stdout(output):
+            self.assertEqual(restore.main(), 0)
+        self.assertIn('Delta saved only (incomplete restore)', output.getvalue())
+        self.assertNotIn('Restore complete', output.getvalue())
+        self.assertNotIn(DELTA, restore.load_restore_state(self.dest / '.weimingzi-restore.json')['releases'])
+        self.assertTrue((self.dest / 'data/db/deltas/delta.db').is_file())
 
     def test_foreign_creator_database_rejected_before_merge(self):
         base = self.dest / 'data/db/asr_pipeline.db'
@@ -142,20 +249,6 @@ class RestoreMergeTests(unittest.TestCase):
             self.assertEqual(con.execute('SELECT title FROM videos').fetchall(), [('old',)])
             self.assertEqual(con.execute('SELECT count(*) FROM comments').fetchone()[0], 1)
 
-    def test_offline_base_delta_state_and_repeat(self):
-        base = self.root / 'base'; delta = self.root / 'delta'
-        make_release(base)
-        make_release(delta, DELTA, 'new', 'delta', 2)
-        for _ in range(2):
-            apply(base, self.dest)
-            apply(delta, self.dest)
-        state = json.loads((self.dest / '.weimingzi-restore.json').read_text())
-        self.assertEqual(set(state['releases']), {BASE, DELTA})
-        self.assertEqual(state['releases'][DELTA]['scopes'][0]['preset'], 'light')
-        self.assertNotIn('in_progress', state)
-        with closing(sqlite3.connect(self.dest / 'data/db/asr_pipeline.db')) as con, con:
-            self.assertEqual(con.execute('SELECT title FROM media_items').fetchall(), [('new',)])
-
     def test_explicit_online_delta_checks_parent_scope(self):
         work = self.root / 'delta'
         make_release(work, DELTA, 'new', 'delta')
@@ -171,14 +264,6 @@ class RestoreMergeTests(unittest.TestCase):
         (delta / 'SHA256SUMS.txt').write_text('')
         with self.assertRaisesRegex(RuntimeError, 'matching preset/groups'):
             apply(delta, self.dest, online=True, preset='full')
-
-    def test_standalone_offline_delta_saved_but_not_completed(self):
-        work = self.root / 'delta'
-        make_release(work, DELTA, 'new', 'delta')
-        apply(work, self.dest)
-        state = json.loads((self.dest / '.weimingzi-restore.json').read_text())
-        self.assertNotIn(DELTA, state['releases'])
-        self.assertTrue((self.dest / 'data/db/deltas/delta.db').exists())
 
     def test_failure_retains_in_progress_for_replay(self):
         work = self.root / 'base'
@@ -206,7 +291,9 @@ class RestoreMergeTests(unittest.TestCase):
         value = make_release(next_delta, next_tag, 'new', 'delta', 2)
         value.update(parent_tag=DELTA, sequence=2)
         common.atomic_write_json(next_delta / 'MANIFEST.json', value)
-        apply(base, self.dest); apply(delta, self.dest); apply(next_delta, self.dest)
+        apply(base, self.dest)
+        self.assertEqual(apply(delta, self.dest), restore.RestoreResult(0, 0, 'applied'))
+        apply(next_delta, self.dest)
         self.assertIn(next_tag, restore.load_restore_state(self.dest / '.weimingzi-restore.json')['releases'])
 
     def test_future_manifest_fails_before_state_or_data(self):
@@ -216,7 +303,8 @@ class RestoreMergeTests(unittest.TestCase):
         common.atomic_write_json(work / 'MANIFEST.json', manifest)
         with self.assertRaises(ValueError):
             apply(work, self.dest)
-        self.assertEqual(list(self.dest.iterdir()), [])
+        self.assertEqual([p for p in self.dest.iterdir() if p.name != '.weimingzi-restore.lock'], [])
+        self.assertEqual((self.dest / '.weimingzi-restore.lock').stat().st_size, 0)
 
     def test_full_parent_satisfies_db_only_delta(self):
         base = self.root / 'base'; delta = self.root / 'delta'

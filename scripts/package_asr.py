@@ -29,7 +29,8 @@ from typing import Iterable
 
 from export_policy import export_asr_db, assert_public
 from source_snapshot import create_snapshot
-from export_policy import capture_baseline_context, promote_baseline_metadata, recover_before_package, build_baseline_records
+from release_metadata import capture_baseline_context, promote_baseline_metadata, recover_before_package
+from entity_index import build_baseline_records, write_item_index
 from archive_common import atomic_write_json, validate_manifest, update_release_index
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -683,7 +684,6 @@ def _package_asr_fixed(
         assert_public(catalogs, "catalogs")
         assert_public(stats, "stats")
         write_repo_metadata(tag, catalogs, stats, out_dir, repo_root=metadata_root)
-    from package_delta import write_item_index
     write_item_index(metadata_root / "catalog" / "items_asr.jsonl", records)
     if update_repo_metadata:
         print(f"Staged metadata for review: {metadata_root}; publish promotes it after Release verification")

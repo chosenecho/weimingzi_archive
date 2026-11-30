@@ -28,6 +28,8 @@ data/
 release_dist/
 .state/
 .weimingzi-restore.json
+.weimingzi-restore.lock
+.archify/
 
 # Logs & temporary files
 *.log
