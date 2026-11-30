@@ -210,9 +210,11 @@ class ChangeDetectionTests(unittest.TestCase):
         shutil.copy2(self.asr_db,restored / "data/db/asr_pipeline.db")
         shutil.copytree(self.asr / "data/transcripts",restored / "data/transcripts")
         index=json.loads((self.repo / "catalog/releases.json").read_text())
-        state={"schema_version":1,"releases":{}}
-        for release in [index["streams"]["asr"]["base"]]+index["streams"]["asr"]["deltas"]:
-            state["releases"][release["tag"]]={"manifest_sha256":release["manifest_sha256"],"scopes":[{"preset":"full","groups":list(delta.ALLOWED_GROUPS),"tiers":["light","full","db","raw","images"]}],"files":[]}
+        state={"schema_version":2,"releases":{}}
+        for sequence, release in enumerate([index["streams"]["asr"]["base"]]+index["streams"]["asr"]["deltas"]):
+            state["releases"][release["tag"]]={"manifest_sha256":release["manifest_sha256"],"scopes":[{"preset":"full","groups":list(delta.ALLOWED_GROUPS),"tiers":["light","full","db","raw","images"]}],"files":[],
+                "assets":{}, "asset_members":{}, "db_schema_version":1, "sequence":sequence,
+                "parent_tag": release.get("parent_tag"), "base_tag":release.get("base_tag")}
         (restored / ".weimingzi-restore.json").write_text(json.dumps(state),encoding="utf-8")
         return restored,state
 

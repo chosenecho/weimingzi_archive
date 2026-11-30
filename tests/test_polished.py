@@ -458,7 +458,7 @@ class PolishedStreamTests(unittest.TestCase):
         with mock.patch.object(sys, "argv", args), mock.patch.object(delta, "smoke_verify_release", wraps=delta.smoke_verify_release) as smoke:
             self.assertEqual(delta.main(), 0)
         self.assertEqual(smoke.call_count, 1)
-        self.assertEqual(len(list((repo / "release_dist").glob("*/MANIFEST.json"))), 1)
+        self.assertEqual(len(list((repo / "release_dist/.staging").glob("*/*/MANIFEST.json"))), 1)
         self.assertEqual((repo / "catalog/items_polished.jsonl").read_bytes(), before)
 
 

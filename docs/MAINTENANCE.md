@@ -32,23 +32,23 @@ python scripts/package_delta.py --modules polished --bootstrap-from ./_published
 
 ## 2. 基线：先打包审阅，再发布
 
-基线打包会写入 `release_dist/<tag>/`，其中 `metadata/` 是待发布目录副本。`--update-repo-metadata` 现在只提示该副本位置，正式 Git 目录由发布事务推进。
+每次基线或增量打包默认写入独立的 `release_dist/.staging/<run-id>/<tag>/`，入口输出实际目录与任务标识。其中 `metadata/` 是待发布目录副本。相同标签的任务使用不同目录；显式 `--out-dir` 必须为新目录或空目录，打包期间持目录 OS 锁，已有产物保留。`--update-repo-metadata` 只提示副本位置，正式 Git 目录由发布事务推进。
 
 ```bash
 # ASR 基线
 python scripts/package_asr.py package --tag auto --update-repo-metadata
-python scripts/package_asr.py publish --tag <asr-base-tag> --skip-package --clean
+python scripts/package_asr.py publish --tag <asr-base-tag> --skip-package --out-dir <package-output-dir> --clean
 
 # 多平台归档基线
 python scripts/package_archive.py package --tag auto --update-repo-metadata
-python scripts/package_archive.py publish --tag <archive-base-tag> --skip-package --clean
+python scripts/package_archive.py publish --tag <archive-base-tag> --skip-package --out-dir <package-output-dir> --clean
 
 # 润色精校基线（导出 `# 标题` Markdown + 轻量脱敏 `polished.db`）
 python scripts/package_polished.py package --tag auto --update-repo-metadata
-python scripts/package_polished.py publish --tag <polished-base-tag> --skip-package --clean
+python scripts/package_polished.py publish --tag <polished-base-tag> --skip-package --out-dir <package-output-dir> --clean
 ```
 
-将示例标签替换成打包输出的真实标签。发布前检查资产清单、`CHANGES.jsonl`、暂存 SQLite 和 `metadata/`。不要先把暂存目录手工复制到 Git 正式目录。发布命令会自行提交并推送已核验版本的目录。
+将示例标签和 `<package-output-dir>` 替换成打包输出的真实标签及实际目录；`--skip-package` 必须显式提供该目录。发布前检查资产清单、`CHANGES.jsonl`、暂存 SQLite 和 `metadata/`。不要先把暂存目录手工复制到 Git 正式目录。发布命令会自行提交并推送已核验版本的目录。
 
 `publish --draft` 只创建并验证草稿资产，保留本地事务与暂存内容，不推进正式目录。公开该版本需显式续跑：
 
@@ -58,7 +58,9 @@ python scripts/package_archive.py resume --tag <archive-base-tag>
 python scripts/package_polished.py resume --tag <polished-base-tag>
 ```
 
-存在未完成草稿时，应先完成或人工核对该事务，再启动新发布。`--clean` 只在事务完成后清理；自定义输出目录会保留，避免递归删除错误目录。基线打包期间如果同一流的发布链已变化，应重新基于当前链打包；另一流的更新会在发布时合并保留。
+存在未完成草稿时，应先完成或人工核对该事务，再启动新发布。journal 固定实际目录、所有权回执与资产摘要，`resume` 使用原目录，不按标签猜测；同标签出现多个未完成事务时列出冲突并停止。`--clean` 只在事务完成后清理归属可核验的默认任务目录；自定义目录和旧版无所有权回执的目录保留，旧 journal 仍可恢复。基线打包期间如果同一流的发布链已变化，应重新基于当前链打包；另一流的更新会在发布时合并保留。
+
+新基线发布时将该流固定统计写入 `catalog/baselines/<tag>.json`，与元数据一起提交。README 基线行读取对应 manifest 和固定统计；累计行读取当前统计。历史基线缺少细项证据时显示“未记录”，不把累计统计当作历史基线数量。
 
 ## 3. 日常增量
 
@@ -116,7 +118,13 @@ Git 与 Releases 没有共同原子事务。正式索引只引用已公开且已
 
 在线 `latest` 从默认分支读取恢复索引，并校验 manifest pins、base/parent/sequence；没有索引的旧仓库回退完整分页。内容日期只用于描述，不决定增量先后。新生成的 v2 Release 需使用本次升级后的恢复器；现存四版 v1 继续可读。
 
-恢复状态在 `<dest>/.weimingzi-restore.json`，记录已应用版本、范围和进行中的操作。部分 preset 或分组恢复不代表 full。显式增量要求先恢复匹配范围的前驱；离线单独保存增量时会标记不完整并输出仅保存结果。文件先暂存并检查路径归属，需合并的主库提前核验，SQLite 合并采用事务；中断后用相同版本和范围重放。没有共同文件/数据库事务，因此应保留状态文件和下载缓存。
+恢复状态在 `<dest>/.weimingzi-restore.json`，本地 schema v2 按资产记录实际解包路径、分类和应用范围，独立于公开 manifest v2 与数据库 schema v1。部分 preset 或分组恢复不代表 full。显式增量要求完整祖先链具有匹配范围，并检查该范围的普通文件存在性；主库另做存在性、链接及结构核验，空增量也检查所需主库。无关层级和分组的文件不参与本次检查。此检查不证明正文未被用户修改。
+
+重放已有版本时，本版及后继的完成声明先失效，成功后只登记本次范围；不保留旧宽范围声明。未触碰的数据可留在目录中，但不充当完成证明。需要联合范围或完整 bootstrap 时，按所需联合范围重放基线及整条链。
+
+旧 v1 账本首次写入前保留 `.weimingzi-restore.json.v1.bak`，仅从已有的已校验 manifest 与压缩包补全资产成员；查找当前缓存、同级 `<tag>/` 目录或目标下 `.weimingzi-restore-cache/<tag>/`，不会自动下载历史大包。证据不足的记录标为 `legacy-unverified`，不满足后继依赖；旧多 scope 只保留各范围交集，同流多基线根则整流视为未验证，因为缓存不能证明最后覆盖主库的是哪条链。可以从基线逐版重放重建。bootstrap 需新版工具生成的完整 v2 恢复状态。升级后的状态由新版工具处理，不把备份账本直接覆盖回已变化的目标内容。
+
+离线单独保存缺少匹配前驱的增量仍标记不完整并输出仅保存结果。文件先暂存并检查路径归属，SQLite 合并采用事务；中断后用相同版本和范围重放。旧状态有中断记录时继续保留这一限制；缺少补证所需缓存而无法续跑时，保留现场，在新目录恢复。没有共同文件/数据库事务，因此应保留状态文件和下载缓存。
 
 恢复目标目录使用 `.weimingzi-restore.lock` 进程锁；同一目标的第二个写入者立即退出，待前一次结束再重试。在线 `latest` 跨多个版本持续持锁，进程退出后锁自动释放；空锁文件无需删除。`--list` 不持写锁。不同目标目录并发执行时，为每个任务指定独立 `--cache-dir`，或使用默认临时缓存。
 

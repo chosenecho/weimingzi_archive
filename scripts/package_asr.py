@@ -24,6 +24,7 @@ import tempfile
 import time
 from collections import Counter
 from datetime import datetime, timezone
+from package_staging import allocate, isolated_package
 from pathlib import Path
 from typing import Iterable
 
@@ -696,6 +697,7 @@ def _package_asr_fixed(
     return manifest, stats
 
 
+@isolated_package
 def package_asr(tag, asr_root, out_dir, groups, include_json=True, include_db=True,
                 compresslevel=6, max_part_raw_mb=DEFAULT_MAX_PART_RAW_MB,
                 update_repo_metadata=False, lock=None):
@@ -776,7 +778,7 @@ def main() -> int:
             "--out-dir",
             type=Path,
             default=None,
-            help="Staging directory (default: release_dist/<tag>)",
+            help="Staging directory (default: release_dist/.staging/<run-id>/<tag>)",
         )
         p.add_argument(
             "--groups",
@@ -833,7 +835,9 @@ def main() -> int:
         tag = detect_latest_asr_tag(args.asr_root / "data" / "transcripts", detected_groups)
     else:
         tag = validate_tag(args.tag, allow_custom=args.allow_custom_tag)
-    out_dir = args.out_dir or (DEFAULT_DIST_ROOT / tag)
+    if args.cmd == "publish" and args.skip_package and args.out_dir is None:
+        parser.error("--skip-package requires --out-dir from the package output")
+    out_dir = args.out_dir or allocate(DEFAULT_DIST_ROOT, tag)
 
     if args.cmd == "package":
         groups = validate_groups(args.groups, args.asr_root / "data" / "transcripts")

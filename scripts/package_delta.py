@@ -36,6 +36,7 @@ import tempfile
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
+from package_staging import allocate, isolated_package
 from pathlib import Path
 from typing import Iterable
 
@@ -730,6 +731,7 @@ def detect_asr_delta(
     }
 
 
+@isolated_package
 def package_asr_delta(
     delta: dict,
     *,
@@ -740,8 +742,6 @@ def package_asr_delta(
     max_part_raw_mb: int,
     compresslevel: int,
 ) -> dict:
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     items: list[dict] = delta["items"]
@@ -1276,6 +1276,7 @@ def rebuild_delta_fts(conn: sqlite3.Connection) -> None:
         insert(row["target_id"],"comment",key,row["author_name"],row["content"],row["published_at"],"")
 
 
+@isolated_package
 def package_archive_delta(
     delta: dict,
     *,
@@ -1286,8 +1287,6 @@ def package_archive_delta(
     max_part_raw_mb: int,
     compresslevel: int,
 ) -> dict:
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     dl_root: Path = delta["dl_root"]
@@ -1784,9 +1783,10 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
     state_path = published_root / ".weimingzi-restore.json"
     if not state_path.is_file():
         raise ValueError("Bootstrap requires .weimingzi-restore.json from a full published restore")
+    from restore_state import load_state, verify_dependency_files
     state = json.loads(state_path.read_text(encoding="utf-8"))
-    if state.get("schema_version") != 1 or state.get("in_progress"):
-        raise ValueError("Bootstrap requires a completed restore with a supported state version")
+    if state.get("schema_version") != 2 or state.get("in_progress"):
+        raise ValueError("Bootstrap requires a completed v2 restore; replay the published baseline and delta chain with the current restore tool")
     release_path = repo_root / "catalog/releases.json"
     index = load_release_index(release_path)
     heads = {}
@@ -1805,11 +1805,17 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
                 raise ValueError(f"Bootstrap requires full preset and both creator groups for {release['tag']}")
             if any(not (published_root / relative).is_file() for relative in restored.get("files", [])):
                 raise ValueError(f"Bootstrap restored files are missing for {release['tag']}")
+        verify_dependency_files(state, chain[-1]["tag"],
+            {"preset": "full", "groups": list(ALLOWED_GROUPS), "tiers": sorted(required)},
+            published_root, {r["tag"]: r["manifest_sha256"] for r in chain}, entry["base"]["tag"])
+        from restore import require_main_database
+        require_main_database(published_root, stream)
         chain_tags = {release["tag"] for release in chain}
         extra_tags = {tag for tag in state.get("releases", {}) if tag.startswith(stream + "-")} - chain_tags
         if extra_tags:
             raise ValueError("Bootstrap restore contains releases outside the current indexed chain: " + ", ".join(sorted(extra_tags)))
         heads[stream] = chain[-1]["tag"]
+    load_state(state_path)
     prepared = {}
     with tempfile.TemporaryDirectory(prefix="wmz_bootstrap_") as temporary:
         scratch = Path(temporary)
@@ -2026,7 +2032,7 @@ def main() -> int:
     wanted = {"asr", "archive", "polished"} if "all" in args.modules else set(args.modules)
 
     pub_lock_fh = None
-    if fcntl is not None and not args.dry_run:
+    if fcntl is not None and (args.publish or args.bootstrap_from):
         lock_file = Path(tempfile.gettempdir()) / "weimingzi_archive_publish.lock"
         pub_lock_fh = lock_file.open("w")
         try:
@@ -2136,17 +2142,13 @@ def main() -> int:
                 log("Dry-run complete; temporary snapshots discarded, repository metadata and publication untouched.")
                 return 0
 
-            from publish_state import assert_staging_available
-            for pending_tag in (asr_tag, arc_tag, pol_tag):
-                if pending_tag:
-                    assert_staging_available(repo_root, dist_root / pending_tag)
             asr_pkg = (
                 package_asr_delta(
                     asr_delta,
                     tag=asr_tag,
                     base_tag=asr_delta["dependency"]["base_tag"],
                     repo=args.repo,
-                    out_dir=dist_root / asr_tag,
+                    out_dir=allocate(dist_root, asr_tag),
                     max_part_raw_mb=args.max_part_raw_mb,
                     compresslevel=args.level,
                 )
@@ -2159,7 +2161,7 @@ def main() -> int:
                     tag=arc_tag,
                     base_tag=arc_delta["dependency"]["base_tag"],
                     repo=args.repo,
-                    out_dir=dist_root / arc_tag,
+                    out_dir=allocate(dist_root, arc_tag),
                     max_part_raw_mb=args.max_part_raw_mb,
                     compresslevel=args.level,
                 )
@@ -2169,13 +2171,13 @@ def main() -> int:
 
             pol_pkg = (package_polished_delta(pol_delta, tag=pol_tag,
                 base_tag=pol_delta["dependency"]["base_tag"], repo=args.repo,
-                out_dir=dist_root / pol_tag, max_part_raw_mb=args.max_part_raw_mb,
+                out_dir=allocate(dist_root, pol_tag), max_part_raw_mb=args.max_part_raw_mb,
                 compresslevel=args.level) if pol_delta else None)
 
         packages = [p for p in (asr_pkg, arc_pkg, pol_pkg) if p is not None]
         for pkg in packages:
             log(
-                f"Staged {pkg['tag']}: {len(pkg['manifest']['assets'])} asset(s), "
+                f"Staged {pkg['tag']} at {pkg['out_dir']}: {len(pkg['manifest']['assets'])} asset(s), "
                 f"{format_size(pkg['manifest']['total_raw_bytes'])} -> "
                 f"{format_size(pkg['manifest']['total_archive_bytes'])}"
             )

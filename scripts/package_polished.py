@@ -24,6 +24,7 @@ import time
 from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
+from package_staging import allocate, isolated_package
 from pathlib import Path
 
 from archive_common import (
@@ -250,6 +251,7 @@ def render_release_notes(tag: str, manifest: dict, stats: dict | None = None) ->
     return "\n".join(lines)
 
 
+@isolated_package
 def package_polished(
     tag: str,
     polish_root: Path,
@@ -403,8 +405,6 @@ def package_polished(
 
     # Stage isolated metadata tree; publication promotes it after Release verification.
     metadata_root = out_dir / "metadata"
-    if metadata_root.exists():
-        shutil.rmtree(metadata_root)
     metadata_root.mkdir(exist_ok=True)
     existing_index = repo_root / "catalog" / "releases.json"
     if existing_index.is_file():
@@ -498,7 +498,7 @@ def main() -> int:
             "--out-dir",
             type=Path,
             default=None,
-            help="Staging directory (default: release_dist/<tag>)",
+            help="Staging directory (default: release_dist/.staging/<run-id>/<tag>)",
         )
         p.add_argument(
             "--groups",
@@ -557,7 +557,9 @@ def main() -> int:
         else args.tag
     )
     tag = validate_tag(tag, allow_custom=args.allow_custom_tag)
-    out_dir = args.out_dir or (DEFAULT_DIST_ROOT / tag)
+    if args.cmd == "publish" and args.skip_package and args.out_dir is None:
+        parser.error("--skip-package requires --out-dir from the package output")
+    out_dir = args.out_dir or allocate(DEFAULT_DIST_ROOT, tag)
 
     if args.cmd == "package":
         package_polished(
