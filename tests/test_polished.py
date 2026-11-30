@@ -538,6 +538,78 @@ class PolishedStreamTests(unittest.TestCase):
         self.assertEqual(len(detected["items"]), 1)
         self.assertEqual(detected["items"][0]["row"]["model_id"], "updated-model")
 
+    def test_source_path_update_is_published_and_restored(self):
+        repo, source, base = self._baseline()
+        index_path = repo / "catalog/items_polished.jsonl"
+        old = delta.load_item_index(index_path)
+        key = f"{GROUP_YT}:polished:AfkwAfkiHDk"
+        catalog = repo / "catalog" / f"asr_{GROUP_YT}.csv"
+        with catalog.open(encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            fieldnames, rows = reader.fieldnames, list(reader)
+        path = Path(rows[0]["txt_rel_path"])
+        corrected = (path.parent / "corrected" / path.name).as_posix()
+        rows[0]["txt_rel_path"] = corrected
+        with catalog.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(rows)
+        detected = self._detect(repo, source, "path-input")
+        self.assertIsNotNone(detected)
+        self.assertEqual(len(detected["items"]), 1)
+        record = detected["items"][0]["entity_record"]
+        self.assertEqual(record["content_sha256"], old[key]["content_sha256"])
+        self.assertEqual(record["files"], old[key]["files"])
+        package = self._package(detected, DELTA_TAG, "path-delta")
+        delta.smoke_verify_release(package["out_dir"], repo)
+        delta.update_repo_metadata(repo, None, None, package)
+        self.assertIsNone(self._detect(repo, source, "path-noop"))
+        with (repo / "catalog" / f"polished_{GROUP_YT}.csv").open(encoding="utf-8", newline="") as handle:
+            self.assertEqual(next(csv.DictReader(handle))["source_txt_rel_path"], corrected)
+        dest = self.root / "path-restored"
+        self._restore(base, dest)
+        self._restore(package["out_dir"], dest)
+        with closing(sqlite3.connect(dest / "data/db/polished.db")) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT source_txt_path FROM polished_documents WHERE source_group=?",
+                (GROUP_YT,)).fetchone()[0], corrected)
+
+    def test_bootstrap_preserves_per_entity_release_tags(self):
+        repo, source, base = self._baseline()
+        next((source / "output/asr-polish" / GROUP_YT).glob("*.txt")).write_text("updated body", encoding="utf-8")
+        package = self._package(self._detect(repo, source, "tag-input"), DELTA_TAG, "tag-delta")
+        delta.update_repo_metadata(repo, None, None, package)
+        target = repo / "catalog/items_polished.jsonl"
+        expected = delta.load_item_index(target)
+        self.assertEqual({r["last_release_tag"] for r in expected.values()}, {BASE_TAG, DELTA_TAG})
+        dest = self.root / "tag-restored"
+        self._restore(base, dest)
+        self._restore(package["out_dir"], dest)
+        target.unlink()
+        delta.bootstrap_indexes(dest, repo, {"polished"})
+        self.assertEqual(delta.load_item_index(target), expected)
+
+    def test_bootstrap_checks_public_paths_but_ignores_timestamp_noise(self):
+        repo, source, base = self._baseline()
+        dest = self.root / "path-bootstrap"
+        self._restore(base, dest)
+        target = repo / "catalog/items_polished.jsonl"
+        expected = delta.load_item_index(target)
+        db = dest / "data/db/polished.db"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("UPDATE polished_documents SET updated_at='2099-01-01T00:00:00Z'")
+            conn.commit()
+        target.unlink()
+        delta.bootstrap_indexes(dest, repo, {"polished"})
+        self.assertEqual(set(delta.load_item_index(target)), set(expected))
+        before = target.read_bytes()
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("UPDATE polished_documents SET source_txt_path='data/transcripts/changed.txt'")
+            conn.commit()
+        with self.assertRaisesRegex(ValueError, "differs"):
+            delta.bootstrap_indexes(dest, repo, {"polished"})
+        self.assertEqual(target.read_bytes(), before)
+
     def test_exported_json_private_fields_never_reenter_public_records(self):
         repo, source, _ = self._baseline()
         with closing(sqlite3.connect(source / ".data/state.db")) as conn:

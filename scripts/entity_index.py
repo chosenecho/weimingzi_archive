@@ -58,6 +58,15 @@ def content_digest(value) -> str:
                           sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def polished_public_row(row: dict) -> dict:
+    """Compare exported fields, retaining paths but ignoring row IDs and timestamps.
+
+    Surrogate IDs change when exporting subsets or merging deltas. Keep this
+    separate from v1 fingerprints, which omit paths and normalize JSON strings.
+    """
+    return {key: value for key, value in row.items() if key not in {"id", "updated_at"}}
+
+
 def load_item_index(path: Path) -> dict[str, dict]:
     if not path.is_file():
         return {}
