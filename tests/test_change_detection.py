@@ -138,6 +138,58 @@ class ChangeDetectionTests(unittest.TestCase):
         changed = self.detect("archive")
         self.assertEqual(changed["comments"][0]["entity_record"]["comment_stats"]["comments"],0)
 
+    def test_partial_upstream_preserves_unseen_historical_comments_and_stats(self):
+        # Publish an initial state containing both a historical video and a current video with comments.
+        self.remember("archive", self.detect("archive"))
+        index_path = self.repo / "catalog" / "items_archive.jsonl"
+        records = delta.load_item_index(index_path)
+        hist_comment_key = GROUP + ":comments:video:999"
+        records[hist_comment_key] = {
+            "entity_key": hist_comment_key,
+            "entity_type": "comments",
+            "group": GROUP,
+            "item_id": "video:999",
+            "carrier_kind": "video",
+            "oid": "999",
+            "content_sha256": "a" * 64,
+            "files": {f"data/archive/bilibili/{GROUP}/comments/video-999.comments.json": "b" * 64},
+            "file_sizes": {f"data/archive/bilibili/{GROUP}/comments/video-999.comments.json": 128},
+            "comment_stats": {"comments": 50, "carriers": 1, "pinned": 1, "up_comments": 2, "date_max": "2024-01-01"},
+            "fingerprint_version": 1,
+            "last_release_tag": "archive-base-2020.01.01-2020.01.01",
+        }
+        delta.write_item_index(index_path, records.values())
+
+        # Partial upstream (missing video 999) with no changes to current video must be a no-op.
+        self.assertIsNone(self.detect("archive"))
+
+        # Adding a comment on the current video must not clear unseen historical carrier 999.
+        with database(self.archive_db) as conn:
+            self.add_comment(conn, "2", "second comment")
+        changed = self.detect("archive")
+        self.assertEqual([c["oid"] for c in changed["comments"]], ["10"])
+        merged = delta.load_item_index(index_path)
+        for item in changed["comments"]:
+            rec = dict(item["entity_record"])
+            merged[rec["entity_key"]] = rec
+        delta.write_item_index(index_path, merged.values())
+
+        # Recomputing stats from the updated index must retain all historical + current comments.
+        import release_metadata as rm
+        stats = {
+            "modules": {
+                "asr": {"groups": {}},
+                "archive": {
+                    "groups": {
+                        GROUP: {"videos": {"comments": {}}, "dynamics": {"comments": {}}, "articles": {"comments": {}}}
+                    }
+                },
+            }
+        }
+        rm.recompute_index_stats(self.repo, stats)
+        self.assertEqual(stats["modules"]["archive"]["total_comments"], 52)
+        self.assertEqual(stats["modules"]["archive"]["groups"][GROUP]["videos"]["comments"]["carriers"], 2)
+
     def package(self, stream, result, tag):
         fn = delta.package_asr_delta if stream == "asr" else delta.package_archive_delta
         return fn(result,tag=tag,base_tag=result["dependency"]["base_tag"],repo="example/archive",out_dir=self.root/tag,max_part_raw_mb=1,compresslevel=1)

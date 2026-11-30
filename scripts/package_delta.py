@@ -1165,10 +1165,12 @@ def detect_archive_delta(
     try:
         carriers = {(str(r[0]), str(r[1]), str(r[2])) for r in con.execute(
             "SELECT DISTINCT target_id,carrier_kind,oid FROM comments WHERE target_id IN (?,?)", ALLOWED_GROUPS)}
+        # Only evaluate comment carriers present in the current upstream DB
+        # (either with rows in `comments` or via a parent entity in `carrier_files`).
+        # Do not inject historical carriers from `previous`, because incremental
+        # hosts (such as ECS) only hold a partial subset of historical entities
+        # and missing historical rows must never be treated as cleared comments.
         carriers.update(carrier_files)
-        for old in previous.values():
-            if old.get("entity_type") == "comments":
-                carriers.add((old["group"], old["carrier_kind"], old["oid"]))
         for grp, kind, oid in sorted(carriers):
             rows = [dict(r) for r in con.execute(
                 "SELECT * FROM comments WHERE target_id=? AND carrier_kind=? AND oid=? ORDER BY rpid", (grp,kind,oid))]
