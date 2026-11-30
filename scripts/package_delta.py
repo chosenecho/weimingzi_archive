@@ -41,7 +41,8 @@ from typing import Iterable
 
 from archive_common import atomic_write_json, update_release_index, validate_manifest
 from entity_index import (FINGERPRINT_VERSION, NOISE_FIELDS, stable_content, content_digest,
-    load_item_index, item_index_initialized, write_item_index, entity_record, record_changed)
+    load_item_index, item_index_initialized, write_item_index, entity_record, record_changed,
+    polished_public_row)
 from release_metadata import (release_dependency, merge_csv, update_repo_metadata, recompute_index_stats,
     update_readme_snapshot_section, README_TABLE_START, README_TABLE_END)
 from polished_delta import detect_polished_delta, package_polished_delta
@@ -1749,7 +1750,7 @@ def smoke_verify_release(out_dir: Path, repo_root: Path) -> None:
                 for record in records:
                     row = conn.execute("SELECT * FROM polished_documents WHERE source_group=? AND video_id=?",
                                        (record["group"], record["item_id"])).fetchone()
-                    if row is None or content_digest(dict(row)) != content_digest(record["polished_row"]):
+                    if row is None or polished_public_row(dict(row)) != polished_public_row(record["polished_row"]):
                         raise RuntimeError("Polished delta merge smoke verification failed")
 
 
@@ -1865,13 +1866,17 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
                 for line in changes_path.read_text(encoding="utf-8").splitlines():
                     if line.strip():
                         record = json.loads(line)
-                        expected[record["entity_key"]] = record
+                        expected[record["entity_key"]] = dict(record, last_release_tag=release["tag"])
             if ({r["entity_key"] for r in records} != set(expected)
                 or any(record_changed(r, expected.get(r["entity_key"])) for r in records)
                 or any(expected[r["entity_key"]].get("polished_row") and
-                       content_digest(r["polished_row"]) != content_digest(expected[r["entity_key"]]["polished_row"])
+                       polished_public_row(r["polished_row"]) != polished_public_row(expected[r["entity_key"]]["polished_row"])
                        for r in records)):
                 raise ValueError("Bootstrap polished content differs from published fingerprints")
+            # The last control record identifies each entity's publication;
+            # the chain head only identifies the completed restore as a whole.
+            for record in records:
+                record["last_release_tag"] = expected[record["entity_key"]]["last_release_tag"]
     to_write = {}
     for stream, records in prepared.items():
         target = repo_root / "catalog" / f"items_{stream}.jsonl"

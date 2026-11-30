@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone
 from archive_common import build_tar_gz, sha256_file, validate_manifest
-from entity_index import build_baseline_records, load_item_index, record_changed, content_digest
+from entity_index import build_baseline_records, load_item_index, record_changed, polished_public_row
 from export_policy import ALLOWED_GROUPS, export_polished_db, assert_public
 from polished_export import prepare_polished
 
@@ -29,7 +29,7 @@ def detect_polished_delta(polish_root: Path, repo_root: Path, tmp_dir: Path):
         # field. Legacy indexes must be enriched from a verified full published
         # restore before reaching this comparison.
         row_changed = bool(old and old.get('polished_row') and
-                           content_digest(row) != content_digest(old['polished_row']))
+                           polished_public_row(row) != polished_public_row(old['polished_row']))
         if record_changed(record, old) or row_changed:
             items.append({'group': row['source_group'], 'row': row, 'entity_record': record,
                           'operation': 'update' if old else 'add'})
