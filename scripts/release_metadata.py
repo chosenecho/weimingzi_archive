@@ -292,94 +292,135 @@ def recompute_index_stats(repo_root: Path, stats: dict) -> None:
             mod["total_platform_srt_files"] = sum(g.get("videos",{}).get("platform_srt_files",0) for g in groups)
 
 
+# Counts retain their own units: database rows and shared output files differ.
+_SUMMARY_METRICS = {
+    "asr": (("total_db_records", "条记录"), ("total_duration_hours", "h"),
+            ("total_txt_files", "份 `.txt`"), ("total_srt_files", "份 `.srt`"),
+            ("total_json_files", "份词级 `.json`")),
+    "archive": (("total_videos", "条视频"), ("total_dynamics", "条动态"),
+                ("total_articles", "篇专栏"), ("total_comments", "条精选评论"),
+                ("total_platform_srt_files", "份平台 `.srt`"), ("total_images", "张图片/封面")),
+    "polished": (("total_db_records", "条记录"), ("total_md_files", "份 Markdown"),
+                 ("total_output_chars", "字")),
+}
+_STREAM_LABELS = {"asr": "ASR 转录", "archive": "多平台归档", "polished": "润色精校"}
+_CATALOG_LINKS = {
+    "asr": (("asr_bili", "asr_bili_23191782"), ("asr_yt", "asr_yt_wujixuanshi")),
+    "archive": (("videos_bili", "videos_bili_23191782"), ("videos_yt", "videos_yt_wujixuanshi"),
+                ("dynamics", "dynamics_bili_23191782"), ("articles", "articles_bili_23191782")),
+    "polished": (("polished_bili", "polished_bili_23191782"), ("polished_yt", "polished_yt_wujixuanshi")),
+}
+
+
+def _statistics_summary(stream: str, module: dict) -> str:
+    parts = []
+    for key, unit in _SUMMARY_METRICS.get(stream, ()):
+        value = module.get(key)
+        if value is not None:
+            number = f"{value:,.2f}" if key == "total_duration_hours" else f"{value:,}"
+            parts.append(f"{number}{unit}" if unit == "h" else f"{number} {unit}")
+    return "、".join(parts) if parts else "细项统计未记录"
+
+
+def _statistics_range(module: dict) -> str:
+    dates_min, dates_max = [], []
+    def collect(section):
+        if not isinstance(section, dict):
+            return
+        if section.get("date_min"):
+            dates_min.append(section["date_min"])
+        if section.get("date_max"):
+            dates_max.append(section["date_max"])
+        for value in section.values():
+            if isinstance(value, dict):
+                collect(value)
+    collect(module.get("groups", {}))
+    start = module.get("content_date_min") or min(dates_min, default="未记录")
+    end = module.get("content_date_max") or max(dates_max, default="未记录")
+    return f"{start} ~ {end}"
+
+
+def _release_summary(repo_root: Path, stream: str, tag: str, baseline: bool) -> dict:
+    """Resolve package evidence before rendering; never substitute union stats."""
+    path = repo_root / "manifests" / tag / "MANIFEST.json"
+    manifest = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    dates = manifest.get("date_range") or {}
+    span = f"{dates.get('start') or '未记录'} ~ {dates.get('end') or '未记录'}"
+    facts = []
+    if manifest.get("total_archive_bytes") is not None:
+        facts.append("压缩 " + format_size(manifest["total_archive_bytes"]))
+    if "assets" in manifest:
+        assets = manifest["assets"]
+        facts.append(f"{len(assets):,} 个分包")
+        if all(isinstance(asset.get("files"), int) for asset in assets):
+            facts.append(f"{sum(asset['files'] for asset in assets):,} 个文件")
+    if baseline:
+        path = repo_root / "catalog" / "baselines" / f"{tag}.json"
+        snapshot = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        module = snapshot.get("statistics", {}) if snapshot.get("tag") == tag and snapshot.get("stream") == stream else {}
+        if not dates:
+            span = _statistics_range(module)
+        facts.insert(0, _statistics_summary(stream, module))
+    else:
+        facts.insert(0, "时间段新增或更新的发布内容与增量索引库")
+    return {"tag": tag, "span": span, "content": "；".join(facts),
+            "repo": manifest.get("repo") or DEFAULT_REPO}
+
+
+def _render_snapshot_section(streams: list[dict]) -> str:
+    """Render resolved baseline, delta and cumulative summaries only."""
+    lines = [README_TABLE_START,
+             "| 发布流 | 类型与版本 | 时间跨度 | 覆盖内容 | 在线目录与账本 |",
+             "| --- | --- | --- | --- | --- |"]
+    totals = []
+    for entry in streams:
+        stream, label = entry["stream"], entry["label"]
+        for kind, release in [("基线", entry["baseline"])] + [("增量", delta) for delta in entry["deltas"]]:
+            tag = release["tag"]
+            links = [f"[`{name}`](catalog/{stem}.csv)" for name, stem in _CATALOG_LINKS.get(stream, ())] if kind == "基线" else []
+            links.append(f"[`MANIFEST`](manifests/{tag}/MANIFEST.json)")
+            lines.append(f"| **{label}** (`{stream}`) | {kind} [`{tag}`](https://github.com/{release['repo']}/releases/tag/{tag}) | {release['span']} | {release['content']} | " + " · ".join(links) + " |")
+        totals.append(f"{label}共 **{entry['total']}**（`{entry['span']}`）")
+    lines.extend(["", "> 累计覆盖（基线 + 增量）：" + "；".join(totals) + "。完整统计见 [`catalog/stats.json`](catalog/stats.json)。", README_TABLE_END])
+    return "\n".join(lines)
+
+
 def update_readme_snapshot_section(repo_root: Path, stats: dict) -> None:
-    """Update the bounded snapshot summary block in README.md if markers exist."""
-    readme_path = repo_root / "README.md"
-    if not readme_path.is_file():
+    """Replace only marker bytes, preserving all surrounding bytes and newlines."""
+    path = repo_root / "README.md"
+    if not path.is_file():
         return
-    content = readme_path.read_text(encoding="utf-8")
-    if README_TABLE_START not in content or README_TABLE_END not in content:
+    content = path.read_bytes()
+    start_marker, end_marker = README_TABLE_START.encode(), README_TABLE_END.encode()
+    if start_marker not in content or end_marker not in content:
         return
-
-    repo = DEFAULT_REPO
-    asr = stats["modules"]["asr"]
-    arc = stats["modules"]["archive"]
-    asr_base = asr["latest_tag"]
-    arc_base = arc["latest_tag"]
-    asr_deltas = asr.get("delta_tags") or []
-    arc_deltas = arc.get("delta_tags") or []
-
-    def manifest_range_and_size(tag: str) -> tuple[str, str]:
-        mp = repo_root / "manifests" / tag / "MANIFEST.json"
-        if not mp.is_file():
-            return ("-", "-")
-        m = json.loads(mp.read_text(encoding="utf-8"))
-        dr = m.get("date_range") or {}
-        span = f"{dr.get('start', '?')} ~ {dr.get('end', '?')}" if dr else "-"
-        return span, format_size(int(m.get("total_archive_bytes", 0)))
-
-    lines = [
-        README_TABLE_START,
-        "| 发布流 | 类型与版本 | 时间跨度 | 覆盖内容 | 在线目录与账本 |",
-        "| --- | --- | --- | --- | --- |",
-        f"| **ASR 转录** (`asr`) | 基线 [`{asr_base}`](https://github.com/{repo}/releases/tag/{asr_base}) | 2017-12-14 ~ 2026-07-17 | B 站 1,980 条 / 1,530.03h + YouTube 105 条 / 154.29h（共 2,084 组 `.txt`/`.srt`、1,979 份词级 `.json`、`asr_pipeline.db`） | [`asr_bili`](catalog/asr_bili_23191782.csv) · [`asr_yt`](catalog/asr_yt_wujixuanshi.csv) · [`MANIFEST`](manifests/{asr_base}/MANIFEST.json) |",
-    ]
-    for dtag in asr_deltas:
-        span, sz = manifest_range_and_size(dtag)
-        lines.append(
-            f"| **ASR 转录** (`asr`) | 增量 [`{dtag}`](https://github.com/{repo}/releases/tag/{dtag}) | {span} | 时间段新增语音转录产物与脱敏增量库（压缩 {sz}） | [`MANIFEST`](manifests/{dtag}/MANIFEST.json) |"
-        )
-    lines.append(
-        f"| **多平台归档** (`archive`) | 基线 [`{arc_base}`](https://github.com/{repo}/releases/tag/{arc_base}) | 2017-12-14 ~ 2026-11-27 | 视频元数据 1,797（B 站 1,691 + YT 106）、动态 2,773、专栏 71、精选评论 216,882、平台自带 `.srt` 1,905、图片/封面 4,525、`biliyt.db` | [`videos_bili`](catalog/videos_bili_23191782.csv) · [`videos_yt`](catalog/videos_yt_wujixuanshi.csv) · [`dynamics`](catalog/dynamics_bili_23191782.csv) · [`articles`](catalog/articles_bili_23191782.csv) · [`MANIFEST`](manifests/{arc_base}/MANIFEST.json) |"
-    )
-    for dtag in arc_deltas:
-        span, sz = manifest_range_and_size(dtag)
-        lines.append(
-            f"| **多平台归档** (`archive`) | 增量 [`{dtag}`](https://github.com/{repo}/releases/tag/{dtag}) | {span} | 时间段新增视频/动态/专栏/评论与增量 FTS5 库（压缩 {sz}） | [`MANIFEST`](manifests/{dtag}/MANIFEST.json) |"
-        )
-    pol = stats.get("modules", {}).get("polished")
-    if isinstance(pol, dict) and pol.get("latest_tag"):
-        pol_base = pol["latest_tag"]
-        pol_deltas = pol.get("delta_tags") or []
-        pol_groups = pol.get("groups") or {}
-        pb = pol_groups.get("bili_23191782", {})
-        py = pol_groups.get("yt_wujixuanshi", {})
-        pol_span = f"{pol.get('content_date_min', '2017-12-14')} ~ {pol.get('content_date_max', '?')}"
-        lines.append(
-            f"| **润色精校** (`polished`) | 基线 [`{pol_base}`](https://github.com/{repo}/releases/tag/{pol_base}) | {pol_span} | "
-            f"B 站 {pb.get('md_files', 0):,} 篇 + YouTube {py.get('md_files', 0):,} 篇（共 {pol.get('total_md_files', 0):,} 份 `# 标题` Markdown 成稿 / {pol.get('total_output_chars', 0):,} 字、`polished.db`） | "
-            f"[`polished_bili`](catalog/polished_bili_23191782.csv) · [`polished_yt`](catalog/polished_yt_wujixuanshi.csv) · [`MANIFEST`](manifests/{pol_base}/MANIFEST.json) |"
-        )
-        for dtag in pol_deltas:
-            span, sz = manifest_range_and_size(dtag)
-            lines.append(
-                f"| **润色精校** (`polished`) | 增量 [`{dtag}`](https://github.com/{repo}/releases/tag/{dtag}) | {span} | 时间段新增或更新的润色成稿与增量索引库（压缩 {sz}） | [`MANIFEST`](manifests/{dtag}/MANIFEST.json) |"
-            )
-    lines.append("")
-    pol_summary = ""
-    if isinstance(pol, dict) and pol.get("latest_tag"):
-        pol_summary = (
-            f"；润色精校共 **{pol.get('total_md_files', 0):,} 份 Markdown（{pol.get('total_db_records', 0):,} 条记录 / "
-            f"{pol.get('total_output_chars', 0):,} 字）**（`{pol.get('content_date_min', '2017-12-14')} ~ {pol.get('content_date_max', '?')}`）"
-        )
-    lines.append(
-        f"> 累计覆盖（基线 + 增量）：ASR 共 **{asr['total_db_records']:,} 条 / {asr['total_duration_hours']:,.2f}h**（`2017-12-14 ~ {asr['content_date_max']}`）；"
-        f"多平台归档共 **{arc['total_videos']:,} 条视频、{arc['total_dynamics']:,} 条动态、{arc['total_articles']:,} 篇专栏、{arc['total_comments']:,} 条精选评论**"
-        f"{pol_summary}。完整统计见 [`catalog/stats.json`](catalog/stats.json)。"
-    )
-    lines.append(README_TABLE_END)
-
-    start_idx = content.index(README_TABLE_START)
-    end_idx = content.index(README_TABLE_END) + len(README_TABLE_END)
-    updated = content[:start_idx] + "\n".join(lines) + content[end_idx:]
-    readme_path.write_text(updated, encoding="utf-8")
+    start = content.index(start_marker)
+    end = content.index(end_marker, start) + len(end_marker)
+    streams = []
+    for stream, module in stats.get("modules", {}).items():
+        if not isinstance(module, dict) or not module.get("latest_tag"):
+            continue
+        streams.append({"stream": stream, "label": _STREAM_LABELS.get(stream, stream),
+                        "baseline": _release_summary(repo_root, stream, module["latest_tag"], True),
+                        "deltas": [_release_summary(repo_root, stream, tag, False) for tag in module.get("delta_tags", [])],
+                        "total": _statistics_summary(stream, module), "span": _statistics_range(module)})
+    updated = _render_snapshot_section(streams).encode("utf-8")
+    path.write_bytes(content[:start] + updated + content[end:])
 
 
 def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str, manifest: dict) -> None:
     """Promote only this stream's staged state, merging the current other stream."""
     import shutil
     from archive_common import atomic_write_json, update_release_index
+    def reject_link(path: Path) -> None:
+        # Junctions, like symlinks, can turn outside bytes into regular shadow files.
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            raise ValueError("Baseline metadata must not contain symbolic links or junctions")
+
+    reject_link(out_dir)
     context_path = out_dir / "PACKAGE_CONTEXT.json"
+    reject_link(context_path)
+    reject_link(out_dir / "MANIFEST.json")
     if not context_path.is_file():
         raise ValueError("Missing baseline package context; repackage before publishing")
     context = json.loads(context_path.read_text(encoding="utf-8"))
@@ -388,11 +429,24 @@ def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str
     if index.get("streams", {}).get(stream) != context.get("expected_stream"):
         raise ValueError("This release stream changed after packaging; prepare a new baseline")
     staged = out_dir / "metadata"
+    reject_link(staged)
     if not staged.is_dir():
         raise FileNotFoundError("Missing staged metadata; repackage before publishing")
-    for source in staged.rglob("*"):
+    # Inspect the whole tree before copying any file or reading staged statistics.
+    # Walk explicitly so directory links are rejected before descending into them.
+    pending, sources = [staged], []
+    while pending:
+        for source in sorted(pending.pop().iterdir()):
+            reject_link(source)
+            if source.is_dir():
+                pending.append(source)
+            elif source.is_file():
+                sources.append(source)
+    for source in sources:
         relative = source.relative_to(staged)
-        if source.is_file() and relative.as_posix() not in {"catalog/releases.json", "catalog/stats.json"}:
+        if (source.is_file()
+                and relative.as_posix() not in {"catalog/releases.json", "catalog/stats.json"}
+                and relative.parts[:2] != ("catalog", "baselines")):
             target = shadow_repo_root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
@@ -403,6 +457,14 @@ def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str
         prepared = json.loads(prepared_path.read_text(encoding="utf-8"))
         current.setdefault("modules", {})[stream] = prepared["modules"][stream]
         current["modules"][stream]["delta_tags"] = []
+        current["modules"][stream]["latest_tag"] = manifest["tag"]
+        # Capture the packaged baseline, before later deltas change union statistics.
+        baseline = {"schema_version": 1, "tag": manifest["tag"], "stream": stream,
+                    "statistics": current["modules"][stream]}
+        from export_policy import assert_public
+        assert_public(baseline, "baseline statistics")
+        baseline_path = shadow_repo_root / "catalog" / "baselines" / f"{manifest['tag']}.json"
+        atomic_write_json(baseline_path, baseline)
         current.setdefault("latest_tags", {})[stream] = manifest["tag"]
         current.setdefault("delta_tags", {})[stream] = []
         current["updated_at_utc"] = prepared["updated_at_utc"]
@@ -411,8 +473,7 @@ def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str
         assert_public(current, "promoted stats")
         atomic_write_json(stats_path, current)
     update_release_index(shadow_repo_root, manifest, out_dir / "MANIFEST.json")
-    if all(current.get("modules", {}).get(key, {}).get("latest_tag") for key in ("asr", "archive")):
-        update_readme_snapshot_section(shadow_repo_root, current)
+    update_readme_snapshot_section(shadow_repo_root, current)
 
 
 def capture_baseline_context(out_dir: Path, repo_root: Path, stream: str) -> None:

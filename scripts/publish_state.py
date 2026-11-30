@@ -222,7 +222,9 @@ def _prepare_package(pkg: dict) -> dict:
         if line.strip():
             digest, name = line.split(None, 1)
             sums[name.lstrip("*")] = digest.lower()
-    result = {"tag": pkg["tag"], "out_dir": str(out_dir), "title": pkg.get("title") or pkg["tag"], "files": []}
+    from package_staging import ownership
+    result = {"tag": pkg["tag"], "out_dir": str(out_dir), "title": pkg.get("title") or pkg["tag"], "files": [],
+              "staging_owner": ownership(out_dir)}
     for name in dict.fromkeys(names):
         if _safe_relative(name) != Path(name).name:
             raise ValueError("Release asset names must be single filenames")
@@ -308,7 +310,10 @@ def assert_staging_available(repo_root: Path, out_dir: Path) -> None:
 
 
 def _verify_staged(state: dict) -> None:
+    from package_staging import ownership
     for pkg in state["packages"]:
+        if pkg.get("staging_owner") is not None and ownership(Path(pkg["out_dir"])) != pkg["staging_owner"]:
+            raise ValueError("Pending publication staging ownership changed")
         for entry in pkg["files"]:
             name = _safe_relative(entry["name"])
             if Path(name).name != name:
@@ -470,12 +475,10 @@ def _run_transaction(path: Path, root: Path, repo: str, backend: PublishBackend,
         raise RuntimeError("Remote main has not acknowledged the publication commit")
     _save(path, state, "complete")
     if not state["keep_dist"]:
-        dist_root = (root / "release_dist").resolve()
+        from package_staging import cleanup
         for pkg in state["packages"]:
-            out_dir = Path(pkg["out_dir"]).resolve()
-            # Never recursively delete a custom output folder or the staging root.
-            if dist_root in out_dir.parents and out_dir != dist_root and out_dir.exists():
-                shutil.rmtree(out_dir)
+            # Legacy journals remain resumable, but have no proof for deletion.
+            cleanup(Path(pkg["out_dir"]), pkg.get("staging_owner"))
 
 
 def _recover_pending(repo_root: Path, repo: str, tag: str | None = None, keep_dist: bool = False, *, backend: PublishBackend | None = None) -> bool:
@@ -484,8 +487,24 @@ def _recover_pending(repo_root: Path, repo: str, tag: str | None = None, keep_di
     backend = backend or PublishBackend(root, repo)
     recovered = False
     folder = root / ".state" / "publish"
-    for path in sorted(folder.glob("*.json")) if folder.exists() else []:
-        state = _load_state(path, repo)
+    candidates = [(path, _load_state(path, repo))
+                  for path in (sorted(folder.glob("*.json")) if folder.exists() else [])]
+    pending_tags: dict[str, list[str]] = {}
+    selected_tags: set[str] = set()
+    for path, state in candidates:
+        if state["phase"] != "complete":
+            tags = {package["tag"] for package in state["packages"]}
+            for name in tags:
+                pending_tags.setdefault(name, []).append(str(path))
+            if (tag is not None and tag in tags) or (tag is None and not state.get("draft_only")):
+                selected_tags.update(tags)
+    # Resuming one label runs its entire (possibly multi-stream) transaction.
+    # Every label it would publish must be unambiguous across all pending logs.
+    conflicts = {name: paths for name, paths in pending_tags.items()
+                 if len(paths) > 1 and name in selected_tags}
+    if conflicts:
+        raise RuntimeError("Multiple unfinished publication transactions for tag; preserve and reconcile journals: " + json.dumps(conflicts, ensure_ascii=False))
+    for path, state in candidates:
         tags = {p["tag"] for p in state["packages"]}
         if tag is not None and tag not in tags:
             continue

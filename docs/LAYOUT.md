@@ -118,11 +118,13 @@ data/
 
 `catalog/releases.json` 的 `schema_version` 为 1。每条流包含一个 `base` 和按应用顺序排列的 `deltas`。每条记录有 `tag`、`manifest_sha256`；增量还含 `base_tag`、`parent_tag`、连续递增的 `sequence`。新基线替换该流的当前恢复链；旧资产仍可显式按标签获取。
 
+新基线的固定统计保存在 `catalog/baselines/<tag>.json`，与发布元数据同事务推进。README 基线摘要只使用对应 manifest 与该快照；当前累计统计仍保存在 `catalog/stats.json`。
+
 新 manifest 为 `schema_version: 2`，数据库结构另用 `db_schema_version: 1`。增量声明 `base_tag`、`parent_tag`、`sequence`；`changes` 声明 `CHANGES.jsonl` 的名称和 SHA-256；`source_snapshot` 保存规则版本、输入摘要与一致性保证类型。现有资产字段保留，旧 v1 manifest 继续读取。
 
 每个新 Release 的 `CHANGES.jsonl` 是控制文件，不受 preset 过滤，纳入 `SHA256SUMS.txt`。每行保存实体键、内容摘要、文件路径及摘要、变化类型和发布标签；评论以 `group:comments:carrier_kind:oid` 为实体键。评论载体按整组替换，空集合也可表达删除该组旧评论；其他上游暂时缺失的实体不自动删除。
 
-两个 `items_*.jsonl` 首行 `_meta` 声明格式和 `initialized`。后续行按 `entity_key` 排序，包含 `fingerprint_version`、`content_sha256`、`files`、`file_sizes`、`last_release_tag` 及统计字段。未初始化状态必须先从完整已发布恢复结果迁移，或显式选择完整重发，见 [维护流程](MAINTENANCE.md)。
+三条流的 `items_*.jsonl` 首行 `_meta` 声明格式和 `initialized`。后续行按 `entity_key` 排序，包含 `fingerprint_version`、`content_sha256`、`files`、`file_sizes`、`last_release_tag` 及统计字段。未初始化状态必须先从完整已发布恢复结果迁移，或显式选择完整重发，见 [维护流程](MAINTENANCE.md)。
 
 ## 6. 本地暂存与恢复状态
 
@@ -131,10 +133,10 @@ data/
 - `.state/publication.lock`：三条发布入口共用的进程锁，进程退出后由操作系统释放。
 - `.state/publish/<id>.json`：父提交、资产摘要、阶段与发布提交。
 - `.state/publish/<id>/metadata/`：待发布目录；写入正式目录前先在此准备。
-- `release_dist/<tag>/inputs/`：冻结的数据库与文件；`metadata/` 是可审阅的目录副本。
-- `<dest>/.weimingzi-restore.json`：已应用版本、实际范围、资产摘要及进行中的操作。文件丢失后不能仅凭数据库存在就认定依赖已完成。
+- `release_dist/.staging/<run-id>/<tag>/`：每任务独立的打包目录；`inputs/` 是冻结的数据库与文件，`metadata/` 是可审阅目录副本。打包期间持目录 OS 锁，`.package-owner.json` 记录归属，journal 固定该目录；已有产物不删除重建。只有归属匹配的默认任务目录可在完成后自动清理。
+- `<dest>/.weimingzi-restore.json`：本地 schema v2，记录已应用版本、实际范围、资产分类及成员路径和进行中的操作；与公开 manifest、数据库版本独立。文件丢失后不能仅凭数据库存在就认定依赖已完成。旧 v1 先备份为 `.weimingzi-restore.json.v1.bak`；仅有扁平路径而缺少缓存成员证据的旧记录标为 `legacy-unverified`，需从基线重放重建。
 - `<dest>/.weimingzi-restore.lock`：目标目录的操作系统进程锁。单次恢复和在线多版本恢复均持锁，`--list` 不加锁；进程退出自动释放，锁文件保留。跨目标目录并发时使用独立下载缓存。
 
-恢复先解压到临时目录，检查模块、分组和数据库路径归属；需合并数据库的增量还要检查对应主库存在且结构有效，再应用文件与数据库。主库缺失时报错，不登记本版完成。恢复日志先失效受影响的后继状态，成功后记录本次范围；中断只能重放相同版本与范围。数据库合并出错会回滚。文件写入与数据库事务之间没有共同原子提交，日志承担重放协调。
+恢复先检查匹配范围的完整祖先链及普通文件存在性，再解压到临时目录，检查模块、分组和数据库路径归属；选择数据库的增量（包括空增量）还要检查对应主库存在、未链接且结构有效，再应用文件与数据库。普通文件检查不比较旧祖先正文哈希，允许后继覆盖同路径。缺失文件时不登记本版完成。恢复日志在内容写入前失效本版及后继，成功后只记录本次范围；基线覆盖会失效同流全部旧声明，避免异基线混链。其他流保留。中断只能重放相同版本与范围。数据库合并出错会回滚。文件写入与数据库事务之间没有共同原子提交，日志承担重放协调。
 
 恢复函数返回 `RestoreResult`，以 `applied`、`saved_only`、`no_match`、`listed` 区分应用、仅保存离线增量、无匹配资产与预览。只有满足依赖且应用成功的范围写入完成记录。

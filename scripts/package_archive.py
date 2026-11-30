@@ -26,6 +26,7 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from package_staging import allocate, isolated_package
 from pathlib import Path
 from typing import Iterable
 
@@ -1343,6 +1344,7 @@ def _package_archive_fixed(
     return manifest, stats
 
 
+@isolated_package
 def package_archive(tag, biliyt_root, videos_root, out_dir, groups,
                     compresslevel=6, max_part_raw_mb=DEFAULT_MAX_PART_RAW_MB,
                     update_repo_metadata=False, lock=None):
@@ -1430,7 +1432,7 @@ def main() -> int:
             "--out-dir",
             type=Path,
             default=None,
-            help="Staging output directory (default: release_dist/<tag>)",
+            help="Staging output directory (default: release_dist/.staging/<run-id>/<tag>)",
         )
         p.add_argument(
             "--groups",
@@ -1485,7 +1487,9 @@ def main() -> int:
         if args.tag == "auto"
         else validate_tag(args.tag, allow_custom=args.allow_custom_tag)
     )
-    out_dir = args.out_dir or (DEFAULT_DIST_ROOT / tag)
+    if args.cmd == "publish" and args.skip_package and args.out_dir is None:
+        parser.error("--skip-package requires --out-dir from the package output")
+    out_dir = args.out_dir or allocate(DEFAULT_DIST_ROOT, tag)
     groups = validate_groups(args.groups)
 
     if args.cmd == "package":

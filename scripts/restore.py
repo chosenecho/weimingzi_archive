@@ -31,6 +31,8 @@ from pathlib import Path
 from typing import Literal
 
 from archive_common import GROUPS, atomic_write_json, validate_manifest, load_release_index
+from restore_state import (load_state as load_restore_state, upgrade_state, asset_evidence,
+                           verify_dependency_files)
 
 MANIFEST_PINS: dict[str, str] = {}
 RELEASE_ENTRIES: dict[str, dict] = {}
@@ -541,6 +543,9 @@ def main_database_path(dest_dir: Path, module: str) -> Path:
 
 def require_main_database(dest_dir: Path, module: str, db_schema_version: int = 1) -> Path:
     path = main_database_path(dest_dir, module)
+    root = Path(dest_dir).resolve()
+    if (root not in path.resolve().parents or any(part.is_symlink() for part in (path, path.parent, path.parent.parent))):
+        raise RuntimeError(f"Required main database is linked or escapes destination: {path}")
     if not path.is_file():
         raise RuntimeError(
             f"Required main database missing: {path}; restore the matching baseline "
@@ -655,34 +660,6 @@ def verify_file(path: Path, expected_sha256: str) -> None:
         raise RuntimeError(
             f"SHA-256 mismatch for {path.name}: expected {expected_sha256}, got {actual}"
         )
-
-
-def load_restore_state(path):
-    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"schema_version": 1, "releases": {}}
-    if not isinstance(state, dict) or state.get("schema_version") != 1 or not isinstance(state.get("releases"), dict):
-        raise ValueError("Unsupported restore state schema")
-    def scope_valid(scope):
-        return (isinstance(scope, dict) and scope.get("preset") in ("light", "media", "raw", "full", "db")
-                and isinstance(scope.get("groups"), list) and all(isinstance(g, str) for g in scope["groups"]) and set(scope["groups"]).issubset({"bili_23191782", "yt_wujixuanshi"})
-                and isinstance(scope.get("tiers"), list) and all(isinstance(t, str) for t in scope["tiers"]) and set(scope["tiers"]).issubset({"light", "images", "raw", "full", "db"}))
-    for tag, record in state["releases"].items():
-        if not isinstance(record, dict) or not re.fullmatch(r"[a-zA-Z0-9._-]+", tag):
-            raise ValueError("Invalid restore state release")
-        if not re.fullmatch(r"[a-f0-9]{64}", str(record.get("manifest_sha256", ""))):
-            raise ValueError("Invalid restore state manifest digest")
-        if record.get("db_schema_version") != 1 or not isinstance(record.get("scopes"), list) or not all(scope_valid(scope) for scope in record["scopes"]):
-            raise ValueError("Invalid restore state scope/schema")
-        if not isinstance(record.get("assets"), dict) or not all(re.fullmatch(r"[a-f0-9]{64}", str(v)) for v in record["assets"].values()):
-            raise ValueError("Invalid restore state assets")
-        files = record.get("files", [])
-        if not isinstance(files, list) or any(not isinstance(rel, str) or not rel.startswith("data/") or '\\' in rel or ':' in rel or '..' in rel.split('/') for rel in files):
-            raise ValueError("Invalid restore state file paths")
-    pending = state.get("in_progress")
-    if pending is not None and (not isinstance(pending, dict) or pending.get("step") not in ("prepare", "apply")
-        or not re.fullmatch(r"[a-zA-Z0-9._-]+", str(pending.get("tag", "")))
-        or not re.fullmatch(r"[a-f0-9]{64}", str(pending.get("manifest_sha256", ""))) or not scope_valid(pending.get("scope"))):
-        raise ValueError("Invalid in-progress restore state")
-    return state
 
 
 def invalidate_descendants(state, tag):
@@ -805,6 +782,7 @@ def _restore_single_release_locked(
     pending = state.get("in_progress")
     if pending and (pending["tag"] != actual_tag or pending["scope"] != scope or pending["manifest_sha256"] != digest):
         raise RuntimeError(f"Resume interrupted release {pending['tag']} with the same preset/groups/tiers before another restore")
+    state = upgrade_state(state, state_path, work_dir, validate_asset_paths)
     dependency = manifest.get("parent_tag") or entry.get("parent_tag") or manifest.get("base_tag")
     standalone = False
     if manifest.get("release_type") == "delta":
@@ -820,8 +798,6 @@ def _restore_single_release_locked(
         pin = MANIFEST_PINS.get(dependency)
         if pin and parent and parent.get("manifest_sha256") != pin:
             raise ValueError("Parent state manifest digest differs from release index")
-        if parent and any(not (dest_dir / rel).is_file() for rel in parent.get("files", [])):
-            raise RuntimeError("Parent restore files missing; restore the matching baseline and replay its delta chain in order")
         covered = any(set(scope["groups"]).issubset(prior["groups"]) and set(scope["tiers"]).issubset(prior["tiers"])
                       for prior in parent.get("scopes", []))
         if not dependency or not covered:
@@ -830,6 +806,9 @@ def _restore_single_release_locked(
                 raise RuntimeError(plan)
             standalone = True
             print(f"[WARN] {plan}. Only saving delta; incomplete restore.", file=sys.stderr)
+        else:
+            verify_dependency_files(state, dependency, scope, dest_dir, MANIFEST_PINS,
+                                    manifest.get("base_tag") or entry.get("base_tag"))
     changes = []
     if manifest.get("changes"):
         meta = manifest["changes"]
@@ -866,11 +845,18 @@ def _restore_single_release_locked(
                     validate_sqlite(asset_stage / rel, asset["module"], manifest.get("db_schema_version", 1))
             staged.append((asset, asset_stage, paths))
             total_files += cnt
-        if manifest.get("release_type") == "delta" and not standalone:
-            for module in {asset["module"] for asset, _, paths in staged
-                           if asset.get("kind") == "sqlite-db" and paths}:
+        if manifest.get("release_type") == "delta" and not standalone and "db" in scope["tiers"]:
+            selected_modules = set(manifest["modules"]) & set(modules or manifest["modules"])
+            for module in selected_modules:
                 require_main_database(dest_dir, module, manifest.get("db_schema_version", 1))
         state["in_progress"]["step"] = "apply"
+        # A different baseline can replace the same main database and paths.
+        # Its predecessors cannot remain evidence for a later delta of that chain.
+        if manifest.get("release_type", "base") == "base":
+            replaced_modules = {asset["module"] for asset, _, paths in staged if paths}
+            for old_tag in list(state["releases"]):
+                if any(old_tag.startswith(module + "-") for module in replaced_modules):
+                    state["releases"].pop(old_tag)
         # Persist invalidation before the first file replacement, including interrupted replays.
         invalidate_descendants(state, actual_tag)
         atomic_write_json(state_path, state)
@@ -887,13 +873,10 @@ def _restore_single_release_locked(
                 if manifest.get("release_type") == "delta" and asset.get("kind") == "sqlite-db" and not standalone:
                     print(merge_delta_sqlite_db(rel, dest_dir, asset["module"], changes, groups))
     if not standalone:
-        previous = prior
-        scopes = previous.get("scopes", [])
-        if scope not in scopes:
-            scopes.append(scope)
-        state["releases"][actual_tag] = {"manifest_sha256": sha256_file(manifest_path), "scopes": scopes,
-            "assets": {**previous.get("assets", {}), **{a["name"]: a["sha256"] for a in assets}},
-            "files": sorted(set(previous.get("files", [])) | {rel for _, _, paths in staged for rel in paths}),
+        state["releases"][actual_tag] = {"manifest_sha256": sha256_file(manifest_path), "scopes": [scope],
+            "assets": {a["name"]: a["sha256"] for a in assets},
+            "asset_members": {a["name"]: asset_evidence(a, paths) for a, _, paths in staged},
+            "files": sorted({rel for _, _, paths in staged for rel in paths}),
             "sequence": manifest.get("sequence", entry.get("sequence", 1 if dependency else 0)),
             "db_schema_version": manifest.get("db_schema_version", 1), "base_tag": manifest.get("base_tag"), "parent_tag": dependency}
     state.pop("in_progress", None)
