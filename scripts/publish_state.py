@@ -86,7 +86,7 @@ class PublishBackend:
             raise RuntimeError("Publication requires branch main")
         if self.run(["git", "status", "--porcelain"]).strip():
             raise RuntimeError("Publication requires a clean working tree; preserve and commit independent changes first")
-        origin = self.run(["git", "remote", "get-url", "origin"]).strip()
+        origin = self.run(["git", "config", "--get", "remote.origin.url"]).strip()
         suffix = re.sub(r"\.git$", "", origin).rstrip("/")
         if not (suffix.endswith("github.com/" + self.repo) or suffix.endswith("github.com:" + self.repo)):
             raise RuntimeError("Git origin does not match the requested GitHub repository")
