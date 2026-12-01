@@ -2,7 +2,7 @@
 
 状态：四项行为修复已实施，最终验证记录见第 10 节。下文第 1–9 节保留实施前方案与验收设计；实际迁移取舍、额外发现和验证边界以交付记录为准。
 
-保留 Python 3.9+ 标准库、轻量 Git 目录、GitHub Releases 资产和 SQLite 检索的技术路线。前轮已完成工作保存在 [既有修复记录](DESIGN_FIX_PLAN.md)，本方案接续处理新发现的四项问题。
+保留 Python 3.9+ 标准库、轻量 Git 目录、GitHub Releases 资产和 SQLite 检索的技术路线。前轮已完成工作保存在 [既有修复记录](https://github.com/chosenecho/weimingzi_archive/blob/cd5fd66a111ae42843aa42eefd11fe460f505446/docs/DESIGN_FIX_PLAN.md)，本方案接续处理新发现的四项问题。
 
 ## 1. 证据与实施顺序
 
