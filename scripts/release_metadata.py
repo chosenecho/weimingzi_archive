@@ -8,24 +8,14 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from archive_common import update_release_index
+from archive_common import ALLOWED_GROUPS, IMAGE_EXTENSIONS, format_size, update_release_index
 from entity_index import load_item_index, write_item_index
-from export_constants import ALLOWED_GROUPS, IMAGE_EXTENSIONS
 from export_policy import verify_text_file_sanitized
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "chosenecho/weimingzi_archive"
 README_TABLE_START = "<!-- AUTO_SNAPSHOT_TABLE_START -->"
 README_TABLE_END = "<!-- AUTO_SNAPSHOT_TABLE_END -->"
-
-def format_size(num_bytes: int) -> str:
-    units = ("B", "KiB", "MiB", "GiB")
-    val = float(num_bytes)
-    for u in units:
-        if val < 1024.0 or u == units[-1]:
-            return f"{val:.2f} {u}" if u != "B" else f"{int(val)} B"
-        val /= 1024.0
-    return f"{num_bytes} B"
 
 
 def merge_csv(
@@ -408,49 +398,25 @@ def update_readme_snapshot_section(repo_root: Path, stats: dict) -> None:
     path.write_bytes(content[:start] + updated + content[end:])
 
 
-def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str, manifest: dict) -> None:
-    """Promote only this stream's staged state, merging the current other stream."""
-    import shutil
-    from archive_common import atomic_write_json, update_release_index
-    def reject_link(path: Path) -> None:
-        # Junctions, like symlinks, can turn outside bytes into regular shadow files.
-        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
-            raise ValueError("Baseline metadata must not contain symbolic links or junctions")
+def promote_baseline_metadata(out_dir: Path, repo_root: Path, stream: str, manifest: dict) -> None:
+    """Promote this stream's staged metadata into repo_root while preserving other streams."""
+    from archive_common import atomic_write_json
+    from export_policy import assert_public
 
-    reject_link(out_dir)
-    context_path = out_dir / "PACKAGE_CONTEXT.json"
-    reject_link(context_path)
-    reject_link(out_dir / "MANIFEST.json")
-    if not context_path.is_file():
-        raise ValueError("Missing baseline package context; repackage before publishing")
-    context = json.loads(context_path.read_text(encoding="utf-8"))
-    index_path = shadow_repo_root / "catalog" / "releases.json"
-    index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.is_file() else {"streams": {}}
-    if index.get("streams", {}).get(stream) != context.get("expected_stream"):
-        raise ValueError("This release stream changed after packaging; prepare a new baseline")
     staged = out_dir / "metadata"
-    reject_link(staged)
     if not staged.is_dir():
         raise FileNotFoundError("Missing staged metadata; repackage before publishing")
-    # Inspect the whole tree before copying any file or reading staged statistics.
-    # Walk explicitly so directory links are rejected before descending into them.
-    pending, sources = [staged], []
-    while pending:
-        for source in sorted(pending.pop().iterdir()):
-            reject_link(source)
-            if source.is_dir():
-                pending.append(source)
-            elif source.is_file():
-                sources.append(source)
-    for source in sources:
+
+    for source in sorted(staged.rglob("*")):
+        if not source.is_file():
+            continue
         relative = source.relative_to(staged)
-        if (source.is_file()
-                and relative.as_posix() not in {"catalog/releases.json", "catalog/stats.json"}
-                and relative.parts[:2] != ("catalog", "baselines")):
-            target = shadow_repo_root / relative
+        if relative.as_posix() not in {"catalog/releases.json", "catalog/stats.json"} and relative.parts[:2] != ("catalog", "baselines"):
+            target = repo_root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
-    stats_path = shadow_repo_root / "catalog" / "stats.json"
+
+    stats_path = repo_root / "catalog" / "stats.json"
     current = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
     prepared_path = staged / "catalog" / "stats.json"
     if prepared_path.is_file():
@@ -458,31 +424,22 @@ def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str
         current.setdefault("modules", {})[stream] = prepared["modules"][stream]
         current["modules"][stream]["delta_tags"] = []
         current["modules"][stream]["latest_tag"] = manifest["tag"]
-        # Capture the packaged baseline, before later deltas change union statistics.
-        baseline = {"schema_version": 1, "tag": manifest["tag"], "stream": stream,
-                    "statistics": current["modules"][stream]}
-        from export_policy import assert_public
+        baseline = {
+            "schema_version": 1,
+            "tag": manifest["tag"],
+            "stream": stream,
+            "statistics": current["modules"][stream],
+        }
         assert_public(baseline, "baseline statistics")
-        baseline_path = shadow_repo_root / "catalog" / "baselines" / f"{manifest['tag']}.json"
-        atomic_write_json(baseline_path, baseline)
+        atomic_write_json(repo_root / "catalog" / "baselines" / f"{manifest['tag']}.json", baseline)
         current.setdefault("latest_tags", {})[stream] = manifest["tag"]
         current.setdefault("delta_tags", {})[stream] = []
         current["updated_at_utc"] = prepared["updated_at_utc"]
         current.setdefault("creator", prepared.get("creator", {}))
-        from export_policy import assert_public
         assert_public(current, "promoted stats")
         atomic_write_json(stats_path, current)
-    update_release_index(shadow_repo_root, manifest, out_dir / "MANIFEST.json")
-    update_readme_snapshot_section(shadow_repo_root, current)
-
-
-def capture_baseline_context(out_dir: Path, repo_root: Path, stream: str) -> None:
-    from archive_common import atomic_write_json
-    from publish_state import assert_staging_available
-    assert_staging_available(repo_root, out_dir)
-    path = repo_root / "catalog" / "releases.json"
-    index = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"streams": {}}
-    atomic_write_json(out_dir / "PACKAGE_CONTEXT.json", {"stream": stream, "expected_stream": index.get("streams", {}).get(stream)})
+    update_release_index(repo_root, manifest, out_dir / "MANIFEST.json")
+    update_readme_snapshot_section(repo_root, current)
 
 
 
@@ -702,22 +659,6 @@ def _update_polished_metadata(repo_root: Path, stats: dict, delta_tags: dict, pa
 
 # Explicit stream name for callers that handle several streams.
 build_polished_stats_and_catalogs = build_stats_and_catalogs
-
-
-def recover_before_package(repo_root: Path, repo: str, tag: str, keep_dist: bool = False) -> bool:
-    """Resume transactions before touching input staging; report same-tag recovery."""
-    from publish_state import recover_pending
-    same_tag = False
-    for path in (repo_root / ".state" / "publish").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if state.get("repo") != repo or state.get("phase") == "complete":
-            continue
-        matching = tag == "auto" or any(p.get("tag") == tag for p in state.get("packages", []))
-        if matching and state.get("draft_only"):
-            raise RuntimeError("A verified draft is pending; use the resume command to finish it")
-        same_tag = same_tag or matching
-    recover_pending(repo_root, repo, keep_dist=keep_dist)
-    return same_tag
 
 
 def release_dependency(repo_root: Path, stream: str) -> dict:

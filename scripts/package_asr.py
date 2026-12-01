@@ -24,15 +24,22 @@ import tempfile
 import time
 from collections import Counter
 from datetime import datetime, timezone
-from package_staging import allocate, isolated_package
 from pathlib import Path
 from typing import Iterable
 
 from export_policy import export_asr_db, assert_public
 from source_snapshot import create_snapshot
-from release_metadata import capture_baseline_context, promote_baseline_metadata, recover_before_package
+from release_metadata import promote_baseline_metadata
 from entity_index import build_baseline_records, write_item_index
-from archive_common import atomic_write_json, validate_manifest, update_release_index
+from archive_common import (
+    ALLOWED_GROUPS,
+    atomic_write_json,
+    format_size,
+    run_cmd_with_retry,
+    sha256_file,
+    update_release_index,
+    validate_manifest,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "chosenecho/weimingzi_archive"
@@ -41,7 +48,6 @@ DEFAULT_DIST_ROOT = REPO_ROOT / "release_dist"
 DEFAULT_MAX_PART_RAW_MB = 450  # ~80-90 MB compressed for JSON, safe for GitHub uploads
 GITHUB_ASSET_LIMIT_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB hard GitHub limit
 
-ALLOWED_GROUPS: tuple[str, ...] = ("bili_23191782", "yt_wujixuanshi")
 TAG_RE = re.compile(
     r"^asr-(?:base-\d{4}\.\d{2}\.\d{2}-\d{4}\.\d{2}\.\d{2}|v\d{4}\.\d{2}\.\d{2})(-r\d+)?$"
 )
@@ -57,21 +63,6 @@ FORBIDDEN_SANITIZE_TOKENS = (
     "127.0.0.1",
     "localhost:",
 )
-
-
-def sha256_file(path: Path) -> str:
-    from archive_common import sha256_file as hash_file
-    return hash_file(path)
-
-
-def format_size(num_bytes: int) -> str:
-    units = ("B", "KiB", "MiB", "GiB")
-    val = float(num_bytes)
-    for u in units:
-        if val < 1024.0 or u == units[-1]:
-            return f"{val:.2f} {u}" if u != "B" else f"{int(val)} B"
-        val /= 1024.0
-    return f"{num_bytes} B"
 
 
 def detect_latest_asr_tag(transcripts_dir: Path, groups: list[str]) -> str:
@@ -697,39 +688,19 @@ def _package_asr_fixed(
     return manifest, stats
 
 
-@isolated_package
 def package_asr(tag, asr_root, out_dir, groups, include_json=True, include_db=True,
                 compresslevel=6, max_part_raw_mb=DEFAULT_MAX_PART_RAW_MB,
                 update_repo_metadata=False, lock=None):
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     transcripts = asr_root / "data" / "transcripts"
     def discover():
         return {arc: path for grp in groups for path, arc in collect_group_files(transcripts, grp, {".txt", ".srt", ".json"} if include_json else {".txt", ".srt"})}
     db = asr_root / "data" / "pipeline.db"
     databases = {"asr": db} if db.is_file() else {}
-    capture_baseline_context(out_dir, REPO_ROOT, "asr")
     snapshot = create_snapshot(databases, discover, out_dir / "inputs", lock=lock)
     return _package_asr_fixed(tag, asr_root, out_dir, groups, include_json, include_db,
                               compresslevel, max_part_raw_mb, update_repo_metadata, snapshot)
-
-
-def run_cmd_with_retry(cmd: list[str], retries: int = 4, label: str = "") -> None:
-    last_err: Exception | None = None
-    for attempt in range(1, retries + 1):
-        try:
-            subprocess.run(cmd, check=True)
-            return
-        except subprocess.CalledProcessError as e:
-            last_err = e
-            if attempt < retries:
-                wait = 3 * attempt
-                print(
-                    f"  [WARN] {label or 'command'} failed (attempt {attempt}/{retries}), "
-                    f"retrying in {wait}s...",
-                    file=sys.stderr,
-                )
-                time.sleep(wait)
-    assert last_err is not None
-    raise last_err
 
 
 def publish_release(
@@ -819,25 +790,13 @@ def main() -> int:
         help="Remove staging directory after successful publish",
     )
 
-    resume = sub.add_parser("resume", help="Finish a pending publication including an explicitly staged draft")
-    resume.add_argument("--tag", required=True)
-    resume.add_argument("--repo", default=DEFAULT_REPO)
-    resume.add_argument("--clean", action="store_true")
     args = parser.parse_args()
-    if args.cmd == "resume":
-        from publish_state import recover_pending
-        recover_pending(REPO_ROOT, args.repo, tag=args.tag, keep_dist=not args.clean)
-        return 0
-    if args.cmd == "publish" and recover_before_package(REPO_ROOT, args.repo, args.tag, keep_dist=not args.clean):
-        return 0
     if args.tag == "auto":
         detected_groups = validate_groups(args.groups, args.asr_root / "data" / "transcripts")
         tag = detect_latest_asr_tag(args.asr_root / "data" / "transcripts", detected_groups)
     else:
         tag = validate_tag(args.tag, allow_custom=args.allow_custom_tag)
-    if args.cmd == "publish" and args.skip_package and args.out_dir is None:
-        parser.error("--skip-package requires --out-dir from the package output")
-    out_dir = args.out_dir or allocate(DEFAULT_DIST_ROOT, tag)
+    out_dir = args.out_dir or (DEFAULT_DIST_ROOT / tag)
 
     if args.cmd == "package":
         groups = validate_groups(args.groups, args.asr_root / "data" / "transcripts")

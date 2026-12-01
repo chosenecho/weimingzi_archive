@@ -24,25 +24,25 @@ import time
 from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
-from package_staging import allocate, isolated_package
 from pathlib import Path
 
 from archive_common import (
+    ALLOWED_GROUPS,
     atomic_write_json,
     build_tar_gz,
+    format_size,
     sha256_file,
+    split_entries_by_raw_size,
     update_release_index,
     validate_manifest,
 )
 from export_policy import (
-    ALLOWED_GROUPS,
     POLICY_VERSION,
     assert_public,
     export_polished_db,
 )
 from entity_index import build_baseline_records
-from release_metadata import (capture_baseline_context, promote_baseline_metadata,
-    build_stats_and_catalogs, recover_before_package, CSV_FIELDNAMES)
+from release_metadata import promote_baseline_metadata, build_stats_and_catalogs, CSV_FIELDNAMES
 from polished_export import (prepare_polished, make_source_url, clean_heading_title,
     render_markdown_document, load_asr_catalog_map, query_polish_state)
 
@@ -59,16 +59,6 @@ TAG_RE = re.compile(
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s*-\s*")
 TRAILING_ID_RE = re.compile(r"\s*\[[0-9A-Za-z_-]+\]\s*$")
 BILI_PART_RE = re.compile(r"^(BV[0-9A-Za-z]+)_p(\d+)$")
-
-def format_size(num_bytes: int) -> str:
-    units = ("B", "KiB", "MiB", "GiB")
-    val = float(num_bytes)
-    for u in units:
-        if val < 1024.0 or u == units[-1]:
-            return f"{val:.2f} {u}" if u != "B" else f"{int(val)} B"
-        val /= 1024.0
-    return f"{num_bytes} B"
-
 
 def validate_tag(tag: str, allow_custom: bool = False) -> str:
     if not allow_custom and not TAG_RE.match(tag):
@@ -102,27 +92,6 @@ def detect_latest_polished_tag(
     if not dates:
         raise RuntimeError(f"Could not detect content dates from {state_db}")
     return f"polished-base-{min(dates).replace('-', '.')}-{max(dates).replace('-', '.')}"
-
-
-def split_entries_by_raw_size(
-    entries: list[tuple[Path, str]], max_part_raw_bytes: int
-) -> list[list[tuple[Path, str]]]:
-    if max_part_raw_bytes <= 0:
-        return [entries]
-    parts: list[list[tuple[Path, str]]] = []
-    cur: list[tuple[Path, str]] = []
-    cur_bytes = 0
-    for src, arc in entries:
-        sz = src.stat().st_size
-        if cur and cur_bytes + sz > max_part_raw_bytes:
-            parts.append(cur)
-            cur = []
-            cur_bytes = 0
-        cur.append((src, arc))
-        cur_bytes += sz
-    if cur:
-        parts.append(cur)
-    return parts
 
 
 def write_repo_metadata(
@@ -251,7 +220,6 @@ def render_release_notes(tag: str, manifest: dict, stats: dict | None = None) ->
     return "\n".join(lines)
 
 
-@isolated_package
 def package_polished(
     tag: str,
     polish_root: Path,
@@ -275,8 +243,8 @@ def package_polished(
     if not state_db.is_file():
         raise FileNotFoundError(f"Polish state database not found: {state_db}")
 
+    out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    capture_baseline_context(out_dir, repo_root, "polished")
 
     db_rows, rendered_files, group_entries, source_snapshot_meta = prepare_polished(
         polish_root, repo_root, groups, out_dir, lock=lock)
@@ -530,18 +498,7 @@ def main() -> int:
     p_pub.add_argument("--skip-package", action="store_true")
     p_pub.add_argument("--clean", action="store_true")
 
-    p_res = sub.add_parser("resume", help="Resume an interrupted polished publication transaction")
-    p_res.add_argument("--tag", default=None)
-    p_res.add_argument("--repo", default=DEFAULT_REPO)
-    p_res.add_argument("--clean", action="store_true")
-
     args = parser.parse_args()
-    if args.cmd == "resume":
-        from publish_state import recover_pending
-
-        recover_pending(REPO_ROOT, args.repo, tag=args.tag, keep_dist=not args.clean)
-        return 0
-
     groups = list(args.groups) if args.groups else list(ALLOWED_GROUPS)
     for g in groups:
         if g not in ALLOWED_GROUPS:
@@ -557,9 +514,7 @@ def main() -> int:
         else args.tag
     )
     tag = validate_tag(tag, allow_custom=args.allow_custom_tag)
-    if args.cmd == "publish" and args.skip_package and args.out_dir is None:
-        parser.error("--skip-package requires --out-dir from the package output")
-    out_dir = args.out_dir or allocate(DEFAULT_DIST_ROOT, tag)
+    out_dir = args.out_dir or (DEFAULT_DIST_ROOT / tag)
 
     if args.cmd == "package":
         package_polished(
@@ -575,8 +530,6 @@ def main() -> int:
         return 0
 
     if args.cmd == "publish":
-        if recover_before_package(REPO_ROOT, args.repo, tag, keep_dist=not args.clean):
-            return 0
         if args.skip_package:
             manifest_path = out_dir / "MANIFEST.json"
             if not manifest_path.is_file():
@@ -595,7 +548,6 @@ def main() -> int:
                 max_part_raw_mb=args.max_part_raw_mb,
                 update_repo_metadata=True,
             )
-        keep_dist = (not args.clean) or (args.out_dir is not None)
         publish_release(
             out_dir=out_dir,
             tag=tag,
@@ -603,7 +555,7 @@ def main() -> int:
             title=args.title,
             manifest=manifest,
             draft=args.draft,
-            keep_dist=keep_dist,
+            keep_dist=not args.clean,
         )
         return 0
 

@@ -1,8 +1,6 @@
 """Polished entity detection and immutable v2 delta archives."""
 from __future__ import annotations
 import json
-import sqlite3
-from package_staging import isolated_package
 from pathlib import Path
 from datetime import datetime, timezone
 from archive_common import build_tar_gz, sha256_file, validate_manifest
@@ -43,8 +41,8 @@ def detect_polished_delta(polish_root: Path, repo_root: Path, tmp_dir: Path):
             'dependency': release_dependency(repo_root, 'polished')}
 
 
-@isolated_package
 def package_polished_delta(delta, *, tag, base_tag, repo, out_dir, max_part_raw_mb=450, compresslevel=6):
+    out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     assets = []
     def pack(name, entries, group, kind):

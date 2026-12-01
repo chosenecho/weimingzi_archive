@@ -9,7 +9,7 @@ import sqlite3
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-from export_constants import ALLOWED_GROUPS, PRIVATE_KEYS, IMAGE_EXTENSIONS
+from archive_common import ALLOWED_GROUPS, IMAGE_EXTENSIONS, PRIVATE_KEYS
 from entity_index import build_baseline_records
 
 POLICY_VERSION = 1
@@ -307,11 +307,6 @@ def synchronize_comment_files(db: Path, files: dict[str, Path], staging_root: Pa
                 files[arc] = target
 
 
-def recover_before_package(repo_root: Path, repo: str, tag: str, keep_dist: bool = False) -> bool:
-    from release_metadata import recover_before_package as recover
-    return recover(repo_root, repo, tag, keep_dist=keep_dist)
-
-
 FORBIDDEN_TOKENS: tuple[str, ...] = (
     "/opt/",
     "C:\\",
@@ -342,13 +337,3 @@ def verify_text_file_sanitized(path: Path) -> None:
             raise RuntimeError(
                 f"Sanitization check FAILED in {path}: found '{tok}' near '{snippet}'"
             )
-
-# Compatibility seams for existing integrations. Metadata implementation lives separately.
-def capture_baseline_context(out_dir: Path, repo_root: Path, stream: str) -> None:
-    from release_metadata import capture_baseline_context as capture
-    capture(out_dir, repo_root, stream)
-
-
-def promote_baseline_metadata(out_dir: Path, shadow_repo_root: Path, stream: str, manifest: dict) -> None:
-    from release_metadata import promote_baseline_metadata as promote
-    promote(out_dir, shadow_repo_root, stream, manifest)

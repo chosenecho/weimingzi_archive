@@ -36,11 +36,19 @@ import tempfile
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
-from package_staging import allocate, isolated_package
 from pathlib import Path
 from typing import Iterable
 
-from archive_common import atomic_write_json, update_release_index, validate_manifest
+from archive_common import (
+    atomic_write_json,
+    build_tar_gz,
+    format_size,
+    run_cmd_with_retry,
+    sha256_file,
+    split_entries_by_raw_size,
+    update_release_index,
+    validate_manifest,
+)
 from entity_index import (FINGERPRINT_VERSION, NOISE_FIELDS, stable_content, content_digest,
     load_item_index, item_index_initialized, write_item_index, entity_record, record_changed,
     polished_public_row)
@@ -302,24 +310,6 @@ def log(msg: str) -> None:
     print(f"[{ts}] {msg}", flush=True)
 
 
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def format_size(num_bytes: int) -> str:
-    units = ("B", "KiB", "MiB", "GiB")
-    val = float(num_bytes)
-    for u in units:
-        if val < 1024.0 or u == units[-1]:
-            return f"{val:.2f} {u}" if u != "B" else f"{int(val)} B"
-        val /= 1024.0
-    return f"{num_bytes} B"
-
-
 def clean_preview(text: str | None, max_len: int = 120) -> str:
     if not text:
         return ""
@@ -348,13 +338,16 @@ def extract_upload_date(video_rel_path: str | None, title: str | None) -> str:
 
 def backup_sqlite_readonly(src_db: Path, dst_db: Path) -> None:
     """Create a consistent WAL-merged read-only snapshot of a live SQLite DB."""
+    dst_db.parent.mkdir(parents=True, exist_ok=True)
     src_con = sqlite3.connect(f"file:{src_db}?mode=ro", uri=True, timeout=30.0)
-    dst_con = sqlite3.connect(str(dst_db))
+    dst_con = None
     try:
+        dst_con = sqlite3.connect(str(dst_db))
         src_con.backup(dst_con)
         dst_con.commit()
     finally:
-        dst_con.close()
+        if dst_con is not None:
+            dst_con.close()
         src_con.close()
 
 
@@ -383,66 +376,21 @@ def wait_for_upstream_locks(lock_paths: list[Path], timeout_sec: int) -> None:
                 break
 
 
-def split_entries_by_raw_size(
-    entries: list[tuple[Path, str]], max_part_raw_bytes: int
-) -> list[list[tuple[Path, str]]]:
-    if not entries:
-        return []
-    if max_part_raw_bytes <= 0:
-        return [entries]
-    parts: list[list[tuple[Path, str]]] = []
-    cur: list[tuple[Path, str]] = []
-    cur_bytes = 0
-    for src, arcname in entries:
-        sz = src.stat().st_size
-        if cur and cur_bytes + sz > max_part_raw_bytes:
-            parts.append(cur)
-            cur = []
-            cur_bytes = 0
-        cur.append((src, arcname))
-        cur_bytes += sz
-    if cur:
-        parts.append(cur)
-    return parts
-
-
 def build_tar_gz(
     archive_path: Path,
     entries: Iterable[tuple[Path, str]],
     compresslevel: int = 6,
 ) -> tuple[int, int]:
-    archive_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = archive_path.with_suffix(archive_path.suffix + ".tmp")
-    count = 0
-    raw_bytes = 0
-    try:
-        with tarfile.open(
-            tmp_path,
-            mode="w:gz",
-            format=tarfile.PAX_FORMAT,
-            encoding="utf-8",
-            compresslevel=compresslevel,
-        ) as tf:
-            for src, arcname in entries:
-                if src.suffix.lower() in EXCLUDED_EXTENSIONS:
-                    raise RuntimeError(f"Refusing to pack excluded media binary: {src}")
-                if src.name.lower() in {"cookies.txt", "config.yaml"}:
-                    raise RuntimeError(f"Refusing to pack sensitive file: {src}")
-                arcname = arcname.replace("\\", "/").lstrip("/")
-                info = tf.gettarinfo(str(src), arcname=arcname)
-                info.uid = info.gid = 0
-                info.uname = info.gname = ""
-                info.mtime = 0
-                info.mode = 0o644
-                with src.open("rb") as stream:
-                    tf.addfile(info, stream)
-                count += 1
-                raw_bytes += src.stat().st_size
-        tmp_path.replace(archive_path)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
-    return count, raw_bytes
+    from archive_common import build_tar_gz as _build_tar_gz
+
+    checked = []
+    for src, arcname in entries:
+        if src.suffix.lower() in EXCLUDED_EXTENSIONS:
+            raise RuntimeError(f"Refusing to pack excluded media binary: {src}")
+        if src.name.lower() in {"cookies.txt", "config.yaml"}:
+            raise RuntimeError(f"Refusing to pack sensitive file: {src}")
+        checked.append((src, arcname.replace("\\", "/").lstrip("/")))
+    return _build_tar_gz(archive_path, checked, compresslevel=compresslevel)
 
 
 def verify_text_file_sanitized(path: Path) -> None:
@@ -731,7 +679,6 @@ def detect_asr_delta(
     }
 
 
-@isolated_package
 def package_asr_delta(
     delta: dict,
     *,
@@ -742,6 +689,7 @@ def package_asr_delta(
     max_part_raw_mb: int,
     compresslevel: int,
 ) -> dict:
+    out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     items: list[dict] = delta["items"]
@@ -1278,7 +1226,6 @@ def rebuild_delta_fts(conn: sqlite3.Connection) -> None:
         insert(row["target_id"],"comment",key,row["author_name"],row["content"],row["published_at"],"")
 
 
-@isolated_package
 def package_archive_delta(
     delta: dict,
     *,
@@ -1289,6 +1236,7 @@ def package_archive_delta(
     max_part_raw_mb: int,
     compresslevel: int,
 ) -> dict:
+    out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     dl_root: Path = delta["dl_root"]
@@ -1775,20 +1723,15 @@ def git_sync_main(repo_root: Path) -> None:
 
 
 def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -> None:
-    """Seed fingerprints only from a completed, indexed offline restore chain.
-
-    The caller must retain the restored files unchanged after restore. This checks
-    restore provenance/scopes and manifest pins; it never reads live upstreams.
-    """
+    """Seed fingerprints from a completed full offline restore matching catalog/releases.json."""
     from archive_common import load_release_index
+    from restore import load_restore_state, require_main_database
+
     published_root = Path(published_root).resolve()
     state_path = published_root / ".weimingzi-restore.json"
     if not state_path.is_file():
         raise ValueError("Bootstrap requires .weimingzi-restore.json from a full published restore")
-    from restore_state import load_state, verify_dependency_files
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    if state.get("schema_version") != 2 or state.get("in_progress"):
-        raise ValueError("Bootstrap requires a completed v2 restore; replay the published baseline and delta chain with the current restore tool")
+    state = load_restore_state(state_path)
     release_path = repo_root / "catalog/releases.json"
     index = load_release_index(release_path)
     heads = {}
@@ -1799,25 +1742,14 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
             restored = state.get("releases", {}).get(release["tag"], {})
             if restored.get("manifest_sha256") != release["manifest_sha256"]:
                 raise ValueError(f"Bootstrap restore is missing indexed release {release['tag']} or its manifest pin differs")
-            required = ({"light", "full", "db"} if stream == "asr" else
-                        {"light", "db"} if stream == "polished" else {"light", "images", "raw", "db"})
-            covered = any(scope.get("preset") == "full" and set(ALLOWED_GROUPS).issubset(scope.get("groups", []))
-                          and required.issubset(scope.get("tiers", [])) for scope in restored.get("scopes", []))
-            if not covered:
+            if restored.get("preset") != "full" or not set(ALLOWED_GROUPS).issubset(restored.get("groups", [])):
                 raise ValueError(f"Bootstrap requires full preset and both creator groups for {release['tag']}")
-            if any(not (published_root / relative).is_file() for relative in restored.get("files", [])):
-                raise ValueError(f"Bootstrap restored files are missing for {release['tag']}")
-        verify_dependency_files(state, chain[-1]["tag"],
-            {"preset": "full", "groups": list(ALLOWED_GROUPS), "tiers": sorted(required)},
-            published_root, {r["tag"]: r["manifest_sha256"] for r in chain}, entry["base"]["tag"])
-        from restore import require_main_database
         require_main_database(published_root, stream)
         chain_tags = {release["tag"] for release in chain}
         extra_tags = {tag for tag in state.get("releases", {}) if tag.startswith(stream + "-")} - chain_tags
         if extra_tags:
             raise ValueError("Bootstrap restore contains releases outside the current indexed chain: " + ", ".join(sorted(extra_tags)))
         heads[stream] = chain[-1]["tag"]
-    load_state(state_path)
     prepared = {}
     with tempfile.TemporaryDirectory(prefix="wmz_bootstrap_") as temporary:
         scratch = Path(temporary)
@@ -2021,13 +1953,12 @@ def main() -> int:
 
     parser.add_argument("--bootstrap-from", type=Path, metavar="PUBLISHED_RESTORE_ROOT",
         help="Initialize entity indexes from a completed full offline restore matching catalog/releases.json; writes only catalog/items_*.jsonl.")
-    parser.add_argument("--resume", metavar="TAG", help="Resume an existing publish transaction without packaging.")
     parser.add_argument("--allow-uninitialized-index", action="store_true",
         help="Explicitly replay all currently available entities when published fingerprint indexes are not initialized; never assumes live upstream was published.")
     args = parser.parse_args()
-    if args.dry_run and (args.publish or args.resume or args.bootstrap_from):
-        parser.error("--dry-run cannot be combined with --publish, --resume or --bootstrap-from")
-    if args.bootstrap_from and (args.publish or args.resume):
+    if args.dry_run and (args.publish or args.bootstrap_from):
+        parser.error("--dry-run cannot be combined with --publish or --bootstrap-from")
+    if args.bootstrap_from and args.publish:
         parser.error("--bootstrap-from is a separate offline metadata operation")
     repo_root: Path = args.repo_root.resolve()
     dist_root: Path = (args.dist_root or (repo_root / "release_dist")).resolve()
@@ -2047,13 +1978,6 @@ def main() -> int:
         if args.bootstrap_from:
             bootstrap_indexes(args.bootstrap_from, repo_root, wanted)
             return 0
-        if args.resume or args.publish:
-            from publish_state import recover_pending
-            recovered = recover_pending(repo_root, args.repo, tag=args.resume, keep_dist=args.keep_dist)
-            if args.resume:
-                if not recovered:
-                    raise ValueError(f"No pending publish transaction for {args.resume}")
-                return 0
         if args.publish and not args.skip_git_pull:
             git_sync_main(repo_root)
         uninitialized = [stream for stream in sorted(wanted) if not item_index_initialized(repo_root / "catalog" / f"items_{stream}.jsonl")
@@ -2150,7 +2074,7 @@ def main() -> int:
                     tag=asr_tag,
                     base_tag=asr_delta["dependency"]["base_tag"],
                     repo=args.repo,
-                    out_dir=allocate(dist_root, asr_tag),
+                    out_dir=dist_root / asr_tag,
                     max_part_raw_mb=args.max_part_raw_mb,
                     compresslevel=args.level,
                 )
@@ -2163,7 +2087,7 @@ def main() -> int:
                     tag=arc_tag,
                     base_tag=arc_delta["dependency"]["base_tag"],
                     repo=args.repo,
-                    out_dir=allocate(dist_root, arc_tag),
+                    out_dir=dist_root / arc_tag,
                     max_part_raw_mb=args.max_part_raw_mb,
                     compresslevel=args.level,
                 )
@@ -2173,7 +2097,7 @@ def main() -> int:
 
             pol_pkg = (package_polished_delta(pol_delta, tag=pol_tag,
                 base_tag=pol_delta["dependency"]["base_tag"], repo=args.repo,
-                out_dir=allocate(dist_root, pol_tag), max_part_raw_mb=args.max_part_raw_mb,
+                out_dir=dist_root / pol_tag, max_part_raw_mb=args.max_part_raw_mb,
                 compresslevel=args.level) if pol_delta else None)
 
         packages = [p for p in (asr_pkg, arc_pkg, pol_pkg) if p is not None]

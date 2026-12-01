@@ -26,16 +26,29 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from package_staging import allocate, isolated_package
 from pathlib import Path
 from typing import Iterable
 
-from export_policy import ALLOWED_EXTENSIONS, validate_file_path, sanitize_database, assert_public
+from export_policy import (
+    ALLOWED_EXTENSIONS,
+    validate_file_path,
+    sanitize_database,
+    assert_public,
+    synchronize_comment_files,
+)
 from source_snapshot import create_snapshot
-from release_metadata import capture_baseline_context, promote_baseline_metadata, recover_before_package
+from release_metadata import promote_baseline_metadata
 from entity_index import build_baseline_records, write_item_index
-from export_policy import synchronize_comment_files
-from archive_common import atomic_write_json, validate_manifest, update_release_index
+from archive_common import (
+    ALLOWED_GROUPS,
+    atomic_write_json,
+    format_size,
+    run_cmd_with_retry,
+    sha256_file,
+    split_entries_by_raw_size,
+    update_release_index,
+    validate_manifest,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "chosenecho/weimingzi_archive"
@@ -301,21 +314,6 @@ BILIYT_DDL: tuple[str, ...] = (
 )
 
 
-def sha256_file(path: Path) -> str:
-    from archive_common import sha256_file as hash_file
-    return hash_file(path)
-
-
-def format_size(num_bytes: int) -> str:
-    units = ("B", "KiB", "MiB", "GiB")
-    val = float(num_bytes)
-    for u in units:
-        if val < 1024.0 or u == units[-1]:
-            return f"{val:.2f} {u}" if u != "B" else f"{int(val)} B"
-        val /= 1024.0
-    return f"{num_bytes} B"
-
-
 def validate_groups(requested: list[str] | None) -> list[str]:
     if not requested:
         return list(ALLOWED_GROUPS)
@@ -478,29 +476,6 @@ def classify_group_files(
             raise ValueError(f"Unsupported group: {group}")
 
     return buckets
-
-
-def split_entries_by_raw_size(
-    entries: list[tuple[Path, str]], max_part_raw_bytes: int
-) -> list[list[tuple[Path, str]]]:
-    if not entries:
-        return []
-    if max_part_raw_bytes <= 0:
-        return [entries]
-    parts: list[list[tuple[Path, str]]] = []
-    cur: list[tuple[Path, str]] = []
-    cur_bytes = 0
-    for src, arcname in entries:
-        sz = src.stat().st_size
-        if cur and cur_bytes + sz > max_part_raw_bytes:
-            parts.append(cur)
-            cur = []
-            cur_bytes = 0
-        cur.append((src, arcname))
-        cur_bytes += sz
-    if cur:
-        parts.append(cur)
-    return parts
 
 
 def build_tar_gz(archive_path: Path, entries: Iterable[tuple[Path, str]], compresslevel: int = 6) -> tuple[int, int]:
@@ -1344,40 +1319,20 @@ def _package_archive_fixed(
     return manifest, stats
 
 
-@isolated_package
 def package_archive(tag, biliyt_root, videos_root, out_dir, groups,
                     compresslevel=6, max_part_raw_mb=DEFAULT_MAX_PART_RAW_MB,
                     update_repo_metadata=False, lock=None):
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     def discover():
         return {f"data/archive/{GROUP_PLATFORMS[grp]}/{grp}/{rel}": path
                 for grp in groups for rel, path in collect_group_files(grp, biliyt_root, videos_root).items()}
     databases = {name: path for name, path in {
         "biliyt": biliyt_root / "state" / "biliyt.db",
         "videos": videos_root / "_state_videos" / "biliyt.db"}.items() if path.is_file()}
-    capture_baseline_context(out_dir, REPO_ROOT, "archive")
     snapshot = create_snapshot(databases, discover, out_dir / "inputs", lock=lock)
     return _package_archive_fixed(tag, biliyt_root, videos_root, out_dir, groups,
                                   compresslevel, max_part_raw_mb, update_repo_metadata, snapshot)
-
-
-def run_cmd_with_retry(cmd: list[str], retries: int = 4, label: str = "") -> None:
-    last_err: Exception | None = None
-    for attempt in range(1, retries + 1):
-        try:
-            subprocess.run(cmd, check=True)
-            return
-        except subprocess.CalledProcessError as e:
-            last_err = e
-            if attempt < retries:
-                wait = 3 * attempt
-                print(
-                    f"  [WARN] {label or 'command'} failed (attempt {attempt}/{retries}), "
-                    f"retrying in {wait}s...",
-                    file=sys.stderr,
-                )
-                time.sleep(wait)
-    assert last_err is not None
-    raise last_err
 
 
 def publish_release(
@@ -1471,25 +1426,13 @@ def main() -> int:
         help="Remove staging directory after successful publish",
     )
 
-    resume = sub.add_parser("resume", help="Finish a pending publication including an explicitly staged draft")
-    resume.add_argument("--tag", required=True)
-    resume.add_argument("--repo", default=DEFAULT_REPO)
-    resume.add_argument("--clean", action="store_true")
     args = parser.parse_args()
-    if args.cmd == "resume":
-        from publish_state import recover_pending
-        recover_pending(REPO_ROOT, args.repo, tag=args.tag, keep_dist=not args.clean)
-        return 0
-    if args.cmd == "publish" and recover_before_package(REPO_ROOT, args.repo, args.tag, keep_dist=not args.clean):
-        return 0
     tag = (
         detect_latest_dynamic_tag(args.biliyt_root)
         if args.tag == "auto"
         else validate_tag(args.tag, allow_custom=args.allow_custom_tag)
     )
-    if args.cmd == "publish" and args.skip_package and args.out_dir is None:
-        parser.error("--skip-package requires --out-dir from the package output")
-    out_dir = args.out_dir or allocate(DEFAULT_DIST_ROOT, tag)
+    out_dir = args.out_dir or (DEFAULT_DIST_ROOT / tag)
     groups = validate_groups(args.groups)
 
     if args.cmd == "package":

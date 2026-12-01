@@ -10,8 +10,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from archive_common import sha256_file
-from export_constants import ALLOWED_GROUPS, PRIVATE_KEYS
+from archive_common import ALLOWED_GROUPS, PRIVATE_KEYS, sha256_file
 
 FINGERPRINT_VERSION = 1
 
