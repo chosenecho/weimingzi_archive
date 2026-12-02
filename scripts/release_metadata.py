@@ -84,6 +84,7 @@ def update_repo_metadata(
             verify_text_file_sanitized(m_dest / fn)
 
         asr_mod = stats["modules"]["asr"]
+        asr_index_records = load_item_index(repo_root / "catalog" / "items_asr.jsonl")
         for grp, new_rows in asr_pkg["csv_rows_by_group"].items():
             csv_path = repo_root / "catalog" / f"asr_{grp}.csv"
             merged = merge_csv(
@@ -109,11 +110,25 @@ def update_repo_metadata(
             if dates:
                 gstat["date_min"] = min(dates)
                 gstat["date_max"] = max(dates)
+            txt_counts = Counter(r["txt_rel_path"] for r in merged if r.get("txt_rel_path"))
             gstat["files"] = {
-                "txt": len({r["txt_rel_path"] for r in merged if r.get("txt_rel_path")}),
+                "txt": len(txt_counts),
                 "srt": len({r["srt_rel_path"] for r in merged if r.get("srt_rel_path")}),
                 "json": len({r["json_rel_path"] for r in merged if r.get("json_rel_path")}),
             }
+            gstat["shared_output_paths"] = sorted(p for p, c in txt_counts.items() if c > 1)
+            seen_sizes: dict[str, int] = {}
+            for rec in asr_index_records.values():
+                if rec.get("group") != grp:
+                    continue
+                for rel_p, sz in (rec.get("file_sizes") or {}).items():
+                    seen_sizes[rel_p] = int(sz)
+            if seen_sizes:
+                gstat["raw_bytes"] = {
+                    "txt": sum(sz for p, sz in seen_sizes.items() if p.endswith(".txt")),
+                    "srt": sum(sz for p, sz in seen_sizes.items() if p.endswith(".srt")),
+                    "json": sum(sz for p, sz in seen_sizes.items() if p.endswith(".json")),
+                }
 
         if tag not in delta_tags.setdefault("asr", []):
             delta_tags["asr"].append(tag)

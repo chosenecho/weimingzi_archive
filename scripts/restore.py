@@ -513,6 +513,11 @@ def merge_delta_sqlite_db(
             "favorite_items": ("target_id", "media_id", "bvid"),
             "search_fts": ("target_id", "kind", "item_id"),
         }
+        path_columns_by_table = {
+            "media_items": ("txt_path", "srt_path", "json_path"),
+            "polished_documents": ("polished_md_path",),
+        }
+        superseded_by_table: dict[str, set[str]] = {}
         counts = []
         for table in tables:
             scols, dcols = _columns(source, table), _columns(target, table)
@@ -526,11 +531,22 @@ def merge_delta_sqlite_db(
             if groups and group_col in columns:
                 rows = [r for r in rows if r[columns.index(group_col)] in groups]
             identity = keys.get(table)
+            path_cols = [c for c in path_columns_by_table.get(table, ()) if c in columns]
             if identity and all(col in columns for col in identity):
                 idx = [columns.index(col) for col in identity]
                 where = " AND ".join(f'"{col}"=?' for col in identity)
                 for row in rows:
-                    target.execute(f'DELETE FROM "{table}" WHERE {where}', [row[i] for i in idx])
+                    key_vals = [row[i] for i in idx]
+                    if path_cols:
+                        old_rows = target.execute(
+                            f'SELECT {",".join(path_cols)} FROM "{table}" WHERE {where}',
+                            key_vals,
+                        ).fetchall()
+                        for old_row in old_rows:
+                            for val in old_row:
+                                if val:
+                                    superseded_by_table.setdefault(table, set()).add(str(val).replace("\\", "/"))
+                    target.execute(f'DELETE FROM "{table}" WHERE {where}', key_vals)
             placeholders = ",".join("?" for _ in columns)
             if rows:
                 target.executemany(
@@ -539,6 +555,24 @@ def merge_delta_sqlite_db(
                 )
             counts.append(f"{table}={len(rows)}")
         target.commit()
+
+        # Remove superseded files on disk that are no longer referenced by any DB row.
+        data_root = (dest_dir / "data").resolve()
+        for table, candidate_paths in superseded_by_table.items():
+            path_cols = [c for c in path_columns_by_table.get(table, ()) if c in _columns(target, table)]
+            if not path_cols or not candidate_paths:
+                continue
+            still_referenced: set[str] = set()
+            for ref_row in target.execute(f'SELECT {",".join(path_cols)} FROM "{table}"'):
+                for val in ref_row:
+                    if val:
+                        still_referenced.add(str(val).replace("\\", "/"))
+            for rel_p in sorted(candidate_paths - still_referenced):
+                if not rel_p.startswith("data/") or ".." in rel_p.split("/"):
+                    continue
+                fp = (dest_dir / rel_p).resolve()
+                if fp != data_root and data_root in fp.parents and fp.is_file() and not fp.is_symlink():
+                    fp.unlink(missing_ok=True)
         return f"Merged delta DB -> {base_path.name} ({', '.join(counts)})"
     except Exception:
         if target is not None and target.in_transaction:

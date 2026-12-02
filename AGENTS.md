@@ -9,7 +9,7 @@ Lightweight Git index + GitHub Releases archive for creator **未明子** (`bili
 4. **GitHub 2 GiB cap**: split large tiers at 450 MB raw by default; ship `MANIFEST.json` + `SHA256SUMS.txt` (+ `CHANGES.jsonl`).
 5. **Non-obvious gotchas**:
    - `search_fts` uses SQLite FTS5 `trigram` (queries < 3 chars return 0 hits).
-   - `BV19h411Y7bv_p1` and `BV19h411Y7bv_p2` share one ASR output path due to upstream truncation; preserve both DB rows.
+   - Historical dot-truncation collision on `BV19h411Y7bv_p1`/`BV19h411Y7bv_p2` (and 5 other dotted titles) in baseline releases is superseded by `asr-delta-2021.01.22-2024.09.30` and `polished-delta-2021.01.22-2024.09.30`; `restore.py` removes unreferenced superseded files on delta merge.
    - `restore.py` uses HTTP Range resume and extracts with `filter="data"` on Python 3.12+ (plus traversal/symlink checks on older Python).
 
 ## Verification

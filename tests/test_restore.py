@@ -257,6 +257,56 @@ class RestoreTests(unittest.TestCase):
             with closing(sqlite3.connect(base_db)) as con:
                 self.assertEqual(con.execute("SELECT title FROM videos WHERE video_id='BV1x'").fetchone()[0], "黑格尔新标题")
 
+    def test_delta_merge_removes_superseded_truncated_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td)
+            base_db = dest / "data/db/asr_pipeline.db"
+            delta_db = dest / "data/db/deltas/asr-delta-2026.12.02.db"
+            base_db.parent.mkdir(parents=True, exist_ok=True)
+            delta_db.parent.mkdir(parents=True, exist_ok=True)
+            schema = """
+                CREATE TABLE media_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_group TEXT NOT NULL,
+                    video_id TEXT NOT NULL,
+                    video_path TEXT NOT NULL,
+                    txt_path TEXT,
+                    srt_path TEXT,
+                    json_path TEXT
+                )
+            """
+            old_txt = "data/transcripts/bili_23191782/2021-05-24 - 致分哲小将2.txt"
+            new_p1 = "data/transcripts/bili_23191782/2021-05-24 - 致分哲小将2.0 [BV19h411Y7bv_p1].txt"
+            new_p2 = "data/transcripts/bili_23191782/2021-05-24 - 致分哲小将2.0 [BV19h411Y7bv_p2].txt"
+            for rel, body in [(old_txt, "old"), (new_p1, "p1"), (new_p2, "p2")]:
+                fp = dest / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_text(body, encoding="utf-8")
+            with closing(sqlite3.connect(base_db)) as con:
+                con.execute(schema)
+                con.executemany(
+                    "INSERT INTO media_items (source_group, video_id, video_path, txt_path) VALUES (?,?,?,?)",
+                    [
+                        ("bili_23191782", "BV19h411Y7bv_p1", "videos/p1.mp4", old_txt),
+                        ("bili_23191782", "BV19h411Y7bv_p2", "videos/p2.mp4", old_txt),
+                    ],
+                )
+                con.commit()
+            with closing(sqlite3.connect(delta_db)) as con:
+                con.execute(schema)
+                con.executemany(
+                    "INSERT INTO media_items (source_group, video_id, video_path, txt_path) VALUES (?,?,?,?)",
+                    [
+                        ("bili_23191782", "BV19h411Y7bv_p1", "videos/p1.mp4", new_p1),
+                        ("bili_23191782", "BV19h411Y7bv_p2", "videos/p2.mp4", new_p2),
+                    ],
+                )
+                con.commit()
+            restore_mod.merge_delta_sqlite_db("data/db/deltas/asr-delta-2026.12.02.db", dest, "asr")
+            self.assertFalse((dest / old_txt).exists())
+            self.assertTrue((dest / new_p1).is_file())
+            self.assertTrue((dest / new_p2).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

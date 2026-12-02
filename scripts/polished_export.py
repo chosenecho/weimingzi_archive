@@ -233,7 +233,9 @@ def _prepare_polished(polish_root: Path, repo_root: Path, groups: list[str], out
                 }
             ]
 
-        md_name = Path(fname).with_suffix(".md").name
+        base_name = Path(fname).name
+        md_stem = base_name[:-4] if base_name.lower().endswith(".txt") else base_name
+        md_name = f"{md_stem}.md"
         md_arc = f"data/polished/{grp}/{md_name}"
         if md_arc in rendered_files:
             raise ValueError(f"Duplicate rendered markdown path: {md_arc}")

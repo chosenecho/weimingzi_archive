@@ -652,19 +652,45 @@ def detect_asr_delta(
     finally:
         con.close()
 
+    previous = load_item_index(repo_root / "catalog" / "items_asr.jsonl")
     frozen_root = tmp_dir / "asr_files"
+    selected: list[dict] = []
     for item in new_items:
         files = [item[k] for k in ("txt_file", "srt_file", "json_file") if item[k]]
-        frozen = freeze_files(files, transcripts_dir, frozen_root, preserve_bytes=preserve_published_files)
+        grp = item["group"]
+        key = f"{grp}:asr:{item['video_id']}"
+        old = previous.get(key)
+        content_meta = {k: item[k] for k in ("video_id", "title", "duration_sec", "asr_status")}
+        content_hash = content_digest(content_meta)
+        raw_sizes = {f"data/transcripts/{grp}/{p.name}": p.stat().st_size for p in files}
+        if (
+            old
+            and old.get("content_sha256") == content_hash
+            and old.get("file_sizes") == raw_sizes
+            and {f"data/transcripts/{grp}/{p.name}": sha256_file(p) for p in files} == old.get("files")
+        ):
+            continue
+        for fp in files:
+            verify_text_file_sanitized(fp)
+        frozen = freeze_files(files, transcripts_dir, frozen_root, preserve_bytes=True)
         mapping = dict(zip(files, frozen))
-        for key in ("txt_file", "srt_file", "json_file"):
-            if item[key]:
-                item[key] = mapping[item[key]]
-        item["entity_record"] = entity_record(item["group"], "asr", item["video_id"],
-            {k: item[k] for k in ("video_id", "title", "duration_sec", "asr_status")},
-            frozen, frozen_root, file_prefix="data/transcripts/",
-            duration_sec=item["duration_sec"])
-    new_items = choose_changes(new_items, load_item_index(repo_root / "catalog" / "items_asr.jsonl"))
+        for k_file in ("txt_file", "srt_file", "json_file"):
+            if item[k_file]:
+                item[k_file] = mapping[item[k_file]]
+        item["entity_record"] = entity_record(
+            grp,
+            "asr",
+            item["video_id"],
+            content_meta,
+            frozen,
+            frozen_root,
+            file_prefix="data/transcripts/",
+            duration_sec=item["duration_sec"],
+        )
+        if record_changed(item["entity_record"], old):
+            item["operation"] = "update" if old else "add"
+            selected.append(item)
+    new_items = selected
     if not new_items:
         return None
 
@@ -1846,13 +1872,13 @@ def prepare_delta_inputs(asr_root: Path, archive_root: Path, wanted: set[str], d
     def discover():
         files = {}
         for stream in databases:
+            if stream == "asr":
+                # ASR transcript files (~2.5 GiB) are verified and frozen on demand
+                # only for changed entities inside detect_asr_delta().
+                continue
             for group in ALLOWED_GROUPS:
-                if stream == "asr":
-                    root = asr_root / "data/transcripts" / group
-                    prefix = f"asr/data/transcripts/{group}"
-                else:
-                    root = archive_root / "downloads" / GROUP_PLATFORMS[group] / group
-                    prefix = f"archive/downloads/{GROUP_PLATFORMS[group]}/{group}"
+                root = archive_root / "downloads" / GROUP_PLATFORMS[group] / group
+                prefix = f"archive/downloads/{GROUP_PLATFORMS[group]}/{group}"
                 if root.is_dir():
                     for fp in root.rglob("*"):
                         relative = fp.relative_to(root)
@@ -2004,8 +2030,14 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="wmz_delta_snap_") as snap_td:
             snap_dir = Path(snap_td)
             frozen_asr, frozen_archive, snapshot_meta = prepare_delta_inputs(args.asr_root, args.biliyt_root, wanted, snap_dir / "inputs")
+            asr_source_db = frozen_asr / "data/pipeline.db"
             asr_delta = (
-                detect_asr_delta(frozen_asr, repo_root, snap_dir)
+                detect_asr_delta(
+                    args.asr_root,
+                    repo_root,
+                    snap_dir,
+                    source_db=asr_source_db if asr_source_db.is_file() else None,
+                )
                 if "asr" in wanted
                 else None
             )
