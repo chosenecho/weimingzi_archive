@@ -1,0 +1,72 @@
+{
+  "schema_version": 2,
+  "release_type": "delta",
+  "base_tag": "asr-base-2017.12.14-2026.07.17",
+  "date_range": {
+    "start": "2021-01-22",
+    "end": "2024-09-30"
+  },
+  "tag": "asr-delta-2021.01.22-2024.09.30",
+  "repo": "chosenecho/weimingzi_archive",
+  "created_at_utc": "2026-12-02T07:35:33Z",
+  "modules": [
+    "asr"
+  ],
+  "groups": [
+    "bili_23191782"
+  ],
+  "total_archive_bytes": 2278621,
+  "total_raw_bytes": 11439961,
+  "assets": [
+    {
+      "name": "asr-delta-2021.01.22-2024.09.30-bili_23191782-text.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "tier": "light",
+      "kind": "text+srt",
+      "files": 14,
+      "raw_bytes": 840625,
+      "archive_bytes": 290815,
+      "sha256": "ef2a2062cc5e3aa71d5112103f112306c5689deb33b67c5d60bf751d362b92f2"
+    },
+    {
+      "name": "asr-delta-2021.01.22-2024.09.30-bili_23191782-json.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "tier": "full",
+      "kind": "word-json",
+      "files": 7,
+      "raw_bytes": 10570664,
+      "archive_bytes": 1985479,
+      "sha256": "a5e7fe8d7d61e4da6ce653ec5a920455ecee7b29cddd3408bc46d9da25759b1d"
+    },
+    {
+      "name": "asr-delta-2021.01.22-2024.09.30-pipeline-db.tar.gz",
+      "module": "asr",
+      "group": "_meta",
+      "tier": "light",
+      "kind": "sqlite-db",
+      "files": 1,
+      "raw_bytes": 28672,
+      "archive_bytes": 2327,
+      "sha256": "d01b90c4aeb4dfcc5b0dd441655b08fd959a6b363d9120db64e411acc2350624"
+    }
+  ],
+  "db_schema_version": 1,
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "6599e6122d75c0a22ac301c84dc2578233668527f0c105f0883ee80ce636f587"
+  },
+  "parent_tag": "asr-delta-2026.08.02-2026.11.26",
+  "sequence": 2,
+  "source_snapshot": {
+    "policy_version": 1,
+    "databases": {
+      "asr": {
+        "sha256": "860ec2ab1f10d8ef20da1186c3d864dea577264b2e9a33cc266000122a3bce8d"
+      }
+    },
+    "file_count": 0,
+    "file_inventory_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  }
+}
