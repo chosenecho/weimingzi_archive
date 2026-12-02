@@ -12,9 +12,11 @@
     "archive": [
       "archive-delta-2026.11.24-2026.11.27"
     ],
-    "polished": []
+    "polished": [
+      "polished-delta-2021.01.22-2024.09.30"
+    ]
   },
-  "updated_at_utc": "2026-12-02T07:35:40Z",
+  "updated_at_utc": "2026-12-02T07:37:01Z",
   "creator": {
     "name": "未明子 / wujixuanshi",
     "bilibili": {
@@ -168,36 +170,35 @@
       "flow_id": "asr-polish",
       "format": "markdown-h1",
       "total_db_records": 2088,
-      "total_md_files": 2087,
-      "total_completed_records": 1688,
-      "total_completed_with_failures_records": 400,
-      "total_input_chars": 30067579,
-      "total_output_chars": 23806304,
-      "total_raw_md_bytes": 64367775,
-      "total_audit_findings": 26287,
-      "total_revision_applied": 31274,
+      "total_md_files": 2088,
+      "total_completed_records": 1689,
+      "total_completed_with_failures_records": 399,
+      "total_input_chars": 30071713,
+      "total_output_chars": 23809424,
+      "total_raw_md_bytes": 64376700,
+      "total_audit_findings": 26291,
+      "total_revision_applied": 31275,
       "groups": {
         "bili_23191782": {
           "db_records": 1983,
-          "md_files": 1982,
-          "completed_records": 1626,
-          "completed_with_failures_records": 357,
-          "input_chars": 26949499,
-          "output_chars": 21359444,
+          "md_files": 1983,
+          "completed_records": 1627,
+          "completed_with_failures_records": 356,
+          "input_chars": 26953633,
+          "output_chars": 21362564,
           "raw_bytes": {
-            "md": 58467894
+            "md": 58476819
           },
-          "audit_findings": 24759,
-          "revision_applied": 29405,
+          "audit_findings": 24763,
+          "revision_applied": 29406,
           "models": {
-            "auto/deepseek-v4.1-flash": 1979,
+            "agy-cli/gemini-4-neon": 1,
+            "auto/deepseek-v4.1-flash": 1978,
             "auto/gpt-6.1-sol": 4
           },
           "date_min": "2017-12-14",
           "date_max": "2026-11-26",
-          "shared_output_paths": [
-            "data/polished/bili_23191782/2021-05-24 - 【主义主义】致分哲小将2.md"
-          ]
+          "shared_output_paths": []
         },
         "yt_wujixuanshi": {
           "db_records": 105,
@@ -219,7 +220,9 @@
           "shared_output_paths": []
         }
       },
-      "delta_tags": []
+      "delta_tags": [
+        "polished-delta-2021.01.22-2024.09.30"
+      ]
     }
   }
 }

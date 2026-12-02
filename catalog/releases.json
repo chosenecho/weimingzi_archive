@@ -43,7 +43,15 @@
         "tag": "polished-base-2017.12.14-2026.11.26",
         "manifest_sha256": "5fb655aa0db4a26820e254b8dc140bafd660ef0db40a4024cf636c094ef96adc"
       },
-      "deltas": []
+      "deltas": [
+        {
+          "tag": "polished-delta-2021.01.22-2024.09.30",
+          "manifest_sha256": "16929110a146de4b54b608e36b86681af82e31a785708181df2cbf7aceb7f771",
+          "base_tag": "polished-base-2017.12.14-2026.11.26",
+          "parent_tag": "polished-base-2017.12.14-2026.11.26",
+          "sequence": 1
+        }
+      ]
     }
   }
 }

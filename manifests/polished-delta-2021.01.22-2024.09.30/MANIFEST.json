@@ -1,0 +1,61 @@
+{
+  "schema_version": 2,
+  "db_schema_version": 1,
+  "release_type": "delta",
+  "base_tag": "polished-base-2017.12.14-2026.11.26",
+  "parent_tag": "polished-base-2017.12.14-2026.11.26",
+  "sequence": 1,
+  "date_range": {
+    "start": "2021-01-22",
+    "end": "2024-09-30"
+  },
+  "tag": "polished-delta-2021.01.22-2024.09.30",
+  "repo": "chosenecho/weimingzi_archive",
+  "created_at_utc": "2026-12-02T07:36:50Z",
+  "modules": [
+    "polished"
+  ],
+  "groups": [
+    "bili_23191782"
+  ],
+  "assets": [
+    {
+      "name": "polished-delta-2021.01.22-2024.09.30-bili_23191782-md.tar.gz",
+      "module": "polished",
+      "group": "bili_23191782",
+      "tier": "light",
+      "kind": "markdown",
+      "files": 7,
+      "raw_bytes": 274411,
+      "archive_bytes": 105403,
+      "sha256": "f31d007cd4c64f3ee2ccd5ae8db27a678b86e42809b2f8a31693f302813c4bfa"
+    },
+    {
+      "name": "polished-delta-2021.01.22-2024.09.30-polished-db.tar.gz",
+      "module": "polished",
+      "group": "_meta",
+      "tier": "light",
+      "kind": "sqlite-db",
+      "files": 1,
+      "raw_bytes": 32768,
+      "archive_bytes": 2818,
+      "sha256": "276250a411380822cd50154188166c930ac3a66319c44c74c537be7f027ae6d6"
+    }
+  ],
+  "total_archive_bytes": 108221,
+  "total_raw_bytes": 307179,
+  "source_snapshot": {
+    "policy_version": 1,
+    "databases": {
+      "polished_state": {
+        "sha256": "e1b2e7d68068e7235faa8f1abd4c1512a5e9b7d9bef6eae1019fe01ec1c57bbd"
+      }
+    },
+    "file_count": 2090,
+    "file_inventory_sha256": "a37cbdb1303004c675e7fc61cb57a5fa547940d4b228d85c10de50652b3dbedc"
+  },
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "7aa45c68c49c6573503dc4ab71074422d1076ba1246b304700faa998ebf34261"
+  }
+}
