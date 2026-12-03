@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "tag": "archive-base-2017.12.14-2026.11.27-r2",
+  "stream": "archive",
+  "statistics": {
+    "status": "published",
+    "latest_tag": "archive-base-2017.12.14-2026.11.27-r2",
+    "content_date_max": "2026-11-27",
+    "upstream_tool": "https://github.com/chosenecho/biliyt-archiver",
+    "total_videos": 1799,
+    "total_dynamics": 2776,
+    "total_articles": 71,
+    "total_comments": 216971,
+    "total_images": 4527,
+    "total_platform_srt_files": 1906,
+    "groups": {
+      "bili_23191782": {
+        "videos": {
+          "count": 1693,
+          "date_min": "2017-12-14",
+          "date_max": "2026-11-26",
+          "info_json_files": 2069,
+          "platform_srt_files": 1904,
+          "comments": {
+            "comments": 89868,
+            "carriers": 1692,
+            "pinned": 212,
+            "up_comments": 999,
+            "date_min": "2017-12-17",
+            "date_max": "2026-11-28"
+          }
+        },
+        "dynamics": {
+          "count": 2776,
+          "date_min": "2017-12-14",
+          "date_max": "2026-11-27",
+          "comments": {
+            "comments": 125033,
+            "carriers": 2766,
+            "pinned": 297,
+            "up_comments": 1371,
+            "date_min": "2017-12-17",
+            "date_max": "2026-11-27"
+          }
+        },
+        "articles": {
+          "count": 71,
+          "date_min": "2021-02-08",
+          "date_max": "2026-06-18",
+          "comments": {
+            "comments": 2070,
+            "carriers": 71,
+            "pinned": 10,
+            "up_comments": 21,
+            "date_min": "2021-02-08",
+            "date_max": "2026-11-22"
+          }
+        },
+        "images_files": 4421,
+        "total_files": 23160
+      },
+      "yt_wujixuanshi": {
+        "videos": {
+          "count": 106,
+          "date_min": "2020-12-23",
+          "date_max": "2026-07-14",
+          "info_json_files": 106,
+          "platform_srt_files": 2,
+          "comments": {
+            "comments": 0,
+            "carriers": 0
+          }
+        },
+        "images_files": 106,
+        "total_files": 214
+      }
+    },
+    "delta_tags": []
+  }
+}

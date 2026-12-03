@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "tag": "asr-base-2017.12.14-2026.11.26",
+  "stream": "asr",
+  "statistics": {
+    "status": "published",
+    "latest_tag": "asr-base-2017.12.14-2026.11.26",
+    "content_date_max": "2026-11-26",
+    "upstream_tool": "https://github.com/chosenecho/qwen3-asr-pipeline",
+    "total_db_records": 2088,
+    "total_txt_files": 2088,
+    "total_srt_files": 2088,
+    "total_json_files": 1983,
+    "total_duration_hours": 1690.18,
+    "groups": {
+      "bili_23191782": {
+        "db_records": 1983,
+        "asr_done_records": 1983,
+        "duration_hours": 1535.89,
+        "date_min": "2017-12-14",
+        "date_max": "2026-11-26",
+        "files": {
+          "txt": 1983,
+          "srt": 1983,
+          "json": 1983
+        },
+        "raw_bytes": {
+          "txt": 74779470,
+          "srt": 109229815,
+          "json": 2250935650
+        },
+        "shared_output_paths": []
+      },
+      "yt_wujixuanshi": {
+        "db_records": 105,
+        "asr_done_records": 105,
+        "duration_hours": 154.29,
+        "date_min": "2020-12-23",
+        "date_max": "2025-09-27",
+        "files": {
+          "txt": 105,
+          "srt": 105,
+          "json": 0
+        },
+        "raw_bytes": {
+          "txt": 7788101,
+          "srt": 11320887,
+          "json": 0
+        },
+        "shared_output_paths": []
+      }
+    },
+    "delta_tags": []
+  }
+}

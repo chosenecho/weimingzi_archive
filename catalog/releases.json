@@ -3,55 +3,24 @@
   "streams": {
     "asr": {
       "base": {
-        "tag": "asr-base-2017.12.14-2026.07.17",
-        "manifest_sha256": "4f637caeacee40ebbc6f174b7092c907cea6661478a0e6a0d142d29f4ca56411"
+        "tag": "asr-base-2017.12.14-2026.11.26",
+        "manifest_sha256": "c5d5da10a7a7350ccebdc4f3381a558f7ab10f2698e33176f30f9dd4786f2a3d"
       },
-      "deltas": [
-        {
-          "tag": "asr-delta-2026.08.02-2026.11.26",
-          "manifest_sha256": "2cec669677bd850219447e72dabda785c121d01ff15b13d176e3746ac05698dc",
-          "base_tag": "asr-base-2017.12.14-2026.07.17",
-          "parent_tag": "asr-base-2017.12.14-2026.07.17",
-          "sequence": 1
-        },
-        {
-          "tag": "asr-delta-2021.01.22-2024.09.30",
-          "manifest_sha256": "66ba081297fbf2b899b9ddf84b3c1ae04e4ccc6112651e841e558ed0aeca8da0",
-          "base_tag": "asr-base-2017.12.14-2026.07.17",
-          "parent_tag": "asr-delta-2026.08.02-2026.11.26",
-          "sequence": 2
-        }
-      ]
+      "deltas": []
     },
     "archive": {
       "base": {
-        "tag": "archive-base-2017.12.14-2026.11.27",
-        "manifest_sha256": "28bd503cdb4d19af1b1ca8228814e39a3a7c90885108d8393d756e4dfcf37944"
+        "tag": "archive-base-2017.12.14-2026.11.27-r2",
+        "manifest_sha256": "8ab696d4afbb1c1ebfc888971d74590857cdcd02b3105069c5b599e7021550d6"
       },
-      "deltas": [
-        {
-          "tag": "archive-delta-2026.11.24-2026.11.27",
-          "manifest_sha256": "893bf35be6617da762bcfb2f6a7505ab2d2a92f1b02d5b5a82a586b578c7e57d",
-          "base_tag": "archive-base-2017.12.14-2026.11.27",
-          "parent_tag": "archive-base-2017.12.14-2026.11.27",
-          "sequence": 1
-        }
-      ]
+      "deltas": []
     },
     "polished": {
       "base": {
-        "tag": "polished-base-2017.12.14-2026.11.26",
-        "manifest_sha256": "5fb655aa0db4a26820e254b8dc140bafd660ef0db40a4024cf636c094ef96adc"
+        "tag": "polished-base-2017.12.14-2026.11.26-r2",
+        "manifest_sha256": "4b8272d457e8fd4fd6614a84b36df748a20a069db00a248abdba47ea4fbcf1ee"
       },
-      "deltas": [
-        {
-          "tag": "polished-delta-2021.01.22-2024.09.30",
-          "manifest_sha256": "16929110a146de4b54b608e36b86681af82e31a785708181df2cbf7aceb7f771",
-          "base_tag": "polished-base-2017.12.14-2026.11.26",
-          "parent_tag": "polished-base-2017.12.14-2026.11.26",
-          "sequence": 1
-        }
-      ]
+      "deltas": []
     }
   }
 }

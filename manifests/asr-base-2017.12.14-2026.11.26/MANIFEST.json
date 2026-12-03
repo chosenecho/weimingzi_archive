@@ -1,0 +1,139 @@
+{
+  "schema_version": 2,
+  "db_schema_version": 1,
+  "sequence": 0,
+  "release_type": "base",
+  "tag": "asr-base-2017.12.14-2026.11.26",
+  "repo": "chosenecho/weimingzi_archive",
+  "modules": [
+    "asr"
+  ],
+  "groups": [
+    "bili_23191782",
+    "yt_wujixuanshi"
+  ],
+  "date_range": {
+    "start": "2017-12-14",
+    "end": "2026-11-26"
+  },
+  "created_at_utc": "2026-12-03T17:47:40Z",
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "b3d04c0d0178fd68a23852571f8172882bc47cb5d4f1dab263cc2f2eb85941b9"
+  },
+  "source_snapshot": {
+    "method": "consolidated-published-releases",
+    "releases": [
+      {
+        "tag": "asr-base-2017.12.14-2026.07.17",
+        "manifest_sha256": "4f637caeacee40ebbc6f174b7092c907cea6661478a0e6a0d142d29f4ca56411"
+      },
+      {
+        "tag": "asr-delta-2026.08.02-2026.11.26",
+        "manifest_sha256": "2cec669677bd850219447e72dabda785c121d01ff15b13d176e3746ac05698dc",
+        "base_tag": "asr-base-2017.12.14-2026.07.17",
+        "parent_tag": "asr-base-2017.12.14-2026.07.17",
+        "sequence": 1
+      },
+      {
+        "tag": "asr-delta-2021.01.22-2024.09.30",
+        "manifest_sha256": "66ba081297fbf2b899b9ddf84b3c1ae04e4ccc6112651e841e558ed0aeca8da0",
+        "base_tag": "asr-base-2017.12.14-2026.07.17",
+        "parent_tag": "asr-delta-2026.08.02-2026.11.26",
+        "sequence": 2
+      }
+    ]
+  },
+  "total_archive_bytes": 498979512,
+  "total_raw_bytes": 2457076771,
+  "assets": [
+    {
+      "name": "asr-bili_23191782-json-part01.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "kind": "word-json",
+      "tier": "full",
+      "files": 548,
+      "raw_bytes": 469428143,
+      "archive_bytes": 88930647,
+      "sha256": "2a1bae5253f73467077b86837d68acd907f74f5759255e86403a3157b3e2853c"
+    },
+    {
+      "name": "asr-bili_23191782-json-part02.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "kind": "word-json",
+      "tier": "full",
+      "files": 424,
+      "raw_bytes": 471223598,
+      "archive_bytes": 89029628,
+      "sha256": "c8d96d5aefe809dd9517a77c905cde761bc590ad5690ca6d36c728fa55a43d20"
+    },
+    {
+      "name": "asr-bili_23191782-json-part03.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "kind": "word-json",
+      "tier": "full",
+      "files": 447,
+      "raw_bytes": 471502200,
+      "archive_bytes": 89367190,
+      "sha256": "47433f6d99ade21fcf5e3c83d065b4fa65600e49bc22870aae049aabfbb19b21"
+    },
+    {
+      "name": "asr-bili_23191782-json-part04.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "kind": "word-json",
+      "tier": "full",
+      "files": 319,
+      "raw_bytes": 471804471,
+      "archive_bytes": 89732964,
+      "sha256": "4f844275da0dafe8cf8940f85962f28cc34c4889ac41dfb7bbad394a9e0f7a97"
+    },
+    {
+      "name": "asr-bili_23191782-json-part05.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "kind": "word-json",
+      "tier": "full",
+      "files": 245,
+      "raw_bytes": 366977238,
+      "archive_bytes": 69875396,
+      "sha256": "fbbfc528130e7692e4a64315f45deb6076d1dc6bb44ee347ba40679e13a913b8"
+    },
+    {
+      "name": "asr-bili_23191782-text.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "kind": "text+srt",
+      "tier": "light",
+      "files": 3966,
+      "raw_bytes": 184009285,
+      "archive_bytes": 64562098,
+      "sha256": "afdf3c52bccfdedb3be40b4e8d83e949e4efe7798d286cbd484127740d8d335c"
+    },
+    {
+      "name": "asr-yt_wujixuanshi-text.tar.gz",
+      "module": "asr",
+      "group": "yt_wujixuanshi",
+      "kind": "text+srt",
+      "tier": "light",
+      "files": 210,
+      "raw_bytes": 19108988,
+      "archive_bytes": 7027880,
+      "sha256": "60c715fd9795f7fcd349628fdbeed26f3078a793fd39ef0b27db92e063f2c084"
+    },
+    {
+      "name": "asr-db.tar.gz",
+      "module": "asr",
+      "group": "_meta",
+      "kind": "sqlite-db",
+      "tier": "light",
+      "files": 1,
+      "raw_bytes": 3022848,
+      "archive_bytes": 453709,
+      "sha256": "7e4278a293d10327462299d5181992fc11399df487330474962012f256647f5a"
+    }
+  ]
+}

@@ -1,0 +1,176 @@
+{
+  "schema_version": 2,
+  "db_schema_version": 1,
+  "sequence": 0,
+  "release_type": "base",
+  "tag": "archive-base-2017.12.14-2026.11.27-r2",
+  "repo": "chosenecho/weimingzi_archive",
+  "modules": [
+    "archive"
+  ],
+  "groups": [
+    "bili_23191782",
+    "yt_wujixuanshi"
+  ],
+  "date_range": {
+    "start": "2017-12-14",
+    "end": "2026-11-27"
+  },
+  "created_at_utc": "2026-12-03T18:19:45Z",
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "9f7c0f797d964aa979c27cf8f3085b181e37a8656618e1cd6175743166d35ca3"
+  },
+  "source_snapshot": {
+    "method": "consolidated-published-releases",
+    "releases": [
+      {
+        "tag": "archive-base-2017.12.14-2026.11.27",
+        "manifest_sha256": "28bd503cdb4d19af1b1ca8228814e39a3a7c90885108d8393d756e4dfcf37944"
+      },
+      {
+        "tag": "archive-delta-2026.11.24-2026.11.27",
+        "manifest_sha256": "893bf35be6617da762bcfb2f6a7505ab2d2a92f1b02d5b5a82a586b578c7e57d",
+        "base_tag": "archive-base-2017.12.14-2026.11.27",
+        "parent_tag": "archive-base-2017.12.14-2026.11.27",
+        "sequence": 1
+      }
+    ]
+  },
+  "total_archive_bytes": 1289634901,
+  "total_raw_bytes": 3657440526,
+  "assets": [
+    {
+      "name": "archive-bili_23191782-images-part01.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "images",
+      "tier": "images",
+      "files": 4057,
+      "raw_bytes": 471719059,
+      "archive_bytes": 437991406,
+      "sha256": "eeec9392a6d7eb02d9774ceca2609ac4203e2c6d9f55b91dcac99ee7a95ae8de"
+    },
+    {
+      "name": "archive-bili_23191782-images-part02.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "images",
+      "tier": "images",
+      "files": 364,
+      "raw_bytes": 275061692,
+      "archive_bytes": 271125043,
+      "sha256": "d8245c8ee0d03df75a6ef453a0fc98fbceccb0ce74030cdbed38056dc74e46b6"
+    },
+    {
+      "name": "archive-bili_23191782-md.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "markdown+profile",
+      "tier": "light",
+      "files": 7385,
+      "raw_bytes": 51249209,
+      "archive_bytes": 21925860,
+      "sha256": "47c53b789822532f1bdbf8fb97cba62192c8d28caf1965ba4cee2668059d5cab"
+    },
+    {
+      "name": "archive-bili_23191782-comments-json-part01.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "comments-json",
+      "tier": "raw",
+      "files": 907,
+      "raw_bytes": 471612172,
+      "archive_bytes": 47137641,
+      "sha256": "93a1862f820f53dcddcf0d10e6b625f268c38acbff02c957c9f5e1ebe38e4f3b"
+    },
+    {
+      "name": "archive-bili_23191782-comments-json-part02.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "comments-json",
+      "tier": "raw",
+      "files": 1022,
+      "raw_bytes": 471659849,
+      "archive_bytes": 47087069,
+      "sha256": "5b372aa82bbf5264ab34b7fa872d34c649b3c2ad03ab6d09976f34fa150a086a"
+    },
+    {
+      "name": "archive-bili_23191782-comments-json-part03.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "comments-json",
+      "tier": "raw",
+      "files": 1163,
+      "raw_bytes": 471752873,
+      "archive_bytes": 45668253,
+      "sha256": "59ab306ec68bd06703f26efec11c2ecd243b56203777b040aea50817f33c8a1d"
+    },
+    {
+      "name": "archive-bili_23191782-comments-json-part04.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "comments-json",
+      "tier": "raw",
+      "files": 1442,
+      "raw_bytes": 448702173,
+      "archive_bytes": 41142287,
+      "sha256": "8b3cdf41bcbdd1d975f7ff563ff307bbc3546906f8e02e21330dbaa84e0f26c8"
+    },
+    {
+      "name": "archive-bili_23191782-meta-json.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "meta-json",
+      "tier": "raw",
+      "files": 4916,
+      "raw_bytes": 209026891,
+      "archive_bytes": 54000086,
+      "sha256": "6c6fe25d1ef20a90f1d760da75e32854316d09e24c6716a122a598fd95a613e3"
+    },
+    {
+      "name": "archive-bili_23191782-platform-srt.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "kind": "platform-srt",
+      "tier": "raw",
+      "files": 1904,
+      "raw_bytes": 123624773,
+      "archive_bytes": 42770851,
+      "sha256": "083f60d41b46825d8301322c42043c35fd35fe0baeaf253b334e02d2d3f70c06"
+    },
+    {
+      "name": "archive-yt_wujixuanshi-images.tar.gz",
+      "module": "archive",
+      "group": "yt_wujixuanshi",
+      "kind": "images",
+      "tier": "images",
+      "files": 106,
+      "raw_bytes": 4220995,
+      "archive_bytes": 3636155,
+      "sha256": "078f99c4c460e1050e7e17971331800ffc08ee702a5d9cb785008fdd637a31b2"
+    },
+    {
+      "name": "archive-yt_wujixuanshi-raw.tar.gz",
+      "module": "archive",
+      "group": "yt_wujixuanshi",
+      "kind": "meta-json+platform-srt",
+      "tier": "raw",
+      "files": 108,
+      "raw_bytes": 6649816,
+      "archive_bytes": 795168,
+      "sha256": "debd511df642a8ab68d60fce9a89f91c82dd256ff4cca8c70818c3ab8ee7a8ca"
+    },
+    {
+      "name": "archive-db.tar.gz",
+      "module": "archive",
+      "group": "_meta",
+      "kind": "sqlite-db",
+      "tier": "light",
+      "files": 1,
+      "raw_bytes": 652161024,
+      "archive_bytes": 276355082,
+      "sha256": "4328b072af771856a612c903a5334f99ffe812e634955e39a8d1f5c498122352"
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "schema_version": 2,
+  "db_schema_version": 1,
+  "sequence": 0,
+  "release_type": "base",
+  "tag": "polished-base-2017.12.14-2026.11.26-r2",
+  "repo": "chosenecho/weimingzi_archive",
+  "modules": [
+    "polished"
+  ],
+  "groups": [
+    "bili_23191782",
+    "yt_wujixuanshi"
+  ],
+  "date_range": {
+    "start": "2017-12-14",
+    "end": "2026-11-26"
+  },
+  "created_at_utc": "2026-12-03T17:36:47Z",
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "9ffebe10bd0455609da61ce145bbd5aef212b7c6eafeddb208acacb2d78bbcc2"
+  },
+  "source_snapshot": {
+    "method": "consolidated-published-releases",
+    "releases": [
+      {
+        "tag": "polished-base-2017.12.14-2026.11.26",
+        "manifest_sha256": "5fb655aa0db4a26820e254b8dc140bafd660ef0db40a4024cf636c094ef96adc"
+      },
+      {
+        "tag": "polished-delta-2021.01.22-2024.09.30",
+        "manifest_sha256": "16929110a146de4b54b608e36b86681af82e31a785708181df2cbf7aceb7f771",
+        "base_tag": "polished-base-2017.12.14-2026.11.26",
+        "parent_tag": "polished-base-2017.12.14-2026.11.26",
+        "sequence": 1
+      }
+    ]
+  },
+  "total_archive_bytes": 26037650,
+  "total_raw_bytes": 66477948,
+  "assets": [
+    {
+      "name": "polished-bili_23191782-md.tar.gz",
+      "module": "polished",
+      "group": "bili_23191782",
+      "kind": "markdown",
+      "tier": "light",
+      "files": 1983,
+      "raw_bytes": 58476819,
+      "archive_bytes": 23142822,
+      "sha256": "464fc33068e731dfc173e6d7f461c7ba72f3075139d263e3330b52e67be90b42"
+    },
+    {
+      "name": "polished-yt_wujixuanshi-md.tar.gz",
+      "module": "polished",
+      "group": "yt_wujixuanshi",
+      "kind": "markdown",
+      "tier": "light",
+      "files": 105,
+      "raw_bytes": 5899881,
+      "archive_bytes": 2386191,
+      "sha256": "bd5d4f511d0c09acfe98200e33c6c4c9dba917f66cf46064b4afcd5a9e36f3e1"
+    },
+    {
+      "name": "polished-db.tar.gz",
+      "module": "polished",
+      "group": "_meta",
+      "kind": "sqlite-db",
+      "tier": "light",
+      "files": 1,
+      "raw_bytes": 2101248,
+      "archive_bytes": 508637,
+      "sha256": "114d20a4561c761ef8ba9892ce4932e15847028dfde8d6c102f25f182f77c6d2"
+    }
+  ]
+}

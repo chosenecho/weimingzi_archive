@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "tag": "polished-base-2017.12.14-2026.11.26-r2",
+  "stream": "polished",
+  "statistics": {
+    "status": "published",
+    "latest_tag": "polished-base-2017.12.14-2026.11.26-r2",
+    "content_date_min": "2017-12-14",
+    "content_date_max": "2026-11-26",
+    "flow_id": "asr-polish",
+    "format": "markdown-h1",
+    "total_db_records": 2088,
+    "total_md_files": 2088,
+    "total_completed_records": 1689,
+    "total_completed_with_failures_records": 399,
+    "total_input_chars": 30071713,
+    "total_output_chars": 23809424,
+    "total_raw_md_bytes": 64376700,
+    "total_audit_findings": 26291,
+    "total_revision_applied": 31275,
+    "groups": {
+      "bili_23191782": {
+        "db_records": 1983,
+        "md_files": 1983,
+        "completed_records": 1627,
+        "completed_with_failures_records": 356,
+        "input_chars": 26953633,
+        "output_chars": 21362564,
+        "raw_bytes": {
+          "md": 58476819
+        },
+        "audit_findings": 24763,
+        "revision_applied": 29406,
+        "models": {
+          "agy-cli/gemini-4-neon": 1,
+          "auto/deepseek-v4.1-flash": 1978,
+          "auto/gpt-6.1-sol": 4
+        },
+        "date_min": "2017-12-14",
+        "date_max": "2026-11-26",
+        "shared_output_paths": []
+      },
+      "yt_wujixuanshi": {
+        "db_records": 105,
+        "md_files": 105,
+        "completed_records": 62,
+        "completed_with_failures_records": 43,
+        "input_chars": 3118080,
+        "output_chars": 2446860,
+        "raw_bytes": {
+          "md": 5899881
+        },
+        "audit_findings": 1528,
+        "revision_applied": 1869,
+        "models": {
+          "auto/deepseek-v4.1-flash": 105
+        },
+        "date_min": "2020-12-23",
+        "date_max": "2025-09-27",
+        "shared_output_paths": []
+      }
+    },
+    "delta_tags": []
+  }
+}
