@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "tag": "polished-base-2017.12.14-2026.11.26-r4",
+  "stream": "polished",
+  "statistics": {
+    "status": "published",
+    "latest_tag": "polished-base-2017.12.14-2026.11.26-r4",
+    "db_schema_version": 2,
+    "content_date_min": "2017-12-14",
+    "content_date_max": "2026-11-26",
+    "format": "markdown-video-h1-h2",
+    "total_videos": 1797,
+    "total_parts": 2088,
+    "total_multi_part_videos": 85,
+    "total_db_records": 1797,
+    "total_md_files": 1797,
+    "total_completed_records": 1797,
+    "total_failed_records": 0,
+    "total_input_chars": 30071713,
+    "total_output_chars": 24106964,
+    "total_raw_md_bytes": 65660322,
+    "groups": {
+      "bili_23191782": {
+        "videos": 1692,
+        "parts": 1983,
+        "multi_part_videos": 85,
+        "db_records": 1692,
+        "md_files": 1692,
+        "completed_records": 1692,
+        "failed_records": 0,
+        "input_chars": 26953633,
+        "output_chars": 21644253,
+        "raw_bytes": {
+          "md": 59559051
+        },
+        "models": {
+          "agy-cli/gemini-4-neon,auto/deepseek-v4.1-flash": 1,
+          "auto/deepseek-v4.1-flash": 1686,
+          "auto/gpt-6.1-sol": 2,
+          "deepseek/deepseek-flash": 3
+        },
+        "date_min": "2017-12-14",
+        "date_max": "2026-11-26"
+      },
+      "yt_wujixuanshi": {
+        "videos": 105,
+        "parts": 105,
+        "multi_part_videos": 0,
+        "db_records": 105,
+        "md_files": 105,
+        "completed_records": 105,
+        "failed_records": 0,
+        "input_chars": 3118080,
+        "output_chars": 2462711,
+        "raw_bytes": {
+          "md": 6101271
+        },
+        "models": {
+          "auto/deepseek-v4.1-flash": 105
+        },
+        "date_min": "2020-12-23",
+        "date_max": "2025-09-27"
+      }
+    },
+    "delta_tags": []
+  }
+}

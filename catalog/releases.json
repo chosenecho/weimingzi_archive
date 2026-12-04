@@ -17,8 +17,8 @@
     },
     "polished": {
       "base": {
-        "tag": "polished-base-2017.12.14-2026.11.26-r3",
-        "manifest_sha256": "1390161428f90df06dbd71f15638f7066fe76494fa5a2281f37eaea6ecf3bd00"
+        "tag": "polished-base-2017.12.14-2026.11.26-r4",
+        "manifest_sha256": "ca753bb2832ae05a7018a5d33ecfd16d71aeb6976110fc8c5fef95f987596bfe"
       },
       "deltas": []
     }
