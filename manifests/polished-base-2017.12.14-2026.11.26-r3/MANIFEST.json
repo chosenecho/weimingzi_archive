@@ -1,0 +1,67 @@
+{
+  "schema_version": 2,
+  "db_schema_version": 1,
+  "sequence": 0,
+  "release_type": "base",
+  "source_snapshot": {
+    "policy_version": 1,
+    "databases": {
+      "polished_state": {
+        "sha256": "9db27d3e44a977155766a1b703331dea9b1b321f7a050b99751d79319e75693d"
+      }
+    },
+    "file_count": 2090,
+    "file_inventory_sha256": "ea4ba0c6343b5a07c40cb6ca8cd63d412f5b9d67f13d5cfd925ceedf19e923ce"
+  },
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "bdc2d4895fea122892d0f0ff2e9aa36c04172f35ec38677c9d9740d036f3ce18"
+  },
+  "tag": "polished-base-2017.12.14-2026.11.26-r3",
+  "repo": "chosenecho/weimingzi_archive",
+  "created_at_utc": "2026-12-04T03:59:40Z",
+  "modules": [
+    "polished"
+  ],
+  "groups": [
+    "bili_23191782",
+    "yt_wujixuanshi"
+  ],
+  "total_archive_bytes": 25292480,
+  "total_raw_bytes": 67746992,
+  "assets": [
+    {
+      "name": "polished-bili_23191782-md.tar.gz",
+      "module": "polished",
+      "group": "bili_23191782",
+      "tier": "light",
+      "kind": "markdown",
+      "files": 1983,
+      "raw_bytes": 59569290,
+      "archive_bytes": 22455889,
+      "sha256": "92ac37f28b6982812fa954c742ff5966c772c0935cb1e4a63c6d6fbaf309c094"
+    },
+    {
+      "name": "polished-yt_wujixuanshi-md.tar.gz",
+      "module": "polished",
+      "group": "yt_wujixuanshi",
+      "tier": "light",
+      "kind": "markdown",
+      "files": 105,
+      "raw_bytes": 6101030,
+      "archive_bytes": 2344664,
+      "sha256": "9bd9fda6ac6626ddf116ad529855b3632f0adf94a4ef8d1d0a73aa1d4a2c278b"
+    },
+    {
+      "name": "polished-meta-db.tar.gz",
+      "module": "polished",
+      "group": "_meta",
+      "tier": "light",
+      "kind": "sqlite-db",
+      "files": 1,
+      "raw_bytes": 2076672,
+      "archive_bytes": 491927,
+      "sha256": "d3617f9e071d307d0c726e0b7863a825d19d9fe5a1a87c7c0b404fefec04a27f"
+    }
+  ]
+}

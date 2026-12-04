@@ -2,14 +2,14 @@
   "latest_tags": {
     "asr": "asr-base-2017.12.14-2026.11.26",
     "archive": "archive-base-2017.12.14-2026.11.27-r2",
-    "polished": "polished-base-2017.12.14-2026.11.26-r2"
+    "polished": "polished-base-2017.12.14-2026.11.26-r3"
   },
   "delta_tags": {
     "asr": [],
     "archive": [],
     "polished": []
   },
-  "updated_at_utc": "2026-12-03T17:36:33Z",
+  "updated_at_utc": "2026-12-04T03:59:40Z",
   "creator": {
     "name": "未明子 / wujixuanshi",
     "bilibili": {
@@ -149,37 +149,38 @@
     },
     "polished": {
       "status": "published",
-      "latest_tag": "polished-base-2017.12.14-2026.11.26-r2",
+      "latest_tag": "polished-base-2017.12.14-2026.11.26-r3",
       "content_date_min": "2017-12-14",
       "content_date_max": "2026-11-26",
       "flow_id": "asr-polish",
       "format": "markdown-h1",
       "total_db_records": 2088,
       "total_md_files": 2088,
-      "total_completed_records": 1689,
-      "total_completed_with_failures_records": 399,
+      "total_completed_records": 2088,
+      "total_completed_with_failures_records": 0,
       "total_input_chars": 30071713,
-      "total_output_chars": 23809424,
-      "total_raw_md_bytes": 64376700,
-      "total_audit_findings": 26291,
-      "total_revision_applied": 31275,
+      "total_output_chars": 24109628,
+      "total_raw_md_bytes": 65670320,
+      "total_audit_findings": 20348,
+      "total_revision_applied": 22931,
       "groups": {
         "bili_23191782": {
           "db_records": 1983,
           "md_files": 1983,
-          "completed_records": 1627,
-          "completed_with_failures_records": 356,
+          "completed_records": 1983,
+          "completed_with_failures_records": 0,
           "input_chars": 26953633,
-          "output_chars": 21362564,
+          "output_chars": 21646998,
           "raw_bytes": {
-            "md": 58476819
+            "md": 59569290
           },
-          "audit_findings": 24763,
-          "revision_applied": 29406,
+          "audit_findings": 19530,
+          "revision_applied": 21929,
           "models": {
             "agy-cli/gemini-4-neon": 1,
-            "auto/deepseek-v4.1-flash": 1978,
-            "auto/gpt-6.1-sol": 4
+            "auto/deepseek-v4.1-flash": 1977,
+            "auto/gpt-6.1-sol": 2,
+            "deepseek/deepseek-flash": 3
           },
           "date_min": "2017-12-14",
           "date_max": "2026-11-26",
@@ -188,15 +189,15 @@
         "yt_wujixuanshi": {
           "db_records": 105,
           "md_files": 105,
-          "completed_records": 62,
-          "completed_with_failures_records": 43,
+          "completed_records": 105,
+          "completed_with_failures_records": 0,
           "input_chars": 3118080,
-          "output_chars": 2446860,
+          "output_chars": 2462630,
           "raw_bytes": {
-            "md": 5899881
+            "md": 6101030
           },
-          "audit_findings": 1528,
-          "revision_applied": 1869,
+          "audit_findings": 818,
+          "revision_applied": 1002,
           "models": {
             "auto/deepseek-v4.1-flash": 105
           },
