@@ -391,7 +391,7 @@ def _columns(connection: sqlite3.Connection, table: str) -> list[str]:
 
 
 def validate_sqlite(path: Path, module: str, db_schema_version: int = 1) -> None:
-    if db_schema_version != 1:
+    if db_schema_version not in (1, 2):
         raise ValueError(f"Unsupported DB schema: {db_schema_version}")
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as con:
         if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -448,11 +448,12 @@ def merge_delta_sqlite_db(
     module: str,
     changes: list[dict] | None = None,
     groups: list[str] | None = None,
+    db_schema_version: int = 1,
 ) -> str:
     """Apply an entire DB delta in one transaction; errors roll back cleanly."""
     delta_path = dest_dir / delta_rel
-    validate_sqlite(delta_path, module)
-    base_path = require_main_database(dest_dir, module)
+    validate_sqlite(delta_path, module, db_schema_version)
+    base_path = require_main_database(dest_dir, module, db_schema_version)
     source = sqlite3.connect(f"{delta_path.resolve().as_uri()}?mode=ro", uri=True)
     target = None
     try:
@@ -692,10 +693,20 @@ def restore_single_release(
         cnt, paths = safe_extract_tar_gz(arc_path, dest_dir)
         total_files += cnt
         if asset.get("kind") == "sqlite-db":
+            db_schema_version = manifest.get("db_schema_version", 1)
             for rel in paths:
-                validate_sqlite(dest_dir / rel, asset["module"], manifest.get("db_schema_version", 1))
+                validate_sqlite(dest_dir / rel, asset["module"], db_schema_version)
                 if is_delta and not standalone:
-                    print(merge_delta_sqlite_db(rel, dest_dir, asset["module"], changes, groups))
+                    print(
+                        merge_delta_sqlite_db(
+                            rel,
+                            dest_dir,
+                            asset["module"],
+                            changes,
+                            groups,
+                            db_schema_version=db_schema_version,
+                        )
+                    )
 
     if not standalone:
         if not is_delta:

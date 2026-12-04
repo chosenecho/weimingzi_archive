@@ -51,10 +51,10 @@ data/
 
 - **`asr_pipeline.db`**：`media_items`（保留相对路径与元数据，清空本机路径、私服地址与运行字段）。
 - **`biliyt.db`**：`profiles`、`profile_snapshots`、`videos`、`dynamics`、`articles`、`comments`、`favorites`、`favorite_items`、`search_fts`（FTS5 `trigram`，检索词需 ≥ 3 字；不导出 `sync_runs`）。
-- **`polished.db`**：`polished_documents`（按 `(source_group, video_id)` 唯一标识，记录标题、相对路径、SHA-256、字数及审校计数）。
+- **`polished.db`**：`polished_documents`（`db_schema_version: 2`，以视频为单位按 `(source_group, video_id)` 唯一标识，多 P 合集在对应 `.md` 内以 `## P01 ...` / `## P02 ...` 分节并记录 `part_count`、标题、相对路径、SHA-256、模型与字数）。
 
 ## 4. 发布元数据约定
 
 - **`catalog/releases.json`**：`schema_version: 1`，定义每条流的 `base` 和有序 `deltas`（含 `manifest_sha256`、`base_tag`、`parent_tag`、`sequence`）。
-- **`MANIFEST.json`**：新版本为 `schema_version: 2`、`db_schema_version: 1`，包含分包列表、`SHA-256` 与 `CHANGES.jsonl` 摘要；恢复器同时兼容旧 v1 资产。
+- **`MANIFEST.json`**：新版本为 `schema_version: 2`（`asr`/`archive` 为 `db_schema_version: 1`，`polished` 视频级精简版为 `db_schema_version: 2`），包含分包列表、`SHA-256` 与 `CHANGES.jsonl` 摘要；恢复器同时兼容旧 v1 资产。
 - **`CHANGES.jsonl`**：记录每个增量版本新增/更新的实体；评论载体按 `group:comments:carrier_kind:oid` 整组替换（支持空集合清空该载体旧评论），未出现在上游部分快照中的历史实体不会误删。

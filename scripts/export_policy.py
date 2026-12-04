@@ -192,26 +192,14 @@ POLISHED_COLUMNS = {
     "title": "TEXT NOT NULL",
     "source_url": "TEXT",
     "duration_sec": "REAL",
-    "source_txt_path": "TEXT",
+    "part_count": "INTEGER NOT NULL",
     "polished_md_path": "TEXT NOT NULL",
-    "flow_id": "TEXT NOT NULL",
     "status": "TEXT NOT NULL",
     "model_id": "TEXT",
     "input_chars": "INTEGER NOT NULL",
     "output_chars": "INTEGER NOT NULL",
     "output_bytes": "INTEGER NOT NULL",
     "output_sha256": "TEXT NOT NULL",
-    "total_chunks": "INTEGER NOT NULL",
-    "completed_chunks": "INTEGER NOT NULL",
-    "audit_status": "TEXT",
-    "audit_findings": "INTEGER NOT NULL",
-    "audit_high": "INTEGER NOT NULL",
-    "audit_medium": "INTEGER NOT NULL",
-    "audit_low": "INTEGER NOT NULL",
-    "revision_status": "TEXT",
-    "revision_applied": "INTEGER NOT NULL",
-    "revision_skipped": "INTEGER NOT NULL",
-    "revision_failed": "INTEGER NOT NULL",
     "updated_at": "TEXT",
 }
 
@@ -251,12 +239,10 @@ def export_polished_db(rows: list[dict], dest: Path, groups) -> dict:
             if not md_path.startswith(f"data/polished/{grp}/") or not md_path.endswith(".md"):
                 raise ValueError(f"Invalid polished_md_path: {md_path!r}")
             validate_file_path(md_path)
-            src_txt = item.get("source_txt_path")
-            if src_txt:
-                if not str(src_txt).startswith(f"data/transcripts/{grp}/"):
-                    raise ValueError(f"Invalid source_txt_path: {src_txt!r}")
-                validate_file_path(str(src_txt))
-            values = [item.get(c) for c in insert_cols]
+            part_count = int(item.get("part_count") or 0)
+            if part_count < 1:
+                raise ValueError(f"Invalid part_count for {grp}/{item.get('video_id')}: {part_count!r}")
+            values = [part_count if c == "part_count" else item.get(c) for c in insert_cols]
             target.execute(
                 f"INSERT INTO polished_documents ({quoted_cols}) VALUES ({placeholders})",
                 values,

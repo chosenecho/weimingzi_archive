@@ -43,12 +43,19 @@ from export_policy import (
 )
 from entity_index import build_baseline_records
 from release_metadata import promote_baseline_metadata, build_stats_and_catalogs, CSV_FIELDNAMES
-from polished_export import (prepare_polished, make_source_url, clean_heading_title,
-    render_markdown_document, load_asr_catalog_map, query_polish_state)
+from polished_export import (
+    canonical_video_id,
+    clean_heading_title,
+    load_video_catalog_map,
+    make_source_url,
+    prepare_polished,
+    query_polish_state,
+    render_markdown_document,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "chosenecho/weimingzi_archive"
-DEFAULT_POLISH_ROOT = Path(r"C:\WorkSpace\润色")
+DEFAULT_POLISH_ROOT = Path(r"C:\WorkSpace\project\pi-polisher-agent")
 DEFAULT_DIST_ROOT = REPO_ROOT / "release_dist"
 DEFAULT_MAX_PART_RAW_MB = 450
 GITHUB_ASSET_LIMIT_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB hard GitHub limit
@@ -73,19 +80,18 @@ def detect_latest_polished_tag(
     state_db: Path, groups: list[str], repo_root: Path = REPO_ROOT
 ) -> str:
     rows, _ = query_polish_state(state_db, groups)
-    asr_map = load_asr_catalog_map(repo_root, groups)
+    video_map = load_video_catalog_map(repo_root, groups)
     dates: list[str] = []
     for row in rows:
         grp = row["source_group"]
-        fname = row["file_name"]
-        asr_rows = asr_map.get((grp, fname))
-        if asr_rows:
-            for ar in asr_rows:
-                if ar.get("upload_date"):
-                    dates.append(ar["upload_date"])
+        vid = canonical_video_id(str(row["video_id"]))
+        meta = video_map.get((grp, vid))
+        if meta and meta.get("upload_date"):
+            dates.append(meta["upload_date"])
         elif row.get("publish_date"):
             dates.append(str(row["publish_date"])[:10])
         else:
+            fname = Path(str(row.get("output_path") or "")).name
             m = DATE_PREFIX_RE.match(fname)
             if m:
                 dates.append(m.group(1))
@@ -107,13 +113,11 @@ def write_repo_metadata(
     for grp, rows in catalogs.items():
         csv_path = catalog_dir / f"polished_{grp}.csv"
         with csv_path.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
+            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES, lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
 
-    (catalog_dir / "stats.json").write_text(
-        json.dumps(stats, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_write_json(catalog_dir / "stats.json", stats)
 
     manifest_dest_dir = repo_root / "manifests" / tag
     manifest_dest_dir.mkdir(parents=True, exist_ok=True)
@@ -150,7 +154,7 @@ def render_release_notes(tag: str, manifest: dict, stats: dict | None = None) ->
         f"- **Tag**：`{tag}`",
         "- **类型**：全量基线",
         f"- **时间跨度**：`{span}`",
-        "- **内容说明**：基于 `asr` 流全部 Qwen3-ASR 语音转录 `.txt`，经双 Agent 润色评审 + 全篇审校定点修订生成的精校 Markdown 成稿（每篇文件头附加 `# 标题`，按平台分组存放于 `data/polished/`），随附轻量脱敏索引库 `data/db/polished.db`。",
+        "- **内容说明**：以视频为单位组织的精校 Markdown 成稿（单 P 视频为 `# 标题`，多 P 合集按分 P 合并为同一份文件并以 `## P01 ...` / `## P02 ...` 分节，按平台分组存放于 `data/polished/`），随附轻量脱敏索引库 `data/db/polished.db`（`db_schema_version = 2`）。",
         "",
         "> 原始 ASR 转录（`.txt` / `.srt` / 词级 `.json`）在 `asr-base-*` / `asr-delta-*` 发布流维护；多平台图文与评论在 `archive-base-*` / `archive-delta-*` 发布流维护。",
         "",
@@ -161,29 +165,23 @@ def render_release_notes(tag: str, manifest: dict, stats: dict | None = None) ->
             [
                 "### 覆盖统计",
                 "",
-                "| 平台分组 | 数据库记录 | Markdown 文件数 | 全部通过 (`completed`) | 含告警通过 (`completed_with_failures`) | 成稿字数 | 日期跨度 |",
+                "| 平台分组 | 视频数 (`.md`) | 总分P数 | 多P视频 | 全部通过 (`completed`) | 成稿字数 | 日期跨度 |",
                 "|---|---:|---:|---:|---:|---:|---|",
             ]
         )
         if bili:
             lines.append(
-                f"| `bili_23191782` (Bilibili) | {bili['db_records']:,} | {bili['md_files']:,} | "
-                f"{bili['completed_records']:,} | {bili['completed_with_failures_records']:,} | "
+                f"| `bili_23191782` (Bilibili) | {bili['videos']:,} | {bili['parts']:,} | "
+                f"{bili['multi_part_videos']:,} | {bili['completed_records']:,} | "
                 f"{bili['output_chars']:,} | {bili['date_min']} ~ {bili['date_max']} |"
             )
         if yt:
             lines.append(
-                f"| `yt_wujixuanshi` (YouTube) | {yt['db_records']:,} | {yt['md_files']:,} | "
-                f"{yt['completed_records']:,} | {yt['completed_with_failures_records']:,} | "
+                f"| `yt_wujixuanshi` (YouTube) | {yt['videos']:,} | {yt['parts']:,} | "
+                f"{yt['multi_part_videos']:,} | {yt['completed_records']:,} | "
                 f"{yt['output_chars']:,} | {yt['date_min']} ~ {yt['date_max']} |"
             )
         lines.append("")
-        if bili and bili.get("shared_output_paths"):
-            lines.append(
-                f"> 说明：`bili_23191782` 有 {bili['db_records']:,} 条记录对应 {bili['md_files']:,} 份 Markdown 文件"
-                "（与 `asr` 流一致，`BV19h411Y7bv_p1` / `BV19h411Y7bv_p2` 因上游文件名截断共用同一份文稿，已在 `catalog/polished_bili_23191782.csv` 与 `polished.db` 中如实保留）。"
-            )
-            lines.append("")
 
     lines.extend(
         [
@@ -329,18 +327,16 @@ def package_polished(
     )
 
     changes_path = out_dir / "CHANGES.jsonl"
-    changes_path.write_text(
-        "".join(
-            json.dumps({**r, "change": "added"}, ensure_ascii=False, sort_keys=True)
-            + "\n"
-            for r in records
-        ),
-        encoding="utf-8",
-    )
+    with changes_path.open("w", encoding="utf-8", newline="\n") as handle:
+        for r in records:
+            handle.write(
+                json.dumps({**r, "change": "added"}, ensure_ascii=False, sort_keys=True)
+                + "\n"
+            )
 
     manifest = {
         "schema_version": 2,
-        "db_schema_version": 1,
+        "db_schema_version": 2,
         "sequence": 0,
         "release_type": "base",
         "source_snapshot": source_snapshot_meta,
@@ -358,18 +354,18 @@ def package_polished(
     assert_public(manifest, "manifest")
     validate_manifest(manifest)
     manifest_path = out_dir / "MANIFEST.json"
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_write_json(manifest_path, manifest)
 
     sums_lines = [f"{a['sha256']}  {a['name']}" for a in assets]
     sums_lines.append(f"{sha256_file(changes_path)}  CHANGES.jsonl")
     sums_lines.append(f"{sha256_file(manifest_path)}  {manifest_path.name}")
     sums_path = out_dir / "SHA256SUMS.txt"
-    sums_path.write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+    with sums_path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(sums_lines) + "\n")
 
     notes_path = out_dir / "RELEASE_NOTES.md"
-    notes_path.write_text(render_release_notes(tag, manifest, stats), encoding="utf-8")
+    with notes_path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(render_release_notes(tag, manifest, stats))
 
     # Stage isolated metadata tree; publication promotes it after Release verification.
     metadata_root = out_dir / "metadata"

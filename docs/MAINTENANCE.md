@@ -6,7 +6,7 @@
 
 - **ASR**：`qwen3-asr-pipeline`（本地默认 `C:\WorkSpace\asr`，ECS 默认 `/opt/qwen3-asr-pipeline`）
 - **归档**：`biliyt-archiver`（本地默认 `C:\WorkSpace\bli-youtube` + `D:\bili_yt_dl`，ECS 默认 `/opt/biliyt`）
-- **润色**：本地默认 `C:\WorkSpace\润色`（ECS 默认 `/opt/asr-polish`）
+- **润色**：`pi-polisher-agent`（本地默认 `C:\WorkSpace\project\pi-polisher-agent`，以视频为单位维护 `.data/state.db` 与 `output/<group>/*.md`）
 
 ## 2. 初始化已发布指纹（仅首次迁移需要）
 

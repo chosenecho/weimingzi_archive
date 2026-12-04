@@ -1,5 +1,6 @@
-"""Shared fixed-input preparation and Markdown rendering for polished releases."""
+"""Shared fixed-input preparation and Markdown normalization for video-centric polished releases."""
 from __future__ import annotations
+
 import csv
 import hashlib
 import json
@@ -8,12 +9,15 @@ import shutil
 import sqlite3
 from contextlib import closing, nullcontext
 from pathlib import Path
+
 from archive_common import sha256_file
 from export_policy import assert_public, sanitize_value
 from source_snapshot import create_snapshot
+
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s*-\s*")
 TRAILING_ID_RE = re.compile(r"\s*\[[0-9A-Za-z_-]+\]\s*$")
 BILI_PART_RE = re.compile(r"^(BV[0-9A-Za-z]+)_p(\d+)$")
+
 
 def _public_metadata(value):
     """Sanitize structured strings before they reach Markdown, SQL or CSV."""
@@ -23,19 +27,26 @@ def _public_metadata(value):
         except (ValueError, TypeError):
             return value
         if isinstance(parsed, (dict, list)):
-            return json.dumps(sanitize_value(parsed, "polished metadata"),
-                              ensure_ascii=False, sort_keys=True)
+            return json.dumps(
+                sanitize_value(parsed, "polished metadata"),
+                ensure_ascii=False,
+                sort_keys=True,
+            )
     return value
 
 
+def canonical_video_id(video_id: str) -> str:
+    text = (video_id or "").strip()
+    m = BILI_PART_RE.match(text)
+    return m.group(1) if m else text
+
+
 def make_source_url(group: str, video_id: str) -> str:
+    vid = canonical_video_id(video_id)
     if group.startswith("bili_"):
-        m = BILI_PART_RE.match(video_id)
-        if m:
-            return f"https://www.bilibili.com/video/{m.group(1)}?p={m.group(2)}"
-        return f"https://www.bilibili.com/video/{video_id}"
+        return f"https://www.bilibili.com/video/{vid}"
     if group.startswith("yt_"):
-        return f"https://www.youtube.com/watch?v={video_id}"
+        return f"https://www.youtube.com/watch?v={vid}"
     return ""
 
 
@@ -53,30 +64,71 @@ def render_markdown_document(title: str, raw_body: str) -> str:
     body = raw_body.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not body:
         raise ValueError(f"Empty polished body for title: {title!r}")
+    if body.startswith("# "):
+        return f"{body}\n"
     return f"# {title}\n\n{body}\n"
 
 
-def load_asr_catalog_map(
+def load_video_catalog_map(
     repo_root: Path, groups: list[str]
-) -> dict[tuple[str, str], list[dict]]:
-    mapping: dict[tuple[str, str], list[dict]] = {}
+) -> dict[tuple[str, str], dict]:
+    """Load video-level metadata from catalog/videos_*.csv with asr_*.csv fallback."""
+    mapping: dict[tuple[str, str], dict] = {}
     for grp in groups:
-        csv_path = repo_root / "catalog" / f"asr_{grp}.csv"
-        if not csv_path.is_file():
-            continue
-        with csv_path.open("r", encoding="utf-8", newline="") as handle:
-            for row in csv.DictReader(handle):
-                row = {key: _public_metadata(value) for key, value in row.items()}
-                txt_rel = (row.get("txt_rel_path") or "").replace("\\", "/")
-                if not txt_rel:
-                    continue
-                fname = Path(txt_rel).name
-                mapping.setdefault((grp, fname), []).append(row)
+        videos_csv = repo_root / "catalog" / f"videos_{grp}.csv"
+        if videos_csv.is_file():
+            with videos_csv.open("r", encoding="utf-8", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    row = {key: _public_metadata(value) for key, value in row.items()}
+                    vid = canonical_video_id(str(row.get("video_id") or ""))
+                    if not vid:
+                        continue
+                    raw_dur = row.get("duration_sec")
+                    dur = float(raw_dur) if raw_dur not in (None, "") else None
+                    mapping[(grp, vid)] = {
+                        "video_id": vid,
+                        "upload_date": str(row.get("upload_date") or "")[:10],
+                        "title": str(row.get("title") or "").strip(),
+                        "duration_sec": dur,
+                        "source_url": str(row.get("source_url") or "").strip()
+                        or make_source_url(grp, vid),
+                    }
+
+        asr_csv = repo_root / "catalog" / f"asr_{grp}.csv"
+        if asr_csv.is_file():
+            asr_agg: dict[str, dict] = {}
+            with asr_csv.open("r", encoding="utf-8", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    row = {key: _public_metadata(value) for key, value in row.items()}
+                    vid = canonical_video_id(str(row.get("video_id") or ""))
+                    if not vid or (grp, vid) in mapping:
+                        continue
+                    raw_dur = row.get("duration_sec")
+                    dur = float(raw_dur) if raw_dur not in (None, "") else None
+                    entry = asr_agg.get(vid)
+                    if entry is None:
+                        asr_agg[vid] = {
+                            "video_id": vid,
+                            "upload_date": str(row.get("upload_date") or "")[:10],
+                            "title": clean_heading_title(row.get("title"), vid),
+                            "duration_sec": dur,
+                            "source_url": make_source_url(grp, vid),
+                        }
+                    else:
+                        if dur is not None:
+                            entry["duration_sec"] = (entry["duration_sec"] or 0.0) + dur
+                        row_date = str(row.get("upload_date") or "")[:10]
+                        if row_date and (not entry["upload_date"] or row_date < entry["upload_date"]):
+                            entry["upload_date"] = row_date
+            for vid, entry in asr_agg.items():
+                mapping[(grp, vid)] = entry
     return mapping
 
 
-def query_polish_state(state_db: Path, groups: list[str], *, strict=True) -> tuple[list[dict], str]:
-    """Read summary metadata from upstream state.db in a single consistent snapshot."""
+def query_polish_state(
+    state_db: Path, groups: list[str], *, strict: bool = True
+) -> tuple[list[dict], str]:
+    """Read video-level records from upstream state.db in a single consistent snapshot."""
     if not state_db.is_file():
         raise FileNotFoundError(f"Polish state database not found: {state_db}")
     placeholders = ",".join("?" for _ in groups)
@@ -88,54 +140,36 @@ def query_polish_state(state_db: Path, groups: list[str], *, strict=True) -> tup
         try:
             sql = f"""
                 SELECT
-                    d.id,
-                    d.source_group,
-                    d.file_name,
-                    d.video_id,
-                    d.publish_date,
-                    d.title,
-                    d.char_count,
-                    d.status,
-                    d.flow_id,
-                    d.output_path,
-                    d.updated_at,
-                    j.model_id,
-                    COALESCE(j.total_chunks, 0) AS total_chunks,
-                    COALESCE(j.completed_chunks, 0) AS completed_chunks,
-                    a.status AS audit_status,
-                    COALESCE(a.finding_count, 0) AS audit_findings,
-                    COALESCE(a.high_count, 0) AS audit_high,
-                    COALESCE(a.medium_count, 0) AS audit_medium,
-                    COALESCE(a.low_count, 0) AS audit_low,
-                    r.status AS revision_status,
-                    COALESCE(r.applied_count, 0) AS revision_applied,
-                    COALESCE(r.skipped_count, 0) AS revision_skipped,
-                    COALESCE(r.failed_count, 0) AS revision_failed
-                FROM documents d
-                LEFT JOIN jobs j ON d.job_id = j.id
-                LEFT JOIN audits a ON a.id = (
-                    SELECT MAX(id) FROM audits WHERE job_id = d.job_id
-                )
-                LEFT JOIN revisions r ON r.id = (
-                    SELECT MAX(id) FROM revisions WHERE job_id = d.job_id
-                )
-                WHERE d.source_group IN ({placeholders})
-                ORDER BY d.source_group ASC, d.file_name ASC, d.id ASC
+                    source_group,
+                    video_id,
+                    publish_date,
+                    title,
+                    part_count,
+                    status,
+                    model_id,
+                    input_chars,
+                    output_chars,
+                    output_path,
+                    output_sha256,
+                    updated_at
+                FROM videos
+                WHERE source_group IN ({placeholders})
+                ORDER BY source_group ASC, publish_date ASC, video_id ASC
             """
             for rec in conn.execute(sql, list(groups)):
                 row = dict(rec)
-                if row["status"] not in ("completed", "completed_with_failures"):
+                if row["status"] != "completed":
                     if not strict:
                         continue
                     raise RuntimeError(
-                        f"Unfinished document in polish state.db: id={row['id']} "
-                        f"group={row['source_group']} status={row['status']}"
+                        f"Unfinished video in polish state.db: group={row['source_group']} "
+                        f"video_id={row['video_id']} status={row['status']}"
                     )
                 if not row.get("output_path"):
                     if not strict:
                         continue
                     raise RuntimeError(
-                        f"Missing output_path in polish state.db for doc id={row['id']}"
+                        f"Missing output_path in polish state.db for {row['source_group']}/{row['video_id']}"
                     )
                 rows.append(row)
         finally:
@@ -146,45 +180,66 @@ def query_polish_state(state_db: Path, groups: list[str], *, strict=True) -> tup
     return rows, digest
 
 
-def prepare_polished(polish_root: Path, repo_root: Path, groups: list[str], out_dir: Path, *, lock=None, strict=True):
+def prepare_polished(
+    polish_root: Path,
+    repo_root: Path,
+    groups: list[str],
+    out_dir: Path,
+    *,
+    lock=None,
+    strict: bool = True,
+):
     # The lock is honored for discovery through readback. Merely supplying a lock
     # does not prove that upstream writers participate in its protocol.
     with lock if lock is not None else nullcontext():
         return _prepare_polished(polish_root, repo_root, groups, out_dir, strict=strict)
 
 
-def _prepare_polished(polish_root: Path, repo_root: Path, groups: list[str], out_dir: Path, *, strict=True):
+def _prepare_polished(
+    polish_root: Path,
+    repo_root: Path,
+    groups: list[str],
+    out_dir: Path,
+    *,
+    strict: bool = True,
+):
     state_db = polish_root / ".data/state.db"
     state_rows, before_db_digest = query_polish_state(state_db, groups, strict=strict)
     if not state_rows and strict:
-        raise RuntimeError(f"No completed documents found in {state_db} for {groups}")
+        raise RuntimeError(f"No completed videos found in {state_db} for {groups}")
 
     def discover_raw_outputs() -> dict[str, Path]:
         mapping: dict[str, Path] = {}
         for row in state_rows:
             grp = row["source_group"]
-            fname = row["file_name"]
+            fname = Path(str(row["output_path"])).name
             arc_key = f"data/polished_raw/{grp}/{fname}"
             src = (polish_root / str(row["output_path"])).resolve()
             if not src.is_file():
                 if not strict:
                     continue
                 raise FileNotFoundError(
-                    f"Missing polished output file for doc id={row['id']}: {row['output_path']}"
+                    f"Missing polished output file for {grp}/{row['video_id']}: {row['output_path']}"
                 )
             mapping[arc_key] = src
         return mapping
 
     def discover_inputs():
-        catalog_files = {f"catalog/asr_{g}.txt": repo_root / "catalog" / f"asr_{g}.csv"
-                         for g in groups if (repo_root / "catalog" / f"asr_{g}.csv").is_file()}
+        catalog_files: dict[str, Path] = {}
+        for g in groups:
+            for prefix in ("videos", "asr"):
+                csv_path = repo_root / "catalog" / f"{prefix}_{g}.csv"
+                if csv_path.is_file():
+                    catalog_files[f"catalog/{prefix}_{g}.txt"] = csv_path
         return {**discover_raw_outputs(), **catalog_files}
+
     snapshot = create_snapshot({"polished_state": state_db}, discover_inputs, out_dir / "inputs")
     for group in groups:
-        frozen_catalog = snapshot.files.get(f"catalog/asr_{group}.txt")
-        if frozen_catalog:
-            shutil.copy2(frozen_catalog, frozen_catalog.with_suffix(".csv"))
-    asr_catalog = load_asr_catalog_map(out_dir / "inputs/files", groups)
+        for prefix in ("videos", "asr"):
+            frozen_catalog = snapshot.files.get(f"catalog/{prefix}_{group}.txt")
+            if frozen_catalog:
+                shutil.copy2(frozen_catalog, frozen_catalog.with_suffix(".csv"))
+    video_catalog = load_video_catalog_map(out_dir / "inputs/files", groups)
     _, after_db_digest = query_polish_state(state_db, groups, strict=strict)
     if after_db_digest != before_db_digest:
         raise RuntimeError("Polish state.db changed during snapshot")
@@ -201,41 +256,32 @@ def _prepare_polished(polish_root: Path, repo_root: Path, groups: list[str], out
     for row in state_rows:
         row = {key: _public_metadata(value) for key, value in row.items()}
         grp = row["source_group"]
-        fname = row["file_name"]
-        raw_key = f"data/polished_raw/{grp}/{fname}"
+        vid = canonical_video_id(str(row["video_id"]))
+        base_name = Path(str(row["output_path"])).name
+        raw_key = f"data/polished_raw/{grp}/{base_name}"
         if raw_key not in snapshot.files:
             continue
         raw_body = snapshot.files[raw_key].read_text(encoding="utf-8")
 
-        asr_matches = asr_catalog.get((grp, fname))
-        if asr_matches:
-            # All shared entries for a single output file share the clean title stem
-            heading_title = clean_heading_title(
-                asr_matches[0].get("title"), row["title"]
-            )
-            entries_for_doc = asr_matches
-        else:
-            vid = (row.get("video_id") or "").strip()
-            if not vid:
-                raise RuntimeError(
-                    f"Cannot resolve video_id for doc id={row['id']} ({grp}/{fname}): "
-                    "not found in catalog/asr_*.csv and documents.video_id is NULL"
-                )
-            heading_title = clean_heading_title(None, row["title"])
-            entries_for_doc = [
-                {
-                    "video_id": vid,
-                    "upload_date": (row.get("publish_date") or "")[:10],
-                    "title": heading_title,
-                    "duration_sec": "",
-                    "source_url": make_source_url(grp, vid),
-                    "txt_rel_path": f"data/transcripts/{grp}/{fname}",
-                }
-            ]
+        meta = video_catalog.get((grp, vid)) or {}
+        heading_title = clean_heading_title(meta.get("title"), str(row.get("title") or vid))
+        upload_date = (
+            str(meta.get("upload_date") or "").strip()
+            or str(row.get("publish_date") or "")[:10]
+        )
+        raw_dur = meta.get("duration_sec")
+        dur_val = round(float(raw_dur), 2) if raw_dur not in (None, "") else None
+        src_url = (
+            str(meta.get("source_url") or "").strip()
+            or make_source_url(grp, vid)
+        )
 
-        base_name = Path(fname).name
-        md_stem = base_name[:-4] if base_name.lower().endswith(".txt") else base_name
-        md_name = f"{md_stem}.md"
+        if base_name.lower().endswith(".md"):
+            md_name = base_name
+        elif base_name.lower().endswith(".txt"):
+            md_name = f"{base_name[:-4]}.md"
+        else:
+            md_name = f"{base_name}.md"
         md_arc = f"data/polished/{grp}/{md_name}"
         if md_arc in rendered_files:
             raise ValueError(f"Duplicate rendered markdown path: {md_arc}")
@@ -253,56 +299,25 @@ def _prepare_polished(polish_root: Path, repo_root: Path, groups: list[str], out
         rendered_files[md_arc] = md_dest
         group_entries[grp].append((md_dest, md_arc))
 
-        for entry in entries_for_doc:
-            vid = str(entry["video_id"]).strip()
-            upload_date = (
-                str(entry.get("upload_date") or "").strip()
-                or str(row.get("publish_date") or "")[:10]
-            )
-            row_title = clean_heading_title(entry.get("title"), heading_title)
-            raw_dur = entry.get("duration_sec")
-            dur_val = (
-                float(raw_dur) if raw_dur not in (None, "") else None
-            )
-            src_url = (
-                str(entry.get("source_url") or "").strip()
-                or make_source_url(grp, vid)
-            )
-            src_txt_rel = (
-                str(entry.get("txt_rel_path") or "").replace("\\", "/").strip()
-                or f"data/transcripts/{grp}/{fname}"
-            )
-            db_rows.append(
-                {
-                    "source_group": grp,
-                    "video_id": vid,
-                    "upload_date": upload_date or None,
-                    "title": row_title,
-                    "source_url": src_url or None,
-                    "duration_sec": dur_val,
-                    "source_txt_path": src_txt_rel,
-                    "polished_md_path": md_arc,
-                    "flow_id": row.get("flow_id") or "asr-polish",
-                    "status": row["status"],
-                    "model_id": row.get("model_id") or None,
-                    "input_chars": int(row["char_count"]),
-                    "output_chars": out_chars,
-                    "output_bytes": out_bytes,
-                    "output_sha256": out_sha,
-                    "total_chunks": int(row["total_chunks"]),
-                    "completed_chunks": int(row["completed_chunks"]),
-                    "audit_status": row.get("audit_status"),
-                    "audit_findings": int(row["audit_findings"]),
-                    "audit_high": int(row["audit_high"]),
-                    "audit_medium": int(row["audit_medium"]),
-                    "audit_low": int(row["audit_low"]),
-                    "revision_status": row.get("revision_status"),
-                    "revision_applied": int(row["revision_applied"]),
-                    "revision_skipped": int(row["revision_skipped"]),
-                    "revision_failed": int(row["revision_failed"]),
-                    "updated_at": row.get("updated_at") or None,
-                }
-            )
+        db_rows.append(
+            {
+                "source_group": grp,
+                "video_id": vid,
+                "upload_date": upload_date or None,
+                "title": heading_title,
+                "source_url": src_url or None,
+                "duration_sec": dur_val,
+                "part_count": int(row["part_count"]),
+                "polished_md_path": md_arc,
+                "status": row["status"],
+                "model_id": row.get("model_id") or None,
+                "input_chars": int(row["input_chars"]),
+                "output_chars": out_chars,
+                "output_bytes": out_bytes,
+                "output_sha256": out_sha,
+                "updated_at": row.get("updated_at") or None,
+            }
+        )
 
     db_rows.sort(
         key=lambda r: (
@@ -316,5 +331,7 @@ def _prepare_polished(polish_root: Path, repo_root: Path, groups: list[str], out
     metadata = dict(snapshot.metadata)
     inventory = metadata.pop("files", {})
     metadata["file_count"] = len(inventory)
-    metadata["file_inventory_sha256"] = hashlib.sha256(json.dumps(inventory, sort_keys=True).encode("utf-8")).hexdigest()
+    metadata["file_inventory_sha256"] = hashlib.sha256(
+        json.dumps(inventory, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     return db_rows, rendered_files, group_entries, metadata

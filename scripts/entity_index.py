@@ -154,15 +154,11 @@ def build_baseline_records(stream: str, db: Path, files: dict[str, Path], tag: s
                         "video_id",
                         "upload_date",
                         "title",
-                        "flow_id",
+                        "part_count",
                         "status",
                         "model_id",
                         "input_chars",
                         "output_chars",
-                        "audit_status",
-                        "audit_findings",
-                        "revision_status",
-                        "revision_applied",
                     )
                 }
                 arcs = [row["polished_md_path"]] if row.get("polished_md_path") else []
@@ -174,6 +170,7 @@ def build_baseline_records(stream: str, db: Path, files: dict[str, Path], tag: s
                     arcs,
                     polished_row=row,
                     status=row["status"],
+                    part_count=row["part_count"],
                     output_chars=row["output_chars"],
                 )
         else:

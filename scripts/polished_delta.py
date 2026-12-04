@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from datetime import datetime, timezone
-from archive_common import build_tar_gz, sha256_file, validate_manifest
+from archive_common import atomic_write_json, build_tar_gz, sha256_file, validate_manifest
 from entity_index import build_baseline_records, load_item_index, record_changed, polished_public_row
 from export_policy import ALLOWED_GROUPS, export_polished_db, assert_public
 from polished_export import prepare_polished
@@ -76,8 +76,9 @@ def package_polished_delta(delta, *, tag, base_tag, repo, out_dir, max_part_raw_
     records.sort(key=lambda r: r['entity_key'])
     assert_public(records, 'polished changes')
     changes = out_dir / 'CHANGES.jsonl'
-    changes.write_text(''.join(json.dumps(r, ensure_ascii=False, sort_keys=True) + '\n' for r in records), encoding='utf-8')
-    manifest = {'schema_version': 2, 'db_schema_version': 1, 'release_type': 'delta',
+    with changes.open('w', encoding='utf-8', newline='\n') as handle:
+        handle.write(''.join(json.dumps(r, ensure_ascii=False, sort_keys=True) + '\n' for r in records))
+    manifest = {'schema_version': 2, 'db_schema_version': 2, 'release_type': 'delta',
                 **delta['dependency'], 'date_range': {'start': delta['date_start'], 'end': delta['date_end']},
                 'tag': tag, 'repo': repo, 'created_at_utc': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                 'modules': ['polished'], 'groups': delta['groups'], 'assets': assets,
@@ -86,12 +87,14 @@ def package_polished_delta(delta, *, tag, base_tag, repo, out_dir, max_part_raw_
                 'changes': {'name': changes.name, 'sha256': sha256_file(changes)}}
     assert_public(manifest, 'manifest'); validate_manifest(manifest)
     mp = out_dir / 'MANIFEST.json'
-    mp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    atomic_write_json(mp, manifest)
     sums = [f"{a['sha256']}  {a['name']}" for a in assets]
     sums += [f'{sha256_file(changes)}  CHANGES.jsonl', f'{sha256_file(mp)}  MANIFEST.json']
-    (out_dir / 'SHA256SUMS.txt').write_text('\n'.join(sums) + '\n', encoding='utf-8')
+    with (out_dir / 'SHA256SUMS.txt').open('w', encoding='utf-8', newline='\n') as handle:
+        handle.write('\n'.join(sums) + '\n')
     title = f"[润色 · 增量] {delta['date_start']} ~ {delta['date_end']}"
-    (out_dir / 'RELEASE_NOTES.md').write_text(f"## {title}\n\n新增或更新 {len(records)} 条润色实体。\n\npython scripts/restore.py --modules polished --preset full\n", encoding='utf-8')
+    with (out_dir / 'RELEASE_NOTES.md').open('w', encoding='utf-8', newline='\n') as handle:
+        handle.write(f"## {title}\n\n新增或更新 {len(records)} 条视频润色成稿。\n\npython scripts/restore.py --modules polished --preset full\n")
     from release_metadata import build_polished_stats_and_catalogs
     catalogs, _ = build_polished_stats_and_catalogs([i['row'] for i in delta['items']], {}, delta['groups'], tag, repo_root=out_dir)
     return {'module': 'polished', 'tag': tag, 'title': title, 'out_dir': out_dir, 'manifest': manifest,

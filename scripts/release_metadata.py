@@ -305,7 +305,7 @@ _SUMMARY_METRICS = {
     "archive": (("total_videos", "条视频"), ("total_dynamics", "条动态"),
                 ("total_articles", "篇专栏"), ("total_comments", "条精选评论"),
                 ("total_platform_srt_files", "份平台 `.srt`"), ("total_images", "张图片/封面")),
-    "polished": (("total_db_records", "条记录"), ("total_md_files", "份 Markdown"),
+    "polished": (("total_videos", "条视频"), ("total_parts", "个分P"),
                  ("total_output_chars", "字")),
 }
 _STREAM_LABELS = {"asr": "ASR 转录", "archive": "多平台归档", "polished": "润色精校"}
@@ -463,15 +463,13 @@ CSV_FIELDNAMES = [
     "upload_date",
     "title",
     "duration_sec",
+    "part_count",
     "source_url",
-    "source_txt_rel_path",
     "polished_md_rel_path",
     "status",
     "model_id",
     "input_chars",
     "output_chars",
-    "audit_findings",
-    "revision_applied",
     "updated_at",
 ]
 
@@ -497,14 +495,18 @@ def build_stats_and_catalogs(
             )
         )
         csv_rows: list[dict] = []
-        path_counter: Counter[str] = Counter()
         unique_paths: dict[str, dict] = {}
         dates: list[str] = []
         status_counts: Counter[str] = Counter()
         model_counts: Counter[str] = Counter()
+        total_parts = 0
+        multi_part_videos = 0
         for r in grp_rows:
             md_rel = r["polished_md_path"]
-            path_counter[md_rel] += 1
+            part_count = int(r.get("part_count") or 1)
+            total_parts += part_count
+            if part_count > 1:
+                multi_part_videos += 1
             if r.get("upload_date"):
                 dates.append(r["upload_date"])
                 all_dates.append(r["upload_date"])
@@ -516,8 +518,6 @@ def build_stats_and_catalogs(
                     "input_chars": int(r["input_chars"]),
                     "output_chars": int(r["output_chars"]),
                     "output_bytes": int(r["output_bytes"]),
-                    "audit_findings": int(r["audit_findings"]),
-                    "revision_applied": int(r["revision_applied"]),
                 }
             dur = (
                 round(float(r["duration_sec"]), 2)
@@ -530,64 +530,59 @@ def build_stats_and_catalogs(
                     "upload_date": r.get("upload_date") or "",
                     "title": r["title"],
                     "duration_sec": dur,
+                    "part_count": part_count,
                     "source_url": r.get("source_url") or "",
-                    "source_txt_rel_path": r.get("source_txt_path") or "",
                     "polished_md_rel_path": md_rel,
                     "status": r["status"],
                     "model_id": r.get("model_id") or "",
-                    "input_chars": r["input_chars"],
-                    "output_chars": r["output_chars"],
-                    "audit_findings": r["audit_findings"],
-                    "revision_applied": r["revision_applied"],
+                    "input_chars": int(r["input_chars"]),
+                    "output_chars": int(r["output_chars"]),
                     "updated_at": r.get("updated_at") or "",
                 }
             )
-        shared_paths = sorted(k for k, v in path_counter.items() if v > 1)
         catalogs[grp] = csv_rows
+        completed_count = status_counts.get("completed", 0)
         group_stats[grp] = {
+            "videos": len(grp_rows),
+            "parts": total_parts,
+            "multi_part_videos": multi_part_videos,
             "db_records": len(grp_rows),
             "md_files": len(unique_paths),
-            "completed_records": status_counts.get("completed", 0),
-            "completed_with_failures_records": status_counts.get(
-                "completed_with_failures", 0
-            ),
+            "completed_records": completed_count,
+            "failed_records": len(grp_rows) - completed_count,
             "input_chars": sum(v["input_chars"] for v in unique_paths.values()),
             "output_chars": sum(v["output_chars"] for v in unique_paths.values()),
             "raw_bytes": {
                 "md": sum(v["output_bytes"] for v in unique_paths.values()),
             },
-            "audit_findings": sum(v["audit_findings"] for v in unique_paths.values()),
-            "revision_applied": sum(
-                v["revision_applied"] for v in unique_paths.values()
-            ),
             "models": dict(sorted(model_counts.items())),
             "date_min": min(dates) if dates else None,
             "date_max": max(dates) if dates else None,
-            "shared_output_paths": shared_paths,
         }
 
     polished_module_stats = {
         "status": "published",
         "latest_tag": tag,
+        "db_schema_version": 2,
         "content_date_min": min(all_dates) if all_dates else None,
         "content_date_max": max(all_dates) if all_dates else None,
-        "flow_id": "asr-polish",
-        "format": "markdown-h1",
+        "format": "markdown-video-h1-h2",
+        "total_videos": sum(g["videos"] for g in group_stats.values()),
+        "total_parts": sum(g["parts"] for g in group_stats.values()),
+        "total_multi_part_videos": sum(
+            g["multi_part_videos"] for g in group_stats.values()
+        ),
         "total_db_records": sum(g["db_records"] for g in group_stats.values()),
         "total_md_files": sum(g["md_files"] for g in group_stats.values()),
         "total_completed_records": sum(
             g["completed_records"] for g in group_stats.values()
         ),
-        "total_completed_with_failures_records": sum(
-            g["completed_with_failures_records"] for g in group_stats.values()
+        "total_failed_records": sum(
+            g["failed_records"] for g in group_stats.values()
         ),
         "total_input_chars": sum(g["input_chars"] for g in group_stats.values()),
         "total_output_chars": sum(g["output_chars"] for g in group_stats.values()),
         "total_raw_md_bytes": sum(g["raw_bytes"]["md"] for g in group_stats.values()),
-        "total_audit_findings": sum(g["audit_findings"] for g in group_stats.values()),
-        "total_revision_applied": sum(
-            g["revision_applied"] for g in group_stats.values()
-        ),
         "groups": group_stats,
         "delta_tags": [],
     }
@@ -638,9 +633,12 @@ def _update_polished_metadata(repo_root: Path, stats: dict, delta_tags: dict, pa
         if path.is_file():
             with path.open(encoding="utf-8", newline="") as handle:
                 for old in csv.DictReader(handle):
-                    row = dict(old, source_group=group,
-                               polished_md_path=old.get("polished_md_rel_path", ""),
-                               source_txt_path=old.get("source_txt_rel_path", ""))
+                    row = dict(
+                        old,
+                        source_group=group,
+                        part_count=int(old.get("part_count") or 1),
+                        polished_md_path=old.get("polished_md_rel_path", ""),
+                    )
                     record = records.get(f"{group}:polished:{row['video_id']}", {})
                     row["output_bytes"] = record.get("file_sizes", {}).get(row["polished_md_path"], 0)
                     by_key[(group, row["video_id"])] = row

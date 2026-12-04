@@ -47,6 +47,9 @@ class ReleaseAndExportTests(unittest.TestCase):
             }],
         }
         common.validate_manifest(base)
+        common.validate_manifest({**base, "db_schema_version": 2})
+        with self.assertRaises(ValueError):
+            common.validate_manifest({**base, "db_schema_version": 99})
         with self.assertRaises(ValueError):
             common.validate_manifest({**base, "schema_version": 99})
         with self.assertRaises(ValueError):

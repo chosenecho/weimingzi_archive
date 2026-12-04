@@ -130,8 +130,8 @@ def validate_manifest(manifest: dict) -> dict:
     if len(set(modules)) != len(modules) or not manifest["tag"].startswith(tuple(m + "-" for m in modules)):
         raise ValueError("Manifest tag/module mismatch")
     if version == 2:
-        if manifest.get("db_schema_version") != 1:
-            raise ValueError("Unsupported db_schema_version (expected 1)")
+        if manifest.get("db_schema_version") not in (1, 2):
+            raise ValueError("Unsupported db_schema_version (expected 1 or 2)")
         changes = manifest.get("changes", {})
         if not isinstance(changes, dict) or not _name(changes.get("name")) or not DIGEST.fullmatch(str(changes.get("sha256", ""))):
             raise ValueError("v2 requires changes name and sha256")

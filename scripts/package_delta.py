@@ -1718,7 +1718,12 @@ def smoke_verify_release(out_dir: Path, repo_root: Path) -> None:
             main_db = destination / "data/db/polished.db"
             export_polished_db([], main_db, ALLOWED_GROUPS)
             for relative in sorted((destination / "data/db/deltas").glob("*.db")):
-                merge_delta_sqlite_db(relative.relative_to(destination).as_posix(), destination, "polished")
+                merge_delta_sqlite_db(
+                    relative.relative_to(destination).as_posix(),
+                    destination,
+                    "polished",
+                    db_schema_version=2,
+                )
             records = [json.loads(line) for line in (out_dir / "CHANGES.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
             with closing(sqlite3.connect(main_db)) as conn:
                 conn.row_factory = sqlite3.Row
@@ -1797,7 +1802,7 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
                     raise ValueError("Bootstrap polished database is missing")
                 from contextlib import closing
                 from restore import validate_sqlite
-                validate_sqlite(db, "polished")
+                validate_sqlite(db, "polished", 2)
                 with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
                     paths = [r[0] for r in conn.execute("SELECT DISTINCT polished_md_path FROM polished_documents")]
                 files = {path: published_root / path for path in paths}
