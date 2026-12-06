@@ -13,7 +13,15 @@
         "tag": "archive-base-2017.12.14-2026.11.27-r2",
         "manifest_sha256": "8ab696d4afbb1c1ebfc888971d74590857cdcd02b3105069c5b599e7021550d6"
       },
-      "deltas": []
+      "deltas": [
+        {
+          "tag": "archive-delta-2026.11.30-2026.12.06",
+          "manifest_sha256": "75e5924c860870a770294232dda2e638a12c6670f4ffc16d0f1f7b16cb5a7ecf",
+          "base_tag": "archive-base-2017.12.14-2026.11.27-r2",
+          "parent_tag": "archive-base-2017.12.14-2026.11.27-r2",
+          "sequence": 1
+        }
+      ]
     },
     "polished": {
       "base": {

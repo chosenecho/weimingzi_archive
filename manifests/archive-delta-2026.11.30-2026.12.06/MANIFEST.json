@@ -1,0 +1,97 @@
+{
+  "schema_version": 2,
+  "release_type": "delta",
+  "base_tag": "archive-base-2017.12.14-2026.11.27-r2",
+  "date_range": {
+    "start": "2026-11-30",
+    "end": "2026-12-06"
+  },
+  "tag": "archive-delta-2026.11.30-2026.12.06",
+  "repo": "chosenecho/weimingzi_archive",
+  "created_at_utc": "2026-12-06T01:31:13Z",
+  "modules": [
+    "archive"
+  ],
+  "groups": [
+    "bili_23191782"
+  ],
+  "total_archive_bytes": 13394716,
+  "total_raw_bytes": 14026895,
+  "assets": [
+    {
+      "name": "archive-delta-2026.11.30-2026.12.06-bili_23191782-md.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "light",
+      "kind": "markdown+profile",
+      "files": 16,
+      "raw_bytes": 6798,
+      "archive_bytes": 3934,
+      "sha256": "fe54aeca07133e614305cef97104bf4709e17c3a9245cc008c930cc2c559c11e"
+    },
+    {
+      "name": "archive-delta-2026.11.30-2026.12.06-bili_23191782-images.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "images",
+      "kind": "images",
+      "files": 10,
+      "raw_bytes": 13671770,
+      "archive_bytes": 13354186,
+      "sha256": "d1ad382efd639dc3da2c945121f4a1b1a8c0a1ea1767a571809e922c1f9aaefd"
+    },
+    {
+      "name": "archive-delta-2026.11.30-2026.12.06-bili_23191782-meta-json.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "raw",
+      "kind": "meta-json",
+      "files": 8,
+      "raw_bytes": 102796,
+      "archive_bytes": 9370,
+      "sha256": "080f28bee3ec70a3abe79dc5656e8845cca1e20b3e1c670691aeda2c8eca06d2"
+    },
+    {
+      "name": "archive-delta-2026.11.30-2026.12.06-bili_23191782-comments-json.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "raw",
+      "kind": "comments-json",
+      "files": 8,
+      "raw_bytes": 16155,
+      "archive_bytes": 3075,
+      "sha256": "00abc59d82a2dba77e31236ad9563c5d68e2c2664411d071144b0872cbc80466"
+    },
+    {
+      "name": "archive-delta-2026.11.30-2026.12.06-biliyt-db.tar.gz",
+      "module": "archive",
+      "group": "_meta",
+      "tier": "light",
+      "kind": "sqlite-db",
+      "files": 1,
+      "raw_bytes": 229376,
+      "archive_bytes": 24151,
+      "sha256": "d395427cb07649fcaefb5029d12f850dbc9331b7f06fa6ab650075acc4fa1508"
+    }
+  ],
+  "db_schema_version": 1,
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "fe6814dbf0c9c8db6dd3999e9bb35a1581243a8864d11ba7d95e79132c535cdb"
+  },
+  "parent_tag": "archive-base-2017.12.14-2026.11.27-r2",
+  "sequence": 1,
+  "source_snapshot": {
+    "policy_version": 1,
+    "databases": {
+      "asr": {
+        "sha256": "e171df82c72fa265e4cdb03a0522e05e5f72e1b568562062b685d4a53f6fc2f9"
+      },
+      "archive": {
+        "sha256": "064539f7f1ef12b703bdd80ad10a8d66b93c7e38e871a73357160d42028dbd48"
+      }
+    },
+    "file_count": 1017,
+    "file_inventory_sha256": "fdcec599321635e10fffec4595f896acf913fd320b65e3a691acdd087fc3ca5e"
+  }
+}
