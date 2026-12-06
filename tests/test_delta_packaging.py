@@ -210,6 +210,92 @@ class DeltaAndPublishTests(unittest.TestCase):
             # Unseen historical comment carrier must NOT be falsely emitted as an empty deletion
             self.assertIsNone(delta_mod.detect_archive_delta(biliyt_root, repo_root, root / "snap"))
 
+    def test_archive_delta_date_range_uses_only_changed_entities_and_new_only_skips_existing(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo_root = root / "repo"
+            base_tag = "archive-base-2017.12.14-2026.11.27"
+            (repo_root / "catalog").mkdir(parents=True)
+            (repo_root / "manifests" / base_tag).mkdir(parents=True)
+            base_mpath = repo_root / "manifests" / base_tag / "MANIFEST.json"
+            base_mpath.write_text(json.dumps({
+                "schema_version": 2, "db_schema_version": 1, "release_type": "base",
+                "tag": base_tag, "modules": ["archive"], "groups": ["bili_23191782"],
+                "assets": [], "total_archive_bytes": 0, "total_raw_bytes": 0,
+                "changes": {"name": "CHANGES.jsonl", "sha256": "0" * 64},
+            }) + "\n", encoding="utf-8")
+            common.atomic_write_json(repo_root / "catalog" / "releases.json", {
+                "schema_version": 1,
+                "streams": {"archive": {"base": {"tag": base_tag, "manifest_sha256": common.sha256_file(base_mpath)}, "deltas": []}},
+            })
+
+            biliyt_root = root / "biliyt"
+            (biliyt_root / "state").mkdir(parents=True)
+            art_dir = biliyt_root / "downloads" / "bilibili" / "bili_23191782" / "articles" / "2021-09-16 - old [cv13213160]"
+            dyn_dir = biliyt_root / "downloads" / "bilibili" / "bili_23191782" / "dynamics" / "2026-11-30 - 9001"
+            art_dir.mkdir(parents=True)
+            dyn_dir.mkdir(parents=True)
+            (art_dir / "article.md").write_text("old article\n", encoding="utf-8")
+            (dyn_dir / "dynamic.md").write_text("new dynamic\n", encoding="utf-8")
+
+            with closing(sqlite3.connect(biliyt_root / "state" / "biliyt.db")) as con:
+                for stmt in delta_mod.BILIYT_DDL:
+                    con.execute(stmt)
+                con.execute(
+                    "INSERT INTO articles(target_id, cv_id, title, published_at, folder_relpath, text_content, archived_at) VALUES (?,?,?,?,?,?,?)",
+                    ("bili_23191782", "13213160", "old", "2021-09-16 10:00:00", "articles/2021-09-16 - old [cv13213160]", "old article", "2026-11-24T00:00:00+00:00"),
+                )
+                con.execute(
+                    "INSERT INTO dynamics(target_id, dynamic_id, comment_oid, published_at, folder_relpath, text_content, archived_at) VALUES (?,?,?,?,?,?,?)",
+                    ("bili_23191782", "9001", "9001", "2026-11-30 18:30:00", "dynamics/2026-11-30 - 9001", "new dynamic", "2026-11-30T11:00:00+00:00"),
+                )
+                con.execute(
+                    "INSERT INTO comments(target_id, carrier_kind, oid, rtype, rpid, content, published_at, fetched_at) VALUES (?,?,?,?,?,?,?,?)",
+                    ("bili_23191782", "dynamic", "9001", 17, "c1", "hi", "2026-11-30 19:00:00", "2026-11-30T11:00:00+00:00"),
+                )
+                con.commit()
+
+            # Baseline index already contains the 2021-09-16 article (with a different cross-host fingerprint)
+            eidx.write_item_index(repo_root / "catalog" / "items_archive.jsonl", [
+                {
+                    "entity_key": "bili_23191782:article:13213160",
+                    "entity_type": "article", "group": "bili_23191782", "item_id": "13213160",
+                    "comment_oid": "13213160", "fingerprint_version": 1,
+                    "content_sha256": "a" * 64, "files": {}, "file_sizes": {}, "last_release_tag": base_tag,
+                },
+                {
+                    "entity_key": "bili_23191782:comments:article:13213160",
+                    "entity_type": "comments", "group": "bili_23191782", "item_id": "article:13213160",
+                    "carrier_kind": "article", "oid": "13213160", "fingerprint_version": 1,
+                    "content_sha256": "b" * 64, "files": {}, "file_sizes": {},
+                    "comment_stats": {"comments": 0, "carriers": 0, "pinned": 0, "up_comments": 0, "date_max": ""},
+                    "last_release_tag": base_tag,
+                },
+            ])
+
+            # With new_only=True, existing cross-host article is skipped and date range reflects ONLY the new dynamic.
+            res_new = delta_mod.detect_archive_delta(biliyt_root, repo_root, root / "snap_new", new_only=True)
+            self.assertIsNotNone(res_new)
+            self.assertEqual(res_new["articles"], [])
+            self.assertEqual([d["row"]["dynamic_id"] for d in res_new["dynamics"]], ["9001"])
+            self.assertEqual([c["oid"] for c in res_new["comments"]], ["9001"])
+            self.assertEqual(res_new["date_start"], "2026-11-30")
+            self.assertEqual(res_new["date_end"], "2026-11-30")
+
+            # Even with new_only=False, if the old article matches the published fingerprint,
+            # its 2021-09-16 date must NOT pollute the delta date range.
+            full = delta_mod.detect_archive_delta(biliyt_root, repo_root, root / "snap_full", new_only=False)
+            self.assertEqual(full["date_start"], "2021-09-16")
+            matched_records = [
+                dict(full["articles"][0]["entity_record"], last_release_tag=base_tag),
+                dict([c for c in full["comments"] if c["oid"] == "13213160"][0]["entity_record"], last_release_tag=base_tag),
+            ]
+            eidx.write_item_index(repo_root / "catalog" / "items_archive.jsonl", matched_records)
+            res_clean = delta_mod.detect_archive_delta(biliyt_root, repo_root, root / "snap_clean", new_only=False)
+            self.assertEqual(res_clean["articles"], [])
+            self.assertEqual(res_clean["date_start"], "2026-11-30")
+            self.assertEqual(res_clean["date_end"], "2026-11-30")
+
 
 if __name__ == "__main__":
     unittest.main()

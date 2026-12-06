@@ -11,7 +11,7 @@ Environment=HOME=/root
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=/root/.secrets/weimingzi_archive.env
 # Keep the existing two-stream schedule explicit; add polished with --polish-root after provisioning it.
-ExecStart=/usr/bin/python3 /opt/weimingzi_archive/scripts/package_delta.py --modules asr archive --publish --asr-root /opt/qwen3-asr-pipeline --biliyt-root /opt/biliyt --repo-root /opt/weimingzi_archive
+ExecStart=/usr/bin/python3 /opt/weimingzi_archive/scripts/package_delta.py --modules asr archive --new-only --publish --asr-root /opt/qwen3-asr-pipeline --biliyt-root /opt/biliyt --repo-root /opt/weimingzi_archive
 StandardOutput=append:/var/log/weimingzi-publish.log
 StandardError=append:/var/log/weimingzi-publish.log
 Nice=10

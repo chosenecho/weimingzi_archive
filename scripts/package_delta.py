@@ -544,11 +544,13 @@ def freeze_files(files: list[Path], root: Path, destination: Path, *, preserve_b
     return result
 
 
-def choose_changes(items: list[dict], previous: dict[str, dict]) -> list[dict]:
+def choose_changes(items: list[dict], previous: dict[str, dict], *, new_only: bool = False) -> list[dict]:
     selected = []
     for item in items:
         record = item["entity_record"]
         old = previous.get(record["entity_key"])
+        if new_only and old is not None:
+            continue
         if record_changed(record, old):
             item["operation"] = "update" if old else "add"
             selected.append(item)
@@ -575,7 +577,7 @@ def finalize_delta_manifest(manifest: dict, delta: dict, out_dir: Path) -> list[
 
 def detect_asr_delta(
     asr_root: Path, repo_root: Path, tmp_dir: Path, *, source_db: Path | None = None,
-    preserve_published_files: bool = False
+    preserve_published_files: bool = False, new_only: bool = False
 ) -> dict | None:
     src_db = source_db or (asr_root / "data" / "pipeline.db")
     transcripts_dir = asr_root / "data" / "transcripts"
@@ -660,6 +662,8 @@ def detect_asr_delta(
         grp = item["group"]
         key = f"{grp}:asr:{item['video_id']}"
         old = previous.get(key)
+        if new_only and old is not None:
+            continue
         content_meta = {k: item[k] for k in ("video_id", "title", "duration_sec", "asr_status")}
         content_hash = content_digest(content_meta)
         raw_sizes = {f"data/transcripts/{grp}/{p.name}": p.stat().st_size for p in files}
@@ -1013,7 +1017,7 @@ def export_archive_snapshot(source: Path, destination: Path) -> None:
 def detect_archive_delta(
     biliyt_root: Path, repo_root: Path, tmp_dir: Path, *,
     source_db: Path | None = None, downloads_root: Path | None = None,
-    preserve_published_files: bool = False
+    preserve_published_files: bool = False, new_only: bool = False
 ) -> dict | None:
     src_db = source_db or (biliyt_root / "state" / "biliyt.db")
     dl_root = downloads_root or (biliyt_root / "downloads")
@@ -1031,7 +1035,6 @@ def detect_archive_delta(
     new_videos: list[dict] = []
     new_dynamics: list[dict] = []
     new_articles: list[dict] = []
-    dates: list[str] = []
 
     try:
         ph = ",".join("?" for _ in ALLOWED_GROUPS)
@@ -1052,9 +1055,8 @@ def detect_archive_delta(
                 and f"[{vid}]" in p.name
             ]
             ud = str(r["upload_date"] or "")
-            if len(ud) == 10 and ud != "unknown":
-                dates.append(ud)
-            new_videos.append({"row": dict(r), "group": grp, "files": matched})
+            item_date = ud if len(ud) == 10 and ud != "unknown" else ""
+            new_videos.append({"row": dict(r), "group": grp, "files": matched, "date": item_date})
 
         for r in con.execute(
             f"SELECT * FROM dynamics WHERE target_id IN ({ph}) ORDER BY published_at ASC, dynamic_id ASC",
@@ -1077,9 +1079,8 @@ def detect_archive_delta(
                 and not p.name.startswith(".")
             ]
             pd = str(r["published_at"] or "")[:10]
-            if len(pd) == 10:
-                dates.append(pd)
-            new_dynamics.append({"row": dict(r), "group": grp, "files": matched})
+            item_date = pd if len(pd) == 10 else ""
+            new_dynamics.append({"row": dict(r), "group": grp, "files": matched, "date": item_date})
 
         for r in con.execute(
             f"SELECT * FROM articles WHERE target_id IN ({ph}) ORDER BY published_at ASC, cv_id ASC",
@@ -1102,9 +1103,8 @@ def detect_archive_delta(
                 and not p.name.startswith(".")
             ]
             pd = str(r["published_at"] or "")[:10]
-            if len(pd) == 10:
-                dates.append(pd)
-            new_articles.append({"row": dict(r), "group": grp, "files": matched})
+            item_date = pd if len(pd) == 10 else ""
+            new_articles.append({"row": dict(r), "group": grp, "files": matched, "date": item_date})
     finally:
         con.close()
 
@@ -1112,12 +1112,15 @@ def detect_archive_delta(
     comments = []
     frozen_root = tmp_dir / "archive_files/data/archive"
     carrier_files = {}
+    parent_dates = {}
     for kind, entries, key_col in (("video", new_videos, "video_id"),
                                    ("dynamic", new_dynamics, "dynamic_id"),
                                    ("article", new_articles, "cv_id")):
         for item in entries:
             row, grp = item["row"], item["group"]
             oid = str(row.get("aid") or row[key_col]) if kind == "video" else str(row.get("comment_oid") or row[key_col])
+            if item.get("date"):
+                parent_dates[(grp, kind, oid)] = item["date"]
             files = freeze_files(item["files"], dl_root, frozen_root, preserve_bytes=preserve_published_files)
             cfiles = [f for f in files if ".comments." in f.name.lower() or f.name.lower() in {"comments.md", "comments.json"}]
             carrier_files[(grp, kind, oid)] = cfiles
@@ -1161,13 +1164,29 @@ def detect_archive_delta(
                              "files":files, "entity_record":record})
     finally:
         con.close()
-    new_videos = choose_changes(new_videos, previous)
-    new_dynamics = choose_changes(new_dynamics, previous)
-    new_articles = choose_changes(new_articles, previous)
-    comments = choose_changes(comments, previous)
+    new_videos = choose_changes(new_videos, previous, new_only=new_only)
+    new_dynamics = choose_changes(new_dynamics, previous, new_only=new_only)
+    new_articles = choose_changes(new_articles, previous, new_only=new_only)
+    comments = choose_changes(comments, previous, new_only=new_only)
     if not (new_videos or new_dynamics or new_articles or comments):
         return None
     groups = sorted({x["group"] for entries in (new_videos,new_dynamics,new_articles,comments) for x in entries})
+    dates = [
+        x["date"]
+        for entries in (new_videos, new_dynamics, new_articles)
+        for x in entries
+        if x.get("date")
+    ]
+    if not dates:
+        dates = [
+            d
+            for c in comments
+            for d in (
+                c["entity_record"].get("comment_stats", {}).get("date_max", "")
+                or parent_dates.get((c["group"], c["carrier_kind"], c["oid"]), ""),
+            )
+            if len(d) == 10 and d != "unknown"
+        ]
     if not dates:
         dates = [datetime.now(timezone.utc).strftime("%Y-%m-%d")]
     dates.sort()
@@ -1986,6 +2005,8 @@ def main() -> int:
         help="Initialize entity indexes from a completed full offline restore matching catalog/releases.json; writes only catalog/items_*.jsonl.")
     parser.add_argument("--allow-uninitialized-index", action="store_true",
         help="Explicitly replay all currently available entities when published fingerprint indexes are not initialized; never assumes live upstream was published.")
+    parser.add_argument("--new-only", action="store_true",
+        help="Only package entities absent from catalog/items_*.jsonl (skip updates to already-published entities, e.g. cross-host baselines).")
     args = parser.parse_args()
     if args.dry_run and (args.publish or args.bootstrap_from):
         parser.error("--dry-run cannot be combined with --publish or --bootstrap-from")
@@ -2042,12 +2063,18 @@ def main() -> int:
                     repo_root,
                     snap_dir,
                     source_db=asr_source_db if asr_source_db.is_file() else None,
+                    new_only=args.new_only,
                 )
                 if "asr" in wanted
                 else None
             )
             arc_delta = (
-                detect_archive_delta(frozen_archive, repo_root, snap_dir)
+                detect_archive_delta(
+                    frozen_archive,
+                    repo_root,
+                    snap_dir,
+                    new_only=args.new_only,
+                )
                 if "archive" in wanted
                 else None
             )
