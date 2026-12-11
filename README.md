@@ -1,8 +1,8 @@
-# weimingzi_archive
+# weimingzi_archive — 未明子公开内容与语音逐字稿归档
 
-创作者 **未明子**（B 站 [`UID 23191782`](https://space.bilibili.com/23191782) / YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)）公开视频语音转录、文本润色与多平台公开内容的结构化归档仓库。
+创作者 **未明子**（`weimingzi` / `wujixuanshi`，B 站 [`UID 23191782`](https://space.bilibili.com/23191782) / YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)）公开视频语音转文字（ASR 逐字稿与字幕）、文本润色文稿、动态专栏与评论的结构化归档与本地全文检索知识库。
 
-仓库采用 **「轻量 Git 索引 + GitHub Releases 分卷」** 架构：主分支仅保存可在线浏览的 CSV 目录、内容统计、校验清单（`MANIFEST.json` / `SHA256SUMS.txt`）与纯 Python 标准库还原脚本；大体积文本、图文与 SQLite 全文索引库托管在 [GitHub Releases](https://github.com/chosenecho/weimingzi_archive/releases)，支持按模块与体积分级下载、SHA-256 校验、断点续传以及增量合并。
+仓库采用 **「轻量 Git 索引 + GitHub Releases 分卷」** 架构：主分支仅保存可在线浏览的 CSV 全集目录、内容统计、校验清单（`MANIFEST.json` / `SHA256SUMS.txt`）与纯 Python 标准库还原脚本；大体积文本、图文与 SQLite 全文检索库托管在 [GitHub Releases](https://github.com/chosenecho/weimingzi_archive/releases)，支持按模块与体积分级下载、SHA-256 校验、断点续传以及增量合并。
 
 > [!WARNING]
 > **免责声明与二创警告**：**使用该项目二创，不获得任何人的授权。**
@@ -15,12 +15,23 @@
 
 本项目按三条独立数据流组织与发布，覆盖 2017 年底以来的跨平台公开内容：
 
-- **ASR 语音转录（`asr`）**：提供纯文本 `.txt`、时间轴字幕 `.srt`、词级时间戳 `.json` 及脱敏状态库 `asr_pipeline.db`（累计 2,088 条记录、约 1,690.18 小时音频）。
-- **多平台归档（`archive`）**：收录视频、动态、专栏的可读 Markdown、原始元数据与 21.7 万条精选评论 `.json`、平台原生字幕 `.srt`、配图与封面原图，以及内置 SQLite FTS5 全文检索（`trigram` 分词）的 `biliyt.db`。
-- **润色精校（`polished`）**：在 ASR 转录基础上进行断句、纠错与结构化整理，输出 `# 标题` Markdown（1,797 条视频、2,088 个分P、约 2,411 万字）与索引库 `polished.db`。
-- **免下载在线浏览**：无需克隆大包，直接在 GitHub 即可检索 [`catalog/`](catalog/) 下的各平台 CSV 索引目录与 [`catalog/stats.json`](catalog/stats.json) 统计数据。
+- **ASR 语音转录与逐字稿（`asr`）**：基于 `qwen3-asr` 流水线生成的纯文本 `.txt`、时间轴字幕 `.srt`、词级时间戳 `.json` 及脱敏状态库 `asr_pipeline.db`（累计 2,088 条记录、约 1,690.18 小时音频）。
+- **多平台图文与评论归档（`archive`）**：收录视频、动态、专栏的可读 Markdown 文稿、原始元数据与 21.7 万条精选评论 `.json`、平台原生字幕 `.srt`、配图与封面原图，以及内置 SQLite FTS5 全文检索（`trigram` 分词）的 `biliyt.db`。
+- **润色精校文稿（`polished`）**：在 ASR 逐字稿基础上进行断句、纠错与结构化整理，输出 `# 标题` Markdown（1,797 条视频、2,088 个分P、约 2,411 万字）与索引库 `polished.db`。
+- **免下载在线目录浏览**：无需克隆大包，直接在 GitHub 即可检索 [`catalog/`](catalog/) 下的全集 CSV 目录与 [`catalog/stats.json`](catalog/stats.json) 统计数据。
 - **隐私与文件边界**：**不包含**原始 `.mp4` / `.mkv` / `.m4a` 等音视频实体；所有公开导出数据与 SQLite 库均已剥离本机路径、Cookie/密钥、私有服务地址及任务运行日志（`sync_runs`）。
 - **零外部依赖还原**：仅需 **Python 3.9+** 标准库即可完成下载、校验、解压与增量数据库合并，无需安装第三方包或 `gh` CLI。
+
+## 在线目录索引（免下载检索）
+
+可直接点击以下 CSV 目录在线检索历史视频标题、发布时间、BV 号 / YouTube ID 与文本索引：
+
+| 内容类别 | B 站（`bili_23191782`） | YouTube（`yt_wujixuanshi`） |
+| --- | --- | --- |
+| **视频元数据目录** | [`videos_bili_23191782.csv`](catalog/videos_bili_23191782.csv) | [`videos_yt_wujixuanshi.csv`](catalog/videos_yt_wujixuanshi.csv) |
+| **ASR 语音逐字稿目录** | [`asr_bili_23191782.csv`](catalog/asr_bili_23191782.csv) | [`asr_yt_wujixuanshi.csv`](catalog/asr_yt_wujixuanshi.csv) |
+| **润色精校文稿目录** | [`polished_bili_23191782.csv`](catalog/polished_bili_23191782.csv) | [`polished_yt_wujixuanshi.csv`](catalog/polished_yt_wujixuanshi.csv) |
+| **动态与专栏目录** | [`dynamics_bili_23191782.csv`](catalog/dynamics_bili_23191782.csv) · [`articles_bili_23191782.csv`](catalog/articles_bili_23191782.csv) | — |
 
 ## 快速还原与检索
 
@@ -107,3 +118,11 @@ data/
 python -m compileall -q scripts tests
 python -m unittest discover -s tests -v
 ```
+
+## English Overview
+
+**weimingzi_archive** is a structured public content archive and searchable index for creator **Weimingzi** (未明子, Bilibili [`UID 23191782`](https://space.bilibili.com/23191782) / YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)).
+
+- **Three Release Streams**: `asr` (`.txt` / `.srt` subtitles / word-level `.json` transcripts, ~1,690h), `archive` (videos, posts, articles, ~217k comments, images, and FTS5 trigram full-text search SQLite DB `biliyt.db`), and `polished` (cleaned `# Title` Markdown transcripts, ~24.1M CJK characters).
+- **Lightweight Git + Releases Storage**: Git stores only searchable CSV catalogs, `MANIFEST.json` / `SHA256SUMS.txt` checksums, and Python 3.9+ standard-library restore scripts (`scripts/restore.py`). No raw `.mp4`/`.mkv`/`.m4a` media binaries are included.
+- **Disclaimer**: Scripts and original docs are MIT-licensed; archived content remains the property of its original rights holders. **Using this project for derivative works grants no authorization from anyone.** See [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md) for details.
