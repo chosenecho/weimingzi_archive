@@ -1,46 +1,64 @@
 # weimingzi_archive
 
-创作者 **未明子**（B 站 [`UID 23191782`](https://space.bilibili.com/23191782) / YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)）公开内容与语音转录的结构化归档。主分支只保留轻量目录、校验账本和脚本，大体积归档包托管在 [GitHub Releases](https://github.com/chosenecho/weimingzi_archive/releases)。
+创作者 **未明子**（B 站 [`UID 23191782`](https://space.bilibili.com/23191782) / YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)）公开视频语音转录、文本润色与多平台公开内容的结构化归档仓库。
 
-- **包含**：脱敏后的 ASR `.txt`/`.srt`/词级 `.json`、润色精校 `# 标题` Markdown、多平台图文归档与 21.7 万条精选评论、以及支持 FTS5 全文检索的本地 SQLite 库（附 `SHA256SUMS.txt` 与断点续传）。
-- **不包含**：原始 `.mp4` 视频实体与中间音频文件。
-- **许可边界**：脚本与文档采用 [MIT License](LICENSE)；归档语料与媒体权利归原权利人，见 [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md)。
+仓库采用 **「轻量 Git 索引 + GitHub Releases 分卷」** 架构：主分支仅保存可在线浏览的 CSV 目录、内容统计、校验清单（`MANIFEST.json` / `SHA256SUMS.txt`）与纯 Python 标准库还原脚本；大体积文本、图文与 SQLite 全文索引库托管在 [GitHub Releases](https://github.com/chosenecho/weimingzi_archive/releases)，支持按模块与体积分级下载、SHA-256 校验、断点续传以及增量合并。
 
-## 快速还原
+> [!WARNING]
+> **免责声明与二创警告**：**使用该项目二创，不获得任何人的授权。**
+>
+> - 本项目仅用于公开内容的结构化归档、检索与研究索引，仓库中的 [MIT License](LICENSE) 仅适用于原创脚本与项目说明文档，不涵盖归档语料及媒体资源（详见 [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md)）。
+> - **使用该项目二创，不获得任何人的授权**（包括但不限于原权利人、第三方素材权利人、原始发布平台及本项目维护者）。任何基于本项目内容的二次创作、改编、剪辑、转载、分发、商用或模型训练，均需使用者自行判断合规性并另行向对应权利人取得授权。
+> - 因使用本项目归档内容进行二创或衍生使用而产生的一切法律风险、侵权纠纷及平台处罚，均由使用者自行承担；本项目及维护者不作任何授权保证，亦不承担任何连带责任。
 
-需要 **Python 3.9+**，仅依赖标准库（无需安装第三方包或 `gh` CLI）。
+## 项目特点与收录范围
+
+本项目按三条独立数据流组织与发布，覆盖 2017 年底以来的跨平台公开内容：
+
+- **ASR 语音转录（`asr`）**：提供纯文本 `.txt`、时间轴字幕 `.srt`、词级时间戳 `.json` 及脱敏状态库 `asr_pipeline.db`（累计 2,088 条记录、约 1,690.18 小时音频）。
+- **多平台归档（`archive`）**：收录视频、动态、专栏的可读 Markdown、原始元数据与 21.7 万条精选评论 `.json`、平台原生字幕 `.srt`、配图与封面原图，以及内置 SQLite FTS5 全文检索（`trigram` 分词）的 `biliyt.db`。
+- **润色精校（`polished`）**：在 ASR 转录基础上进行断句、纠错与结构化整理，输出 `# 标题` Markdown（1,797 条视频、2,088 个分P、约 2,411 万字）与索引库 `polished.db`。
+- **免下载在线浏览**：无需克隆大包，直接在 GitHub 即可检索 [`catalog/`](catalog/) 下的各平台 CSV 索引目录与 [`catalog/stats.json`](catalog/stats.json) 统计数据。
+- **隐私与文件边界**：**不包含**原始 `.mp4` / `.mkv` / `.m4a` 等音视频实体；所有公开导出数据与 SQLite 库均已剥离本机路径、Cookie/密钥、私有服务地址及任务运行日志（`sync_runs`）。
+- **零外部依赖还原**：仅需 **Python 3.9+** 标准库即可完成下载、校验、解压与增量数据库合并，无需安装第三方包或 `gh` CLI。
+
+## 快速还原与检索
+
+### 1. 一键还原
 
 ```bash
 git clone https://github.com/chosenecho/weimingzi_archive.git
 cd weimingzi_archive
 
-# 1. 查看最新全量 + 增量包与体积（不下载）
+# 查看最新基线 + 增量包清单与体积（仅列出，不下载）
 python scripts/restore.py --preset full --list
 
-# 2. 一键还原三流全量 + 最新增量轻量包（约 369 MiB，自动合并 SQLite 增量库）
+# 一键还原三流轻量包（默认 light：文本 / 字幕 / Markdown / SQLite 库，并自动合并增量）
 python scripts/restore.py --preset light
 ```
 
-还原完成后可直接查询本地 FTS5 全文索引（`trigram` 分词，检索词需 ≥ 3 字）：
+### 2. 本地 FTS5 全文检索
+
+还原完成后，可直接对 `data/db/biliyt.db` 发起本地全文搜索（采用 SQLite FTS5 `trigram` 分词，检索词需 ≥ 3 字）：
 
 ```bash
 python -c "import sqlite3; c=sqlite3.connect('data/db/biliyt.db'); print(c.execute(\"SELECT kind, published_at, display_title FROM search_fts WHERE search_fts MATCH '黑格尔' LIMIT 5\").fetchall())"
 ```
 
-按需下载示例：
+### 3. 按需下载与离线恢复
 
 ```bash
-# 只下润色精校 Markdown + polished.db
+# 只下载润色精校 Markdown + polished.db
 python scripts/restore.py --modules polished --preset light
 
-# 只下 ASR 语音转录（light / full）
+# 只下载 ASR 语音转录（可选 light / raw / full）
 python scripts/restore.py --modules asr --preset light
 
-# 只下多平台归档图文（含原图与封面）
+# 只下载多平台归档图文（含原图与封面）
 python scripts/restore.py --modules archive --preset media
 
-# 按指定标签、分组或离线目录还原
-python scripts/restore.py --tag archive-base-2017.12.14-2026.11.27 --preset media --groups yt_wujixuanshi
+# 按指定标签、创作者分组或本地离线目录还原
+python scripts/restore.py --tag archive-base-2017.12.14-2026.11.27-r2 --preset media --groups yt_wujixuanshi
 python scripts/restore.py --src-dir ./downloaded_release --preset light
 ```
 
@@ -59,7 +77,7 @@ python scripts/restore.py --src-dir ./downloaded_release --preset light
 > 累计覆盖（基线 + 增量）：ASR 转录共 **2,088 条记录、1,690.18h、2,088 份 `.txt`、2,088 份 `.srt`、1,983 份词级 `.json`**（`2017-12-14 ~ 2026-11-26`）；多平台归档共 **1,799 条视频、2,784 条动态、71 篇专栏、217,010 条精选评论、1,501 份平台 `.srt`、4,161 张图片/封面**（`2017-12-14 ~ 2026-12-06`）；润色精校共 **1,797 条视频、2,088 个分P、24,106,964 字**（`2017-12-14 ~ 2026-11-26`）。完整统计见 [`catalog/stats.json`](catalog/stats.json)。
 <!-- AUTO_SNAPSHOT_TABLE_END -->
 
-## 下载分级（`--preset`）
+## 下载分级（`--preset`）与还原目录
 
 | `--preset` | `asr` | `archive` | `polished` |
 | --- | --- | --- | --- |
@@ -69,11 +87,21 @@ python scripts/restore.py --src-dir ./downloaded_release --preset light
 | `full` | 全部 ASR 分包 | 全部归档分包 | 全部润色分包 |
 | `db` | 仅 `asr_pipeline.db` | 仅 `biliyt.db` | 仅 `polished.db` |
 
-## 文档与测试
+还原后的数据默认输出至仓库根目录下的 `data/`（已被 `.gitignore` 忽略）：
 
-- [`docs/LAYOUT.md`](docs/LAYOUT.md)：目录结构、分包约定与 SQLite 表说明
+```text
+data/
+├── db/                  # asr_pipeline.db / biliyt.db / polished.db（含自动合并后的增量）
+├── transcripts/         # ASR .txt / .srt / 词级 .json（按 bili_23191782、yt_wujixuanshi 分组）
+├── polished/            # 润色精校 # 标题 Markdown
+└── archive/             # 多平台可读 Markdown、原始元数据/评论、配图与封面
+```
+
+## 文档、权利与测试
+
+- [`docs/LAYOUT.md`](docs/LAYOUT.md)：目录结构、分包约定与 SQLite 表结构说明
 - [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)：基线打包、每周增量与发版流程
-- [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md) / [`LICENSE`](LICENSE)：权利与许可
+- [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md) / [`LICENSE`](LICENSE)：内容权利边界与仓库代码 MIT 许可
 
 ```bash
 python -m compileall -q scripts tests
