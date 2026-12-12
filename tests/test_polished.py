@@ -9,14 +9,18 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import archive_common as common
+import entity_index
 import export_policy as policy
+import package_delta
 import package_polished as pkg_pol
 import polished_delta as pol_delta
+import polished_export
 import release_metadata as meta_mod
 import restore as restore_mod
 
@@ -145,6 +149,40 @@ def _seed_repo(repo_root: Path) -> None:
 
 
 class PolishedTests(unittest.TestCase):
+    def test_dotted_outputs_replace_only_transcript_extension(self):
+        # The same source files are visible to the historic document reader and today's video reader.
+        for group in common.ALLOWED_GROUPS:
+            for stem in ("a.b", "2021.01.22 - 标题.第1讲 [BV19h411Y7bv_p1]"):
+                with self.subTest(group=group, stem=stem), tempfile.TemporaryDirectory() as td:
+                    root = Path(td)
+                    expected = {}
+                    videos = []
+                    for i, extension in enumerate((".TXT", ".srt", ".vtt")):
+                        name = stem + extension
+                        arc = f"data/polished/{group}/{stem}{'' if i == 0 else extension}.md"
+                        expected[arc] = f"body-{i}"
+                        videos.append(dict(group=group, file_name=name, video_id=f"BV{i}", date="2021-01-22",
+                                           title=stem, markdown=expected[arc]))
+                    _seed_polish_workspace(root, videos)
+                    with closing(sqlite3.connect(root / ".data/state.db")) as db:
+                        db.executescript("""
+                            CREATE VIEW documents AS SELECT rowid AS id, source_group, video_id, publish_date,
+                              title, input_chars AS char_count, status, output_path, updated_at, NULL AS flow_id,
+                              NULL AS job_id, substr(output_path, length(source_group) + 9) AS file_name FROM videos;
+                            CREATE TABLE jobs(id,model_id,total_chunks,completed_chunks);
+                            CREATE TABLE audits(id,job_id,status,finding_count,high_count,medium_count,low_count);
+                            CREATE TABLE revisions(id,job_id,status,applied_count,skipped_count,failed_count);
+                        """)
+                    rows, files, entries, _ = polished_export.prepare_polished(root, root, [group], root / "out")
+                    self.assertEqual(set(files), set(expected))
+                    self.assertCountEqual((arc for _, arc in entries[group]), expected)
+                    self.assertCountEqual((r["polished_md_path"] for r in rows), expected)
+                    for row in rows:
+                        arc = row["polished_md_path"]
+                        self.assertEqual(files[arc].read_text("utf8").strip().splitlines()[-1], expected[arc])
+                        self.assertEqual(row["output_sha256"], common.sha256_file(files[arc]))
+
+
     def test_polished_baseline_package_promote_restore_and_delta_roundtrip(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -253,6 +291,54 @@ class PolishedTests(unittest.TestCase):
                     "SELECT output_sha256, part_count FROM polished_documents WHERE video_id='BV1pol'"
                 ).fetchone()
             self.assertEqual(row, (common.sha256_file(md_path), 1))
+
+            # Replaying promotion cannot count a release twice. Rebuilding from
+            # the verified chain must assign each entity its own last release.
+            meta_mod.update_repo_metadata(repo_root, None, None, delta_pkg)
+            def catalog_snapshot():
+                return {p.name: common.sha256_file(p) for p in (repo_root / "catalog").iterdir()
+                        if p.is_file()}
+
+            expected = catalog_snapshot()
+            meta_mod.update_repo_metadata(repo_root, None, None, delta_pkg)
+            self.assertEqual(catalog_snapshot(), expected)
+            index = repo_root / "catalog/items_polished.jsonl"
+            promoted = entity_index.load_item_index(index)
+            index.unlink()
+            package_delta.bootstrap_indexes(dest, repo_root, {"polished"})
+            rebuilt = entity_index.load_item_index(index)
+            self.assertEqual(set(rebuilt), set(promoted))
+            for vid, release in (("BV1multi", base_tag), ("BV1pol", delta_tag)):
+                key = f"bili_23191782:polished:{vid}"
+                self.assertEqual(rebuilt[key]["last_release_tag"], release)
+                self.assertEqual(promoted[key]["last_release_tag"], release)
+                self.assertFalse(entity_index.record_changed(rebuilt[key], promoted[key]))
+            self.assertIsNone(pol_delta.detect_polished_delta(polish_root, repo_root, root / "tmp3"))
+
+            # Replace the on-disk control after the verified bytes have been read.
+            for tag in (base_tag, delta_tag):
+                changes = repo_root / "manifests" / tag / "CHANGES.jsonl"
+                original = changes.read_bytes()
+                read = Path.read_bytes
+                index.unlink()
+
+                def replace_after_read(path):
+                    raw = read(path)
+                    if path == changes:
+                        changes.write_bytes(b"unverified replacement")
+                    return raw
+
+                def digest(path):
+                    return hashlib.sha256(replace_after_read(path)).hexdigest()
+
+                try:
+                    with patch.object(Path, "read_bytes", replace_after_read), patch.dict(
+                            package_delta.bootstrap_indexes.__globals__, sha256_file=digest):
+                        package_delta.bootstrap_indexes(dest, repo_root, {"polished"})
+                    self.assertNotEqual(changes.read_bytes(), original)
+                    self.assertEqual(entity_index.load_item_index(index), rebuilt)
+                finally:
+                    changes.write_bytes(original)
 
 
 if __name__ == "__main__":

@@ -1,23 +1,26 @@
 """Public export contract. Unknown SQL columns/tables never cross this seam."""
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
+import hashlib
 import ipaddress
 import json
+import os
 import re
 import sqlite3
+import tempfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-from archive_common import ALLOWED_GROUPS, IMAGE_EXTENSIONS, PRIVATE_KEYS
-from entity_index import build_baseline_records
+from archive_common import ALLOWED_GROUPS, IMAGE_EXTENSIONS, PRIVATE_KEYS, checked_schema
+from entity_index import archive_carriers, comment_stem
 
 POLICY_VERSION = 1
 ALLOWED_EXTENSIONS = IMAGE_EXTENSIONS | {".json", ".md", ".txt", ".srt", ".vtt"}
 _DRIVE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|(?<!\w)\\\\[a-z0-9][a-z0-9._-]{0,62}\\[^\s\\/'\"<>|*?:]+)")
-_UNIX = re.compile(r"(?:^|[\s\"'])(?:/home/|/Users/|/root/|/tmp/|/private/|/mnt/)")
+_UNIX = re.compile(r"(?:^|[\s\"'])(?:/home/|/Users/|/root/|/tmp/|/private/|/mnt/|/opt/)")
 _SECRET = re.compile(r"(?i)(?:SESSDATA|bili_jct|authorization\s*[:=]|(?:access_token|api_key|password)\s*[:=]|modal\.run)")
-_URL = re.compile(r"https?://[^\s<>\"']+")
+_URL = re.compile(r"(?i:https?)://[^\s<>\"']+")
 
 
 def validate_file_path(relative: str) -> str:
@@ -35,20 +38,20 @@ def validate_file_path(relative: str) -> str:
 
 def _private_url(value: str) -> bool:
     parsed = urlsplit(value)
-    host = (parsed.hostname or "").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
     if not host:
         return False
-    try:
-        _ = parsed.port
-    except ValueError:
-        return False
-    if not host.isascii() and "." not in host:
-        return False
-    if host == "localhost" or host.endswith((".local", ".internal", ".run")) or "." not in host:
+    if host == "localhost" or ":" in host or host.endswith((".localhost", ".local", ".internal", ".run")):
         return True
+    if "." not in host:
+        # Keep prose placeholders such as a Chinese host and port description.
+        try:
+            _ = parsed.port
+        except ValueError:
+            return False
+        return host.isascii()
     try:
-        addr = ipaddress.ip_address(host)
-        return not addr.is_global
+        return not ipaddress.ip_address(host).is_global
     except ValueError:
         return False
 
@@ -67,48 +70,78 @@ def assert_public(value, location: str = "output") -> None:
     elif isinstance(value, str):
         if _DRIVE.search(value) or _UNIX.search(value) or _SECRET.search(value):
             raise ValueError(f"Sensitive string at {location}")
-        for url in _URL.findall(value):
-            if _private_url(url):
-                raise ValueError(f"Private URL at {location}")
+        if "://" in value and any(map(_private_url, _URL.findall(value))):
+            raise ValueError(f"Private URL at {location}")
 
 
 def sanitize_value(value, location: str = "output"):
-    if isinstance(value, dict):
-        result = {k: sanitize_value(v, f"{location}.{k}") for k, v in value.items()
-                  if str(k).lower() not in PRIVATE_KEYS and not str(k).lower().endswith(("_token", "_secret", "_password"))}
-    elif isinstance(value, (list, tuple)):
-        result = [sanitize_value(v, f"{location}[{i}]") for i, v in enumerate(value)]
-    else:
-        result = value
+    def cleaned(item):
+        if isinstance(item, dict):
+            return {key: cleaned(v) for key, v in item.items()
+                    if str(key).lower() not in PRIVATE_KEYS
+                    and not str(key).lower().endswith(("_token", "_secret", "_password"))}
+        if isinstance(item, (list, tuple)):
+            return [cleaned(v) for v in item]
+        return item
+
+    result = cleaned(value)
     assert_public(result, location)
     return result
 
 
-def sanitize_file(src: Path, dest: Path) -> None:
-    validate_file_path(dest.name)
+def text_bytes(text: str) -> bytes:
+    """Match Path.write_text with the native newline convention."""
+    return text.replace("\n", os.linesep).encode("utf-8")
+
+
+def sanitized_bytes(src: Path, raw: bytes | None = None) -> bytes:
     if src.is_symlink():
         raise ValueError("Symlinks are excluded from exports")
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    if raw is None:
+        raw = src.read_bytes()
     if src.suffix.lower() in IMAGE_EXTENSIONS:
-        dest.write_bytes(src.read_bytes())
-    elif src.suffix.lower() == ".json":
+        return raw
+    text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    if src.suffix.lower() == ".json":
         from entity_index import stable_content
-        value = stable_content(sanitize_value(json.loads(src.read_text(encoding="utf-8")), "JSON file"))
-        dest.write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        value = stable_content(sanitize_value(json.loads(text), "JSON file"))
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
     else:
-        text = src.read_text(encoding="utf-8")
         assert_public(text, "text file")
-        dest.write_text(text, encoding="utf-8")
+    return text_bytes(text)
 
 
-def sanitize_database(conn: sqlite3.Connection) -> None:
+def sanitize_file(src: Path, dest: Path) -> None:
+    validate_file_path(dest.name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(sanitized_bytes(src))
+
+
+def validate_text_rows(table, columns, rows, checked, *, delta=False):
+    # JSON columns are cleaned separately. Text may also occur in numeric columns.
+    # Only plain values enter the cache so every batch reports possible embedded JSON.
+    structured = False
+    locations = [None if col.endswith("_json") else f"{table}.{col}" for col in columns]
+    for row in rows:
+        for location, val in zip(locations, row):
+            if isinstance(val, str) and val not in checked:
+                if location:
+                    assert_public(val, location)
+                    if val.lstrip().startswith(("{", "[")):
+                        structured = True
+                    elif len(val) <= 128 and len(checked) < 2048:
+                        checked.add(val)
+                if delta and _FORBIDDEN.search(val):
+                    raise RuntimeError(f"Sanitization check FAILED in {table}")
+    return structured
+
+
+def sanitize_database(conn: sqlite3.Connection, groups=ALLOWED_GROUPS, *, delta=False) -> None:
     """Clean JSON columns, then scan *all* exported tables and text columns."""
-    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
-    for table in tables:
+    for table, cols in checked_schema(conn, groups).items():
         if table.startswith("search_fts_"):
             continue
         escaped = table.replace('"', '""')
-        cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{escaped}")')]
         for col in cols:
             if col.endswith("_json"):
                 quoted = col.replace('"', '""')
@@ -116,16 +149,36 @@ def sanitize_database(conn: sqlite3.Connection) -> None:
                 for rowid, val in rows:
                     clean = sanitize_value(json.loads(val), f"{table}.{col}")
                     conn.execute(f'UPDATE "{escaped}" SET "{quoted}"=? WHERE rowid=?', (json.dumps(clean, ensure_ascii=False, sort_keys=True), rowid))
-        for row in conn.execute(f'SELECT * FROM "{escaped}"'):
-            for col, val in zip(cols, row):
-                if col.endswith("_json") and val is not None:
-                    continue
-                assert_public(val, f"{table}.{col}")
+        validate_text_rows(table, cols, conn.execute(f'SELECT * FROM "{escaped}"'), set(), delta=delta)
+
+
+@contextmanager
+def public_database(dest: Path | None, groups, *, optimize=False, delta=False):
+    """Publish a fresh database only after schema, rows and sanitization succeed."""
+    if not groups or not set(groups).issubset(ALLOWED_GROUPS):
+        raise ValueError("Invalid creator whitelist")
+    if dest is not None:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) if dest is not None else nullcontext() as td:
+        staged = Path(td) / "public.db" if td else ":memory:"
+        with closing(sqlite3.connect(staged, uri=True)) as db:
+            db.execute("BEGIN")
+            yield db
+            sanitize_database(db, groups, delta=delta)
+            if dest is None:
+                return
+            db.commit()
+            if optimize:
+                db.execute("PRAGMA main.optimize")
+            db.execute("VACUUM")
+        staged.replace(dest)
 
 
 # Logical schema v1 must retain the column shape of the published ASR base.
-# Operational diagnostics stay nullable and are cleared below, never copied as
-# arbitrary upstream strings. Unknown future columns remain excluded.
+# Never project operational diagnostics from upstream, even for legacy schemas.
+# Retain their nullable public columns for existing restore clients.
+ASR_REDACTED = {"audio_path", "asr_server_url", "asr_error", "asr_message", "asr_task_id", "audio_error"}
+ASR_PATHS = ("video_rel_path", "video_path", "txt_path", "srt_path", "json_path")
 ASR_COLUMNS = {
     "id": "INTEGER PRIMARY KEY", "source_group": "TEXT", "video_id": "TEXT", "title": "TEXT",
     "video_rel_path": "TEXT", "video_path": "TEXT", "audio_path": "TEXT", "duration_sec": "REAL",
@@ -140,96 +193,92 @@ ASR_COLUMNS = {
 }
 
 
-def export_asr_db(src: Path, dest: Path, transcripts_dir: Path, groups) -> dict:
-    if not groups or not set(groups).issubset(ALLOWED_GROUPS):
-        raise ValueError("Invalid creator whitelist")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
-        dest.unlink()
-    source = sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True)
-    target = sqlite3.connect(dest)
-    try:
-        cols = list(ASR_COLUMNS)
-        target.execute("CREATE TABLE media_items (" + ",".join(f'"{c}" {ASR_COLUMNS[c]}' for c in cols) + ", UNIQUE(source_group,video_id))")
+def insert_sql(table, columns, *, replace=False):
+    verb = "INSERT OR REPLACE" if replace else "INSERT"
+    names = ",".join(f'"{name}"' for name in columns)
+    return f"{verb} INTO {table} ({names}) VALUES ({','.join('?' for _ in columns)})"
+
+
+def export_asr_db(src: Path, dest: Path, transcripts_dir: Path, groups, *, changes=None) -> dict:
+    with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True)) as source, \
+            public_database(dest, groups, delta=changes is not None) as target:
+        fields = ",".join(f'"{name}" {kind}' for name, kind in ASR_COLUMNS.items())
+        target.execute(f"CREATE TABLE media_items ({fields}, UNIQUE(source_group,video_id))")
         target.execute("CREATE TABLE pipeline_runs (id INTEGER PRIMARY KEY, source_group TEXT, started_at TEXT, finished_at TEXT, config_json TEXT, params_json TEXT)")
         available = {r[1] for r in source.execute("PRAGMA table_info(media_items)")}
         if not {"source_group", "video_id"}.issubset(available):
             raise ValueError("ASR input lacks entity keys")
-        selected = [c for c in cols if c in available]
-        sql = ','.join(f'"{c}"' for c in selected)
-        placeholders = ','.join('?' for _ in groups)
-        for values in source.execute(f'SELECT {sql} FROM media_items WHERE source_group IN ({placeholders})', list(groups)):
+        readable = available - ASR_REDACTED
+        where = f"source_group IN ({','.join('?' for _ in groups)})"
+        if changes is not None:
+            readable.difference_update(ASR_PATHS)
+            source.execute("CREATE TEMP TABLE selected_ids (item INTEGER PRIMARY KEY)")
+            source.executemany("INSERT INTO selected_ids VALUES (?)", ((key,) for key in changes))
+            where += " AND id IN (SELECT item FROM temp.selected_ids)"
+        selected = [c for c in ASR_COLUMNS if c in readable]
+        names = ",".join(f'"{c}"' for c in selected)
+        query = f"SELECT {names} FROM media_items WHERE {where}"
+        insert = insert_sql("media_items", ASR_COLUMNS)
+        for values in source.execute(query, list(groups)):
             row = dict(zip(selected, values))
             grp = row["source_group"]
-            for col in ("video_rel_path", "video_path"):
-                raw = row.get(col) or row.get("video_rel_path") or ""
-                name = Path(str(raw).replace(chr(92), '/')).name if raw else ""
-                row[col] = (name if col == "video_rel_path" else f"videos/{grp}/{name}") if name else None
-            for column in ("audio_path", "asr_server_url", "asr_error", "asr_message", "asr_task_id", "audio_error"):
-                row[column] = None
-            for col in ("txt_path", "srt_path", "json_path"):
-                raw = row.get(col)
-                name = Path(str(raw).replace(chr(92), '/')).name if raw else ""
-                row[col] = f"data/transcripts/{grp}/{name}" if name and (transcripts_dir / grp / name).is_file() else None
-            target.execute('INSERT INTO media_items (' + ','.join(f'"{c}"' for c in row) + ') VALUES (' + ','.join('?' for _ in row) + ')', list(row.values()))
-        sanitize_database(target)
-        target.commit()
-        target.execute("VACUUM")
+            if changes is not None:
+                item, paths = changes[row["id"]]
+                if (grp, str(row["video_id"])) != (item["group"], item["video_id"]):
+                    raise ValueError("ASR delta entity does not match source row")
+                row.update((col, paths[col]) for col in ASR_PATHS)
+            else:
+                for col in ASR_PATHS:
+                    raw = row.get(col) or (row.get("video_rel_path") if col == "video_path" else "")
+                    name = Path(str(raw).replace(chr(92), '/')).name if raw else ""
+                    if col.startswith("video"):
+                        row[col] = (name if col == "video_rel_path" else f"videos/{grp}/{name}") if name else None
+                    else:
+                        row[col] = f"data/transcripts/{grp}/{name}" if name and (transcripts_dir / grp / name).is_file() else None
+            target.execute(insert, [row.get(c) for c in ASR_COLUMNS])
+        if changes is not None and target.total_changes != len(changes):
+            raise ValueError("ASR delta contains missing or out-of-scope rows")
         upstream_tables = {r[0] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        return {"excluded_columns": sorted(available - set(cols)),
+        return {"excluded_columns": sorted(available - ASR_COLUMNS.keys()),
                 "excluded_tables": sorted(upstream_tables - {"media_items", "pipeline_runs", "sqlite_sequence"}),
                 "policy_version": POLICY_VERSION}
-    finally:
-        target.close()
-        source.close()
 
 
 POLISHED_COLUMNS = {
     "id": "INTEGER PRIMARY KEY",
-    "source_group": "TEXT NOT NULL",
-    "video_id": "TEXT NOT NULL",
+    **dict.fromkeys(("source_group", "video_id"), "TEXT NOT NULL"),
     "upload_date": "TEXT",
     "title": "TEXT NOT NULL",
     "source_url": "TEXT",
     "duration_sec": "REAL",
     "part_count": "INTEGER NOT NULL",
-    "polished_md_path": "TEXT NOT NULL",
-    "status": "TEXT NOT NULL",
+    **dict.fromkeys(("polished_md_path", "status"), "TEXT NOT NULL"),
     "model_id": "TEXT",
-    "input_chars": "INTEGER NOT NULL",
-    "output_chars": "INTEGER NOT NULL",
-    "output_bytes": "INTEGER NOT NULL",
+    **dict.fromkeys(("input_chars", "output_chars", "output_bytes"), "INTEGER NOT NULL"),
     "output_sha256": "TEXT NOT NULL",
     "updated_at": "TEXT",
 }
 
 
-def export_polished_db(rows: list[dict], dest: Path, groups) -> dict:
+def export_polished_db(rows: list[dict], dest: Path | None, groups) -> dict:
     """Create a lightweight sanitized polished.db from validated public row dicts."""
-    if not groups or not set(groups).issubset(ALLOWED_GROUPS):
-        raise ValueError("Invalid creator whitelist")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
-        dest.unlink()
-    cols = list(POLISHED_COLUMNS)
-    insert_cols = [c for c in cols if c != "id"]
-    target = sqlite3.connect(dest)
-    try:
+    with polished_database(rows, dest, groups):
+        return {"exported_rows": len(rows), "policy_version": POLICY_VERSION}
+
+
+@contextmanager
+def polished_database(rows, dest, groups):
+    """Share SQL constraints and full validation with in-memory delta detection."""
+    insert_cols = [c for c in POLISHED_COLUMNS if c != "id"]
+    with public_database(dest, groups) as target:
         col_defs = ", ".join(f'"{k}" {v}' for k, v in POLISHED_COLUMNS.items())
-        target.execute(
-            f'CREATE TABLE polished_documents ({col_defs}, UNIQUE("source_group", "video_id"))'
-        )
-        target.execute(
-            'CREATE INDEX idx_polished_group_status ON polished_documents("source_group", "status")'
-        )
-        target.execute(
-            'CREATE INDEX idx_polished_upload_date ON polished_documents("upload_date")'
-        )
-        target.execute(
-            'CREATE INDEX idx_polished_md_path ON polished_documents("polished_md_path")'
-        )
-        placeholders = ",".join("?" for _ in insert_cols)
-        quoted_cols = ",".join(f'"{c}"' for c in insert_cols)
+        target.execute(f'CREATE TABLE polished_documents ({col_defs}, UNIQUE("source_group", "video_id"))')
+        # Keep the same group/status scan order when video IDs and rendered names sort differently.
+        target.execute('CREATE INDEX idx_polished_group_status ON polished_documents("source_group", "status")')
+        if dest is not None:
+            target.execute('CREATE INDEX idx_polished_upload_date ON polished_documents("upload_date")')
+            target.execute('CREATE INDEX idx_polished_md_path ON polished_documents("polished_md_path")')
+        insert = insert_sql("polished_documents", insert_cols)
         allowed = set(groups)
         for item in rows:
             grp = item.get("source_group")
@@ -242,20 +291,42 @@ def export_polished_db(rows: list[dict], dest: Path, groups) -> dict:
             part_count = int(item.get("part_count") or 0)
             if part_count < 1:
                 raise ValueError(f"Invalid part_count for {grp}/{item.get('video_id')}: {part_count!r}")
-            values = [part_count if c == "part_count" else item.get(c) for c in insert_cols]
-            target.execute(
-                f"INSERT INTO polished_documents ({quoted_cols}) VALUES ({placeholders})",
-                values,
-            )
-        sanitize_database(target)
-        target.commit()
-        target.execute("VACUUM")
-        return {
-            "exported_rows": len(rows),
-            "policy_version": POLICY_VERSION,
-        }
-    finally:
-        target.close()
+            target.execute(insert, [part_count if c == "part_count" else item.get(c) for c in insert_cols])
+        yield target
+
+
+def encode_comments(rows):
+    """Produce the compact fingerprint and public JSON from sorted canonical SQL rows."""
+    # JSON escapes literal control characters. These two separators cannot occur in strings.
+    encoded = json.dumps(rows, ensure_ascii=False, separators=("\x1e", "\x1f"))
+    if rows and all(rows) and "\x1f{" not in encoded and "\x1f[" not in encoded:
+        compact = encoded.replace("\x1e", ",").replace("\x1f", ":")
+        body = encoded[2:-2].replace("}\x1e{", "\n  },\n  {\n    ")
+        pretty = "[\n  {\n    " + body.replace("\x1e", ",\n    ").replace("\x1f", ": ") + "\n  }\n]\n"
+    else:
+        compact = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        pretty = json.dumps(rows, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+    return hashlib.sha256(compact.encode()).hexdigest(), pretty
+
+
+def render_comments(rows, paths, *, json_text=None):
+    """Return exact sanitized file bytes, including empty carriers."""
+    from entity_index import stable_content
+    if json_text is None:
+        rows = [sanitize_value({k: v for k, v in dict(r).items() if k != "id"}) for r in rows]
+        _, json_text = encode_comments(stable_content(rows))
+    result = {}
+    for arc in paths:
+        validate_file_path(arc)
+        if arc.lower().endswith(".json"):
+            text = json_text
+        elif arc.lower().endswith(".md"):
+            text = "\n\n".join(str(r.get("author_name") or "") + ": " + str(r.get("content") or "") for r in rows) + "\n"
+            assert_public(text, "comment markdown")
+        else:
+            continue
+        result[arc] = text_bytes(text)
+    return result
 
 
 def synchronize_comment_files(db: Path, files: dict[str, Path], staging_root: Path | None = None) -> None:
@@ -263,33 +334,18 @@ def synchronize_comment_files(db: Path, files: dict[str, Path], staging_root: Pa
 
     This mutates only frozen staging files and the supplied archive-path map.
     """
-    records = build_baseline_records("archive", db, files, "")
     first_arc = next(iter(files), None)
     root = staging_root or (files[first_arc].parents[len(first_arc.split('/')) - 1] if first_arc else db.parent / "files")
     with closing(sqlite3.connect(db)) as conn:
         conn.row_factory = sqlite3.Row
-        for record in records:
-            if record["entity_type"] != "comments":
-                continue
-            group, kind, oid = record["group"], record["carrier_kind"], record["oid"]
-            rows = [sanitize_value({k: v for k, v in dict(r).items() if k != "id"}) for r in conn.execute(
-                "SELECT * FROM comments WHERE target_id=? AND carrier_kind=? AND oid=? ORDER BY rpid", (group, kind, oid))]
-            paths = list(record["files"])
+        for (group, kind, oid), paths, rows in archive_carriers(conn, files):
             if not paths:
-                platform = "bilibili" if group.startswith("bili_") else "youtube"
-                base = f"data/archive/{platform}/{group}/comments/{kind}-{oid}.comments"
+                base = comment_stem(group, kind, oid)
                 paths = [base + ".json", base + ".md"]
-            for arc in paths:
-                validate_file_path(arc)
+            for arc, data in render_comments(rows, paths).items():
                 target = files.get(arc, root / arc)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                if target.suffix.lower() == ".json":
-                    from entity_index import stable_content
-                    target.write_text(json.dumps(stable_content(rows), ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-                elif target.suffix.lower() == ".md":
-                    text = "\n\n".join(str(r.get("author_name") or "") + ": " + str(r.get("content") or "") for r in rows) + "\n"
-                    assert_public(text, "comment markdown")
-                    target.write_text(text, encoding="utf-8")
+                target.write_bytes(data)
                 files[arc] = target
 
 
@@ -312,14 +368,13 @@ FORBIDDEN_TOKENS: tuple[str, ...] = (
 )
 
 
-def verify_text_file_sanitized(path: Path) -> None:
+_FORBIDDEN = re.compile("|".join(map(re.escape, FORBIDDEN_TOKENS)))
+
+
+def verify_text_file_sanitized(path: Path, raw: bytes | None = None) -> None:
     if path.suffix.lower() in IMAGE_EXTENSIONS or path.suffix.lower() in (".db", ".gz"):
         return
-    text = path.read_text(encoding="utf-8", errors="ignore")
+    text = (path.read_bytes() if raw is None else raw).decode("utf-8", errors="ignore")
     for tok in FORBIDDEN_TOKENS:
         if tok in text:
-            idx = text.find(tok)
-            snippet = text[max(0, idx - 30) : idx + 80].replace("\n", " ")
-            raise RuntimeError(
-                f"Sanitization check FAILED in {path}: found '{tok}' near '{snippet}'"
-            )
+            raise RuntimeError(f"Sanitization check FAILED in {path} at offset {text.index(tok)}")

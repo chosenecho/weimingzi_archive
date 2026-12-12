@@ -4,13 +4,18 @@ Fingerprint version 1 preserves the original normalization and byte encoding.
 """
 from __future__ import annotations
 
-from contextlib import closing
+from bisect import bisect_left
+from collections import defaultdict
+from collections.abc import Callable
+from contextlib import closing, nullcontext
+import re
 import hashlib
 import json
 import sqlite3
 from pathlib import Path
 
-from archive_common import ALLOWED_GROUPS, PRIVATE_KEYS, sha256_file
+from archive_schema import PARENTS, parent_oid
+from archive_common import ALLOWED_GROUPS, GROUP_PLATFORMS, PRIVATE_KEYS, file_fingerprint, jsonl_records
 
 FINGERPRINT_VERSION = 1
 
@@ -30,30 +35,43 @@ NOISE_FIELDS = frozenset({
 
 
 def stable_content(value):
+    if value is None or type(value) is int:
+        return value
+    if isinstance(value, str):
+        if value.lstrip().startswith(("{", "[")):
+            try:
+                decoded = json.loads(value)
+            except (ValueError, TypeError):
+                return value
+            return stable_content(decoded)
+        return value
     if isinstance(value, dict):
         return {k: stable_content(v) for k, v in sorted(value.items())
                 if k not in NOISE_FIELDS and k.lower() not in PRIVATE_KEYS and not k.endswith("_relpath")
                 and not k.endswith("_path")}
     if isinstance(value, list):
         return [stable_content(v) for v in value]
-    if isinstance(value, str):
-        try:
-            decoded = json.loads(value)
-        except (ValueError, TypeError):
-            return value
-        if isinstance(decoded, (dict, list)):
-            return stable_content(decoded)
     return value
 
 
-def content_digest(value) -> str:
+def canonical_content(value):
     # SQLite surrogate row IDs may change across restores; JSON content IDs remain.
     if isinstance(value, dict):
         value = {key: val for key, val in value.items() if key != "id"}
     elif isinstance(value, list):
+        # SQL batches have the same columns. Filter and sort the schema just once.
+        if value and isinstance(value[0], dict):
+            keys = value[0].keys()
+            if all(isinstance(row, dict) and row.keys() == keys for row in value):
+                public = stable_content(dict.fromkeys(k for k in keys if k != "id"))
+                return [{k: stable_content(row[k]) for k in public} for row in value]
         value = [{key: val for key, val in row.items() if key != "id"}
                  if isinstance(row, dict) else row for row in value]
-    return hashlib.sha256(json.dumps(stable_content(value), ensure_ascii=False,
+    return stable_content(value)
+
+
+def content_digest(value) -> str:
+    return hashlib.sha256(json.dumps(canonical_content(value), ensure_ascii=False,
                           sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -66,32 +84,30 @@ def polished_public_row(row: dict) -> dict:
     return {key: value for key, value in row.items() if key not in {"id", "updated_at"}}
 
 
-def load_item_index(path: Path) -> dict[str, dict]:
-    if not path.is_file():
-        return {}
+def index_rows(path: Path):
+    if path.is_file():
+        with path.open(encoding="utf-8") as lines:
+            for line in lines:
+                if line.strip():
+                    yield json.loads(line)
+
+
+def load_item_index(path: Path, *, raw=None) -> dict[str, dict]:
     records = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            record = json.loads(line)
-            if "entity_key" in record:
-                key = record["entity_key"]
-                if key in records:
-                    raise ValueError(f"Duplicate entity key in {path.name}: {key}")
-                if record.get("group") not in ALLOWED_GROUPS:
-                    raise ValueError(f"Unexpected creator in {path.name}: {key}")
-                records[key] = record
+    for record in index_rows(path) if raw is None else jsonl_records(raw):
+        if "entity_key" not in record:
+            continue
+        key = record["entity_key"]
+        if key in records:
+            raise ValueError(f"Duplicate entity key in {path.name}: {key}")
+        if record.get("group") not in ALLOWED_GROUPS:
+            raise ValueError(f"Unexpected creator in {path.name}: {key}")
+        records[key] = record
     return records
 
 
 def item_index_initialized(path: Path) -> bool:
-    if not path.is_file():
-        return False
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            record = json.loads(line)
-            if "_meta" in record:
-                return record["_meta"].get("initialized") is True
-    return False
+    return next((r["_meta"].get("initialized") is True for r in index_rows(path) if "_meta" in r), False)
 
 
 def write_item_index(path: Path, records) -> None:
@@ -107,96 +123,202 @@ def write_item_index(path: Path, records) -> None:
 
 
 def entity_record(group: str, entity_type: str, item_id: str, content,
-                  files: list[Path], root: Path, **extra) -> dict:
+                  files: list[Path] | dict[str, Path | bytes], root: Path | None = None, *, digest=None, buffer=None, fingerprints=None, **extra) -> dict:
     prefix = extra.pop("file_prefix", "")
     file_hashes, file_sizes = {}, {}
-    for fp in files:
-        rel = prefix + fp.relative_to(root).as_posix()
-        file_hashes[rel] = sha256_file(fp)
-        file_sizes[rel] = fp.stat().st_size
+
+    def archive_name(fp):
+        # Exact path components handle the common case. Retain pathlib's
+        # case-insensitive Windows comparison and out-of-root rejection.
+        depth = len(root.parts)
+        relative = ("/".join(fp.parts[depth:]) if depth and fp.parts[:depth] == root.parts and len(fp.parts) > depth
+                    else fp.relative_to(root).as_posix())
+        return prefix + relative
+
+    entries = files.items() if isinstance(files, dict) else ((archive_name(fp), fp) for fp in files)
+    for rel, fp in entries:
+        data = fp if isinstance(fp, bytes) else buffer.get(fp) if buffer else None
+        if fingerprints is not None:
+            file_hashes[rel], file_sizes[rel] = fingerprints[rel]
+        elif data is not None:
+            file_hashes[rel] = hashlib.sha256(data).hexdigest()
+            file_sizes[rel] = len(data)
+        else:
+            file_hashes[rel], file_sizes[rel] = file_fingerprint(fp)
     return {"entity_key": f"{group}:{entity_type}:{item_id}", "group": group,
             "entity_type": entity_type, "item_id": item_id,
             "fingerprint_version": FINGERPRINT_VERSION,
-            "content_sha256": content_digest(content),
+            "content_sha256": digest or content_digest(content),
             "files": dict(sorted(file_hashes.items())), "file_sizes": file_sizes,
             "last_release_tag": "", **extra}
 
 
 def record_changed(record: dict, previous: dict | None) -> bool:
-    return previous is None or any(record.get(k) != previous.get(k) for k in
-           ("fingerprint_version", "content_sha256", "files"))
+    if previous is None or any(record.get(k) != previous.get(k) for k in
+                               ("fingerprint_version", "content_sha256", "files")):
+        return True
+    # Legacy indexes may lack a public SQL row. Bootstrap verifies their v1 digest first.
+    old = previous.get("polished_row")
+    return bool(old) and polished_public_row(record["polished_row"]) != polished_public_row(old)
 
 
-def build_baseline_records(stream: str, db: Path, files: dict[str, Path], tag: str) -> list[dict]:
+def change_operation(record, previous):
+    old = previous.get(record["entity_key"])
+    if record_changed(record, old):
+        return "update" if old else "add"
+
+
+def choose_changes(items, previous, *, new_only=False):
+    return [dict(item, operation=op) for item in items
+            if (op := change_operation(item["entity_record"], previous)) and (not new_only or op == "add")]
+
+
+class ArchivePaths:
+    """Index a frozen inventory by path prefix and literal bracketed video IDs."""
+
+    def __init__(self, files):
+        self.paths = sorted(files)
+        self.files = files
+        self.by_video = defaultdict(list)
+        for path in self.paths:
+            for token in set(re.findall(r"\[([^\[\]]*)\]", Path(path).name)):
+                self.by_video[token].append(path)
+
+    def under(self, prefix):
+        for i in range(bisect_left(self.paths, prefix), len(self.paths)):
+            path = self.paths[i]
+            if not path.startswith(prefix):
+                break
+            yield path
+
+    def tagged(self, prefix, vid):
+        if "[" in vid or "]" in vid:
+            return {p for p in self.under(prefix) if f"[{vid}]" in Path(p).name}
+        return {p for p in self.by_video.get(vid, ()) if p.startswith(prefix)}
+
+    def video(self, prefix, row):
+        selected = self.tagged(prefix, str(row["video_id"]))
+        info = row.get("info_json_relpath") or ""
+        if info.endswith(".info.json") and info[:-10]:
+            selected.update(self.under(prefix + info[:-10] + "."))
+        for col in ("info_json_relpath", "subtitle_relpath", "thumbnail_relpath"):
+            if row.get(col) is not None:
+                path = prefix + row[col]
+                if path in self.files:
+                    selected.add(path)
+        return selected
+
+
+def polished_content(row):
+    return {k: row[k] for k in ("video_id", "upload_date", "title", "part_count",
+                                "status", "model_id", "input_chars", "output_chars")}
+
+
+def build_baseline_records(stream: str, db: Path | sqlite3.Connection,
+                           files: dict[str, Path] | Callable[[str, str], Path | bytes],
+                           tag: str, *, changed_only=False, fingerprints=None) -> list[dict]:
     """Build the same entity digest records used by incremental publication."""
     records = []
-    with closing(sqlite3.connect(db)) as conn:
+    source = (nullcontext(db) if isinstance(db, sqlite3.Connection)
+              else closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)))
+    with source as conn:
         conn.row_factory = sqlite3.Row
         def record(group, kind, key, content, arcs, **extra):
-            # All frozen files share a root; entity_record hashes those bytes.
-            paths = [files[a] for a in sorted(set(arcs)) if a in files]
-            root = next(iter(files.values())).parents[len(next(iter(files)).split('/')) - 1] if files else db.parent
-            item = entity_record(group, kind, str(key), content, paths, root, last_release_tag=tag, **extra)
-            # Use the externally declared archive path even for caller-specific layouts.
-            item["files"] = {a: sha256_file(files[a]) for a in sorted(set(arcs)) if a in files}
-            item["file_sizes"] = {a: files[a].stat().st_size for a in item["files"]}
-            records.append(item)
+            # Hash the declared archive paths once, independent of staging layout.
+            names = sorted(set(arcs))
+            paths = ({a: files(group, a) for a in names} if callable(files)
+                     else {a: files[a] for a in names if a in files})
+            records.append(entity_record(group, kind, str(key), content, paths, fingerprints=fingerprints,
+                                         last_release_tag=tag, **extra))
         if stream == "asr":
             for r in conn.execute("SELECT * FROM media_items WHERE source_group IN (?,?)", ALLOWED_GROUPS):
                 row = dict(r)
                 record(row["source_group"], "asr", row["video_id"], {k: row[k] for k in ("video_id", "title", "duration_sec", "asr_status")}, [row[k] for k in ("txt_path", "srt_path", "json_path") if row[k]], duration_sec=row["duration_sec"] or 0)
         elif stream == "polished":
             for r in conn.execute("SELECT * FROM polished_documents WHERE source_group IN (?,?)", ALLOWED_GROUPS):
+                if changed_only and r["polished_md_path"] not in files:
+                    continue
                 row = dict(r)
-                content = {
-                    k: row[k]
-                    for k in (
-                        "video_id",
-                        "upload_date",
-                        "title",
-                        "part_count",
-                        "status",
-                        "model_id",
-                        "input_chars",
-                        "output_chars",
-                    )
-                }
-                arcs = [row["polished_md_path"]] if row.get("polished_md_path") else []
-                record(
-                    row["source_group"],
-                    "polished",
-                    row["video_id"],
-                    content,
-                    arcs,
-                    polished_row=row,
-                    status=row["status"],
-                    part_count=row["part_count"],
-                    output_chars=row["output_chars"],
-                )
+                record(row["source_group"], "polished", row["video_id"], polished_content(row),
+                       [row["polished_md_path"]], polished_row=row, status=row["status"],
+                       part_count=row["part_count"], output_chars=row["output_chars"])
         else:
-            carriers = {}
-            for table, kind, key in (("videos", "video", "video_id"), ("dynamics", "dynamic", "dynamic_id"), ("articles", "article", "cv_id")):
-                for r in conn.execute(f'SELECT * FROM "{table}" WHERE target_id IN (?,?)', ALLOWED_GROUPS):
-                    row = dict(r)
-                    group = row["target_id"]
-                    platform = "bilibili" if group.startswith("bili_") else "youtube"
-                    prefix = f"data/archive/{platform}/{group}/"
-                    if table == "videos":
-                        info = row.get("info_json_relpath") or ""
-                        stem = info[:-10] if info.endswith(".info.json") else ""
-                        selected = [a for a in files if a.startswith(prefix) and ((stem and a[len(prefix):].startswith(stem + '.')) or f'[{row[key]}]' in Path(a).name or a[len(prefix):] in [row.get(c) for c in ("info_json_relpath", "subtitle_relpath", "thumbnail_relpath")])]
-                    else:
-                        folder = (row.get("folder_relpath") or "").rstrip('/')
-                        selected = [a for a in files if folder and a.startswith(prefix + folder + '/')]
-                    cfiles = [a for a in selected if '.comments.' in a or Path(a).name in {"comments.json", "comments.md"}]
-                    oid = str(row.get("aid") or row[key]) if kind == "video" else str(row.get("comment_oid") or row[key])
-                    carriers[(group, kind, oid)] = cfiles
-                    record(group, kind, row[key], row, [a for a in selected if a not in cfiles], comment_oid=oid)
-            carriers.update({(r[0], r[1], str(r[2])): carriers.get((r[0], r[1], str(r[2])), []) for r in conn.execute("SELECT DISTINCT target_id,carrier_kind,oid FROM comments WHERE target_id IN (?,?)", ALLOWED_GROUPS)})
-            for (group, kind, oid), arcs in sorted(carriers.items()):
-                rows = [dict(r) for r in conn.execute("SELECT * FROM comments WHERE target_id=? AND carrier_kind=? AND oid=? ORDER BY rpid", (group, kind, oid))]
-                platform = "bilibili" if group.startswith("bili_") else "youtube"
-                generated = f"data/archive/{platform}/{group}/comments/{kind}-{oid}.comments."
-                arcs = list(arcs) + [a for a in files if a.startswith(generated)]
-                record(group, "comments", f"{kind}:{oid}", rows, arcs, carrier_kind=kind, oid=oid, comment_stats={"comments": len(rows), "carriers": int(bool(rows)), "pinned": sum(int(r.get("is_pinned") or 0) for r in rows), "up_comments": sum(int(r.get("is_up") or 0) for r in rows), "date_max": max((str(r.get("published_at") or "")[:10] for r in rows), default="")})
+            for (group, kind, oid), arcs, rows in archive_carriers(conn, files, record):
+                record(group, "comments", f"{kind}:{oid}", rows, arcs, carrier_kind=kind,
+                       oid=oid, comment_stats=comment_stats(rows))
     return records
+
+
+def comment_stats(rows):
+    return dict(comments=len(rows), carriers=int(bool(rows)),
+                pinned=sum(int(r.get("is_pinned") or 0) for r in rows),
+                up_comments=sum(int(r.get("is_up") or 0) for r in rows),
+                date_max=max((str(r.get("published_at") or "")[:10] for r in rows), default=""))
+
+
+def comment_keys(conn, parents):
+    """Include standalone carriers. Check the entire projection before filtering rows."""
+    cursor = conn.cursor()
+    cursor.row_factory = None
+    keys = set(parents)
+    keys.update(cursor.execute("SELECT DISTINCT target_id,carrier_kind,oid FROM comments"))
+    if any(group not in ALLOWED_GROUPS for group, _, _ in keys):
+        raise ValueError("Unexpected creator in database table: comments")
+    return sorted(keys)
+
+
+def comment_batches(conn, parents, cache=None, *, validate=None, selected=False):
+    keys = parents if selected else comment_keys(conn, parents)
+    cursor = conn.cursor()
+    cursor.row_factory = None
+    names = [col[0] for col in cursor.execute("SELECT * FROM comments LIMIT 0").description]
+    if validate and (names[:4] != ["id", "target_id", "carrier_kind", "oid"] or any(c.endswith("_json") for c in names)):
+        raise ValueError("Unexpected public comments schema")
+    # Derive the fingerprint projection from the v1 rules once per SQL schema.
+    public = stable_content(dict.fromkeys(name for name in names if name != "id")) if validate else names
+    fields = [(name, names.index(name)) for name in public]
+    checked = set()
+    for key in keys:
+        cursor.execute("SELECT * FROM comments WHERE target_id=? AND carrier_kind=? AND oid=? ORDER BY rpid", key)
+        rows = cursor.fetchall()
+        structured = validate and validate("comments", names, rows, checked)
+        if cache and cache.skip(key, names, rows):
+            continue
+        for i, row in enumerate(rows):
+            rows[i] = {name: row[index] for name, index in fields}
+        # Markdown and statistics always use the original SQL values.
+        yield key, rows, canonical_content(rows) if structured else rows
+
+
+def is_comment(path):
+    name = (path.name if isinstance(path, Path) else path.rsplit("/", 1)[-1]).lower()
+    return ".comments." in name or name in {"comments.md", "comments.json"}
+
+
+def comment_stem(group, kind, oid):
+    return f"data/archive/{GROUP_PLATFORMS[group]}/{group}/comments/{kind}-{oid}.comments"
+
+
+def archive_carriers(conn, files, record=None):
+    """Use identical parent and path matching when rendering files and indexing them."""
+    inventory = ArchivePaths(files)
+    carriers = {}
+    for table, (kind, key, _) in PARENTS.items():
+        for r in conn.execute(f'SELECT * FROM "{table}" WHERE target_id IN (?,?)', ALLOWED_GROUPS):
+            row = dict(r)
+            group = row["target_id"]
+            platform = GROUP_PLATFORMS[group]
+            prefix = f"data/archive/{platform}/{group}/"
+            if table == "videos":
+                selected = inventory.video(prefix, row)
+            else:
+                folder = (row.get("folder_relpath") or "").rstrip('/')
+                selected = list(inventory.under(prefix + folder + '/')) if folder else []
+            cfiles = {a for a in selected if is_comment(a)}
+            oid = parent_oid(table, row)
+            carriers[(group, kind, oid)] = cfiles
+            if record is not None:
+                record(group, kind, row[key], row, [a for a in selected if a not in cfiles], comment_oid=oid)
+    for key, rows, _ in comment_batches(conn, carriers):
+        prefix = comment_stem(*key) + "."
+        yield key, sorted(set(carriers.get(key, ())).union(inventory.under(prefix))), rows

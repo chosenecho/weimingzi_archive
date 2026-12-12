@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download, verify, and restore release assets for weimingzi_archive.
 
-Pure Python 3.9+ standard library implementation.
+Pure Python 3.10+ standard library implementation.
 Supports base + incremental delta releases across `asr`, `archive`, and `polished`,
 automatic latest-tag chain resolution via `catalog/releases.json` (with Releases API
 fallback), HTTP Range resume with retry/backoff, SHA-256 verification, safe tar
@@ -11,30 +11,33 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import http.client
 import json
 import os
 import re
 import sqlite3
+import stat
 import sys
 import tarfile
 import tempfile
 import time
 import urllib.error
 import urllib.request
-from contextlib import closing
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
+from archive_schema import COMMENT_FTS, PARENTS
 from archive_common import (
-    GROUPS,
+    checked_schema, exclusive_lock, jsonl_records, GROUPS, GROUP_PLATFORMS, KNOWN_MODULES,
     atomic_write_json,
     format_size,
-    load_release_index,
-    sha256_file,
-    validate_manifest,
+    load_release_index, parse_checksums,
+    sha256_file, stream_fingerprint,
+    validate_manifest, validate_release_chain,
 )
 
 MANIFEST_PINS: dict[str, str] = {}
@@ -48,18 +51,13 @@ DOWNLOAD_TIMEOUT_SEC = 45
 DOWNLOAD_RETRIES = 6
 DOWNLOAD_RESUME_DELAY_SEC = 0.5
 
-KNOWN_MODULES: tuple[str, ...] = ("asr", "archive", "polished")
-MODULE_BASE_PREFIXES: dict[str, tuple[str, ...]] = {
-    "asr": ("asr-base-", "asr-v"),
-    "archive": ("archive-base-", "archive-v"),
-    "polished": ("polished-base-", "polished-v"),
-}
-MODULE_DELTA_PREFIX: dict[str, str] = {
-    "asr": "asr-delta-",
-    "archive": "archive-delta-",
-    "polished": "polished-delta-",
-}
+MODULE_BASE_PREFIXES = {name: (f"{name}-base-", f"{name}-v") for name in KNOWN_MODULES}
+MODULE_DELTA_PREFIX = {name: f"{name}-delta-" for name in KNOWN_MODULES}
 STATE_VERSION = 2
+PRESETS = {
+    "light": {"light"}, "media": {"light", "images"}, "raw": {"light", "raw", "full"},
+    "full": {"light", "images", "raw", "full"}, "db": {"db"},
+}
 
 
 @dataclass(frozen=True)
@@ -74,8 +72,11 @@ def load_restore_state(path: Path) -> dict:
     if not path.is_file():
         return {"schema_version": STATE_VERSION, "releases": {}}
     state = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(state, dict) or not isinstance(state.get("releases"), dict):
+    if not isinstance(state, dict) or not isinstance(state.get("releases"), dict) or not isinstance(state.get("payloads", {}), dict):
         raise ValueError(f"Invalid restore state file: {path}")
+    version = state.get("schema_version", 1)
+    if type(version) is not int or version not in (1, STATE_VERSION):
+        raise ValueError(f"Unsupported restore state schema: {version}")
     return state
 
 
@@ -89,23 +90,44 @@ def _github_token() -> str | None:
     return token or None
 
 
-def _retry_after_seconds(headers: object, default_wait: float) -> float:
-    if headers is None or not hasattr(headers, "get"):
-        return default_wait
-    raw = headers.get("Retry-After")
-    if raw:
+def _retry(operation, label, retries, partial=None):
+    def size():
+        return partial.stat().st_size if partial and partial.exists() else 0
+
+    high_water = failures = 0
+    while True:
+        offset = size()
         try:
-            return max(1.0, min(float(raw.strip()), 60.0))
-        except ValueError:
-            pass
-    return default_wait
-
-
-def _parse_content_range_total(header_val: str | None) -> int:
-    if not header_val or "/" not in header_val:
-        return 0
-    tail = header_val.rsplit("/", 1)[-1].strip()
-    return int(tail) if tail.isdigit() else 0
+            return operation(offset)
+        except (OSError, http.client.HTTPException) as exc:
+            code = getattr(exc, "code", None)
+            headers = getattr(exc, "headers", None) or {}
+            if partial is None and code == 403 and (
+                headers.get("X-RateLimit-Remaining") == "0" or "rate limit" in str(exc.reason).lower()
+            ):
+                raise RuntimeError(f"GitHub API rate limit exceeded (HTTP 403) {label}. "
+                                   "Set GH_TOKEN/GITHUB_TOKEN or pass --tag directly.") from exc
+            restart = code == 416 and offset
+            if restart:
+                partial.unlink(missing_ok=True)
+            elif code and 400 <= code < 500 and code != 429:
+                raise
+            # Count only new bytes, even across repeated 416 restarts.
+            current = size()
+            if current > max(high_water, offset):
+                high_water, failures = current, 0
+                time.sleep(DOWNLOAD_RESUME_DELAY_SEC)
+                continue
+            failures += 1
+            if failures >= retries:
+                raise
+            if not restart:
+                try:
+                    wait = max(1, min(float(headers.get("Retry-After", "")), 60))
+                except (ValueError, TypeError):
+                    wait = min(2**failures, 15)
+                print(f"    Retry {failures}/{retries - 1} {label} after {wait:g}s ({exc})", file=sys.stderr)
+                time.sleep(wait)
 
 
 def fetch_json_with_retry(url: str) -> object:
@@ -114,36 +136,10 @@ def fetch_json_with_retry(url: str) -> object:
     if token and url.startswith("https://api.github.com/"):
         headers["Authorization"] = f"Bearer {token}"
 
-    last_err: Exception | None = None
-    for attempt in range(1, DOWNLOAD_RETRIES + 1):
-        req = urllib.request.Request(url, headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            if e.code == 403 and (
-                (e.headers and e.headers.get("X-RateLimit-Remaining") == "0")
-                or "rate limit" in str(e.reason or "").lower()
-            ):
-                raise RuntimeError(
-                    f"GitHub API rate limit exceeded (HTTP 403) for {url}. "
-                    "Set GH_TOKEN/GITHUB_TOKEN or pass --tag directly."
-                ) from e
-            if 400 <= e.code < 500 and e.code != 429:
-                raise
-            last_err = e
-            if attempt < DOWNLOAD_RETRIES:
-                wait = _retry_after_seconds(e.headers, float(min(2**attempt, 15)))
-                print(f"    Retry {attempt}/{DOWNLOAD_RETRIES - 1} fetching {url} after {wait:g}s ({e})", file=sys.stderr)
-                time.sleep(wait)
-        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
-            last_err = e
-            if attempt < DOWNLOAD_RETRIES:
-                wait = min(2**attempt, 15)
-                print(f"    Retry {attempt}/{DOWNLOAD_RETRIES - 1} fetching {url} after {wait}s ({e})", file=sys.stderr)
-                time.sleep(wait)
-    assert last_err is not None
-    raise last_err
+    def fetch(_):
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    return _retry(fetch, f"fetching {url}", DOWNLOAD_RETRIES)
 
 
 def fetch_remote_index(repo: str) -> dict | None:
@@ -210,117 +206,70 @@ def resolve_latest_tags_by_module(
             if not tag.startswith(MODULE_DELTA_PREFIX[module]):
                 continue
             manifest = fetch_release_manifest(repo, tag)
-            if manifest.get("base_tag") == base:
-                candidates.append(manifest)
-            elif not manifest.get("base_tag"):
+            if manifest["tag"] != tag:
+                raise RuntimeError(f"Manifest tag mismatch for {tag}")
+            if not manifest.get("base_tag"):
                 raise RuntimeError(f"Legacy delta {tag} lacks base_tag; pass --tag explicitly")
-        explicit = [m for m in candidates if m.get("parent_tag")]
-        if explicit and len(explicit) != len(candidates):
-            raise RuntimeError("Mixed implicit and explicit delta dependencies; use catalog/releases.json")
+            if manifest["base_tag"] != base:
+                continue
+            if not manifest.get("parent_tag"):
+                # A single unsequenced v1 can start a chain only when every
+                # successor explicitly confirms the preceding tag and sequence.
+                if manifest.get("schema_version", 1) != 1 or "sequence" in manifest:
+                    raise RuntimeError(f"Incomplete delta dependency at {tag}")
+                manifest = dict(manifest, parent_tag=base, sequence=1)
+            if type(manifest.get("sequence")) is not int:
+                raise RuntimeError(f"Missing delta sequence at {tag}")
+            candidates.append(manifest)
         previous = base
-        if explicit:
-            for manifest in sorted(explicit, key=lambda m: m["sequence"]):
-                expected = len([t for mod, t in resolved if mod == module])
-                if manifest["parent_tag"] != previous or manifest["sequence"] != expected:
-                    raise RuntimeError(f"Broken delta dependency at {manifest['tag']}")
-                resolved.append((module, manifest["tag"]))
-                RELEASE_ENTRIES[manifest["tag"]] = manifest
-                previous = manifest["tag"]
-        else:
-            if len(candidates) > 1:
-                raise RuntimeError("Multiple v1 deltas lack parent/sequence; pass --tag explicitly")
-            for manifest in candidates:
-                resolved.append((module, manifest["tag"]))
-                RELEASE_ENTRIES[manifest["tag"]] = dict(manifest, parent_tag=base, sequence=1)
+        for position, manifest in enumerate(sorted(candidates, key=lambda m: m["sequence"]), 1):
+            if manifest["parent_tag"] != previous or manifest["sequence"] != position:
+                raise RuntimeError(f"Broken delta dependency at {manifest['tag']}")
+            previous = manifest["tag"]
+            resolved.append((module, previous))
+            RELEASE_ENTRIES[previous] = manifest
     return resolved
 
 
 def download_file(url: str, dest: Path, retries: int = DOWNLOAD_RETRIES) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    last_err: Exception | None = None
-    consecutive_failures = 0
-    high_water = tmp.stat().st_size if tmp.exists() else 0
 
-    while consecutive_failures < retries:
-        existing = tmp.stat().st_size if tmp.exists() else 0
-        written = existing
-        total = 0
-        retry_after_headers = None
+    def download(offset):
         headers = {"User-Agent": USER_AGENT}
-        if existing > 0:
-            headers["Range"] = f"bytes={existing}-"
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=DOWNLOAD_TIMEOUT_SEC) as resp:
+            length = resp.headers.get("Content-Length")
+            if length is not None and not re.fullmatch("[0-9]{1,19}", length.strip()):
+                raise OSError("Invalid Content-Length")
+            total = limit = int(length) if length is not None else None
+            if getattr(resp, "status", 200) == 206:
+                span = resp.headers.get("Content-Range", "")
+                match = re.fullmatch(r"bytes ([0-9]{1,19})-([0-9]{1,19})/([0-9]{1,19})", span.strip(), re.I)
+                if not match:
+                    raise OSError(f"Invalid Content-Range: {span}")
+                start, end, total = map(int, match.groups())
+                if start != offset or not start <= end < total or limit not in (None, end - start + 1):
+                    raise OSError(f"Inconsistent Content-Range: {span}")
+                limit = end + 1
+            else:
+                offset = 0
+            with tmp.open("ab" if offset else "wb") as fh:
+                while chunk := resp.read(DOWNLOAD_CHUNK_BYTES):
+                    offset += len(chunk)
+                    if limit is not None and offset > limit:
+                        raise OSError("Download exceeds declared response length")
+                    fh.write(chunk)
+            if total is not None and offset != total:
+                raise OSError(f"Incomplete download ({offset}/{total} bytes)")
+        os.replace(tmp, dest)
 
-        req = urllib.request.Request(url, headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT_SEC) as resp:
-                status = getattr(resp, "status", 200)
-                if existing > 0 and status == 206:
-                    mode = "ab"
-                    total = _parse_content_range_total(resp.headers.get("Content-Range"))
-                    if total == 0:
-                        content_len = int(resp.headers.get("Content-Length") or 0)
-                        total = existing + content_len if content_len > 0 else 0
-                else:
-                    mode = "wb"
-                    written = 0
-                    total = int(resp.headers.get("Content-Length") or 0)
-
-                with tmp.open(mode) as fh:
-                    while True:
-                        chunk = resp.read(DOWNLOAD_CHUNK_BYTES)
-                        if not chunk:
-                            break
-                        fh.write(chunk)
-                        written += len(chunk)
-
-                if total > 0 and written < total:
-                    raise OSError(f"Incomplete download ({written}/{total} bytes)")
-            os.replace(tmp, dest)
-            return
-        except urllib.error.HTTPError as e:
-            if e.code == 416 and existing > 0:
-                tmp.unlink(missing_ok=True)
-                high_water = 0
-                consecutive_failures += 1
-                continue
-            if 400 <= e.code < 500 and e.code != 429:
-                raise
-            last_err = e
-            retry_after_headers = e.headers
-        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
-            last_err = e
-
-        current_size = tmp.stat().st_size if tmp.exists() else 0
-        if current_size > high_water:
-            high_water = current_size
-            consecutive_failures = 0
-            time.sleep(DOWNLOAD_RESUME_DELAY_SEC)
-        else:
-            consecutive_failures += 1
-            if consecutive_failures < retries:
-                wait = _retry_after_seconds(retry_after_headers, float(min(2**consecutive_failures, 15)))
-                print(f"    Retry {consecutive_failures}/{retries - 1} downloading {dest.name} after {wait:g}s ({last_err})", file=sys.stderr)
-                time.sleep(wait)
-
-    assert last_err is not None
-    raise last_err
+    _retry(download, f"downloading {dest.name}", retries, tmp)
 
 
-def parse_checksums(sums_path: Path) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for line in sums_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        parts = line.split(None, 1)
-        if len(parts) == 2:
-            result[parts[1].lstrip("*")] = parts[0].lower()
-    return result
-
-
-def verify_file(path: Path, expected_sha256: str) -> None:
-    actual = sha256_file(path)
+def verify_file(path: Path, expected_sha256: str, *, digest=None) -> None:
+    actual = digest or sha256_file(path)
     if actual.lower() != expected_sha256.lower():
         raise RuntimeError(f"SHA-256 mismatch for {path.name}: expected {expected_sha256}, got {actual}")
 
@@ -332,62 +281,76 @@ def select_assets(
     modules: list[str] | None,
     tiers: list[str] | None = None,
 ) -> list[dict]:
-    selected: list[dict] = []
-    for asset in manifest.get("assets", []):
-        if modules and asset.get("module") not in modules:
-            continue
-        if groups and asset.get("group") not in ("_meta", *groups):
-            continue
-        tier = asset.get("tier", "light")
-        kind = asset.get("kind", "")
-        if tiers is not None:
-            if tier not in tiers:
-                continue
-        elif preset == "db":
-            if kind != "sqlite-db":
-                continue
-        elif preset == "light":
-            if tier != "light":
-                continue
-        elif preset == "media":
-            if tier not in ("light", "images"):
-                continue
-        elif preset == "raw":
-            if tier not in ("light", "raw", "full"):
-                continue
-        elif preset != "full":
-            raise ValueError(f"Unknown preset: {preset}")
-        selected.append(asset)
-    return selected
+    if tiers is None and preset not in PRESETS:
+        raise ValueError(f"Unknown preset: {preset}")
+    allowed = set(tiers) if tiers is not None else PRESETS[preset]
+    return [a for a in manifest.get("assets", [])
+            if (not modules or a.get("module") in modules)
+            and (not groups or a.get("group") == "_meta" or a.get("group") in groups)
+            and (a.get("tier", "light") in allowed or ("db" in allowed and a.get("kind") == "sqlite-db"))]
 
 
-def safe_extract_tar_gz(archive_path: Path, dest_dir: Path) -> tuple[int, list[str]]:
-    dest_resolved = dest_dir.resolve()
-    extracted = 0
-    extracted_paths: list[str] = []
-    with tarfile.open(archive_path, "r:gz") as tf:
-        members = tf.getmembers()
-        for m in members:
-            if m.issym() or m.islnk() or m.isdev():
-                raise RuntimeError(f"Unsafe link/device member '{m.name}' in {archive_path.name}")
-            norm = m.name.replace("\\", "/")
-            if norm.startswith("/") or ":" in norm or ".." in norm.split("/"):
-                raise RuntimeError(f"Path traversal detected for member '{m.name}' in {archive_path.name}")
-            target = (dest_resolved / norm).resolve()
-            if dest_resolved != target and dest_resolved not in target.parents:
-                raise RuntimeError(f"Path traversal detected for member '{m.name}' in {archive_path.name}")
-            if m.isfile():
-                extracted += 1
-                extracted_paths.append(norm)
-        if sys.version_info >= (3, 12):
-            tf.extractall(path=dest_resolved, filter="data")
+def restore_scope(preset, tiers=None):
+    selected = PRESETS.get(preset, set()) if tiers is None else set(tiers)
+    return selected | ({"db"} if "light" in selected else set())
+
+
+def check_write_target(path: Path) -> bool:
+    """Reject aliases and report whether a regular file already exists."""
+    if path.resolve() != path:
+        raise RuntimeError(f"Linked restore target: {path}")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if stat.S_ISLNK(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink > 1):
+        raise RuntimeError(f"Linked restore target: {path}")
+    return stat.S_ISREG(info.st_mode)
+
+
+def asset_owns_path(asset, name, delta):
+    module, group = asset["module"], asset["group"]
+    if asset["kind"] == "sqlite-db":
+        if delta:
+            return name.startswith("data/db/deltas/") and name.endswith(".db")
+        return name == main_database_path(Path(), module).as_posix()
+    if group not in GROUPS:
+        return False
+    folder = {"asr": "transcripts", "polished": "polished", "archive": "archive/" + GROUP_PLATFORMS[group]}
+    return name.startswith(f"data/{folder[module]}/{group}/")
+
+
+def checked_members(tf, root, asset=None, delta=False):
+    paths = []
+    for member in tf.getmembers():
+        name = member.name.replace("\\", "/")
+        if not (member.isfile() or member.isdir()):
+            raise RuntimeError(f"Unsafe link/device member '{name}' in {tf.name}")
+        if name.startswith("/") or ":" in name or ".." in name.split("/"):
+            raise RuntimeError(f"Path traversal detected for member '{name}' in {tf.name}")
+        check_write_target(root / name)
+        if member.isfile():
+            if asset and not asset_owns_path(asset, name, delta):
+                raise ValueError(f"Asset {asset['name']} does not own path {name}")
+            paths.append(name)
+    return paths
+
+
+def safe_extract_tar_gz(archive_path: Path, dest_dir: Path, *, prepared=None) -> tuple[int, list[str]]:
+    root = dest_dir.resolve()
+    with ExitStack() as resources:
+        if prepared is None:
+            tf = resources.enter_context(tarfile.open(archive_path, "r:gz"))
+            paths = checked_members(tf, root)
         else:
-            tf.extractall(path=dest_resolved, members=members)
-    return extracted, extracted_paths
+            tf, paths = prepared
+        options = {"filter": "data"} if sys.version_info >= (3, 12) else {}
+        tf.extractall(path=root, **options)
+        return len(paths), paths
 
 
-def _columns(connection: sqlite3.Connection, table: str) -> list[str]:
-    return [row[1] for row in connection.execute(f'PRAGMA table_info("{table}")')]
+def _columns(connection: sqlite3.Connection, table: str, schema="main") -> list[str]:
+    return [row[1] for row in connection.execute(f'PRAGMA {schema}.table_info("{table}")')]
 
 
 def validate_sqlite(path: Path, module: str, db_schema_version: int = 1) -> None:
@@ -402,20 +365,10 @@ def validate_sqlite(path: Path, module: str, db_schema_version: int = 1) -> None
             required = {"polished_documents": {"source_group", "video_id", "polished_md_path"}}
         else:
             required = {"videos": {"target_id", "video_id"}, "comments": {"target_id", "carrier_kind", "oid", "rpid"}}
+        schema = checked_schema(con)
         for table, columns in required.items():
-            if not columns.issubset(_columns(con, table)):
+            if not columns.issubset(schema.get(table, ())):
                 raise ValueError(f"Unsupported database schema: {table}")
-        for (table,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
-            escaped = table.replace('"', '""')
-            for group_column in ("source_group", "target_id"):
-                if group_column not in _columns(con, escaped):
-                    continue
-                if table == "pipeline_runs" and group_column == "source_group":
-                    query = f'SELECT 1 FROM "{escaped}" WHERE "{group_column}" IS NOT NULL AND "{group_column}" NOT IN (?,?) LIMIT 1'
-                else:
-                    query = f'SELECT 1 FROM "{escaped}" WHERE "{group_column}" IS NULL OR "{group_column}" NOT IN (?,?) LIMIT 1'
-                if con.execute(query, tuple(sorted(GROUPS))).fetchone():
-                    raise ValueError(f"Unexpected creator in database table: {table}")
 
 
 def _comment_carriers(changes: list[dict] | None) -> set[tuple[str, str, str]]:
@@ -435,11 +388,85 @@ def main_database_path(dest_dir: Path, module: str) -> Path:
 
 
 def require_main_database(dest_dir: Path, module: str, db_schema_version: int = 1) -> Path:
-    path = main_database_path(dest_dir, module)
-    if not path.is_file():
+    path = main_database_path(dest_dir.resolve(), module)
+    if not check_write_target(path):
         raise RuntimeError(f"Required main database missing: {path}; restore the matching baseline first")
     validate_sqlite(path, module, db_schema_version)
     return path
+
+
+MERGE_TABLES = {
+    "asr": {"media_items": "source_group,video_id"},
+    "polished": {"polished_documents": "source_group,video_id"},
+    "archive": {
+        "profiles": "target_id", "profile_snapshots": None,
+        **{table: f"target_id,{key}" for table, (_, key, _) in PARENTS.items()},
+        "comments": "target_id,carrier_kind,oid,rpid", "favorites": "target_id,media_id",
+        "favorite_items": "target_id,media_id,bvid", "search_fts": None,
+    },
+}
+FILE_COLUMNS = {"media_items": ("txt_path", "srt_path", "json_path"),
+                "polished_documents": ("polished_md_path",)}
+
+
+def clear_archive_carriers(db, changes, groups):
+    carriers = _comment_carriers(changes) or set(
+        db.execute("SELECT DISTINCT target_id,carrier_kind,oid FROM incoming.comments"))
+    if groups:
+        carriers = {key for key in carriers if key[0] in groups}
+    db.executemany("DELETE FROM main.comments WHERE target_id=? AND carrier_kind=? AND oid=?", carriers)
+    if not _columns(db, "search_fts"):
+        return
+
+    # Include incoming exact keys in the same scan that removes stale subtitles
+    # and emptied comment threads. Identity columns are unindexed in FTS5.
+    documents, ambiguous = set(), set()
+    if _columns(db, "search_fts", "incoming"):
+        documents.update(row for row in db.execute("SELECT target_id,kind,item_id FROM incoming.search_fts")
+                         if not groups or row[0] in groups)
+    for table, (kind, column, _) in PARENTS.items():
+        if _columns(db, table, "incoming"):
+            for group, key in db.execute(f"SELECT target_id,{column} FROM incoming.{table}"):
+                if not groups or group in groups:
+                    documents.add((group, kind, key))
+                    if kind == "video":
+                        documents.add((group, "subtitle", key))
+    prefixes = {(group, f"{kind}:{oid}") for group, kind, oid in carriers}
+
+    def replaced(group, kind, item):
+        exact = (group, kind, item) in documents
+        if kind not in ("comment", "comments") or not isinstance(item, str):
+            return exact
+        if item.count(":") == 2:
+            return exact or (group, item.rpartition(":")[0]) in prefixes
+        if exact or any((group, item[:i]) in prefixes for i, ch in enumerate(item) if ch == ":"):
+            ambiguous.add((group, item))
+            return True
+        return False
+
+    if documents or prefixes:
+        db.create_function("replaced", 3, replaced)
+        db.execute("DELETE FROM main.search_fts WHERE replaced(target_id,kind,item_id)")
+    return ambiguous
+
+
+def repair_comment_keys(db, keys):
+    # Distinct (oid, rpid) pairs can encode the same item_id. Derive every hit
+    # for those keys from the merged rows, including duplicate bodies.
+    db.execute("CREATE TEMP TABLE affected(g TEXT, item TEXT, PRIMARY KEY(g,item)) WITHOUT ROWID")
+    db.executemany("INSERT INTO affected VALUES (?,?)", keys)
+    db.execute("""DELETE FROM main.search_fts WHERE kind IN ('comment','comments')
+                  AND (target_id,item_id) IN (SELECT * FROM affected)""")
+    projection = ",".join(COMMENT_FTS[c] for c in _columns(db, "search_fts"))
+    db.execute(f"""INSERT INTO main.search_fts SELECT {projection} FROM main.comments
+                   WHERE (target_id,{COMMENT_FTS['item_id']}) IN (SELECT * FROM affected)""")
+
+
+def file_references(db, table, columns, where="", params=()):
+    for row in db.execute(f'SELECT {columns} FROM main."{table}" {where}', params):
+        for value in row:
+            if value:
+                yield Path(str(value).replace("\\", "/"))
 
 
 def merge_delta_sqlite_db(
@@ -449,143 +476,74 @@ def merge_delta_sqlite_db(
     changes: list[dict] | None = None,
     groups: list[str] | None = None,
     db_schema_version: int = 1,
+    *, removed=None,
 ) -> str:
     """Apply an entire DB delta in one transaction; errors roll back cleanly."""
     delta_path = dest_dir / delta_rel
     validate_sqlite(delta_path, module, db_schema_version)
     base_path = require_main_database(dest_dir, module, db_schema_version)
-    source = sqlite3.connect(f"{delta_path.resolve().as_uri()}?mode=ro", uri=True)
-    target = None
-    try:
-        target = sqlite3.connect(f"{base_path.resolve().as_uri()}?mode=rw", uri=True)
-        target.execute("BEGIN IMMEDIATE")
-        if module == "asr":
-            tables = ("media_items",)
-        elif module == "polished":
-            tables = ("polished_documents",)
-        else:
-            tables = (
-                "profiles", "profile_snapshots", "videos", "dynamics",
-                "articles", "comments", "favorites", "favorite_items", "search_fts",
-            )
-        if module == "archive":
-            if _columns(target, "search_fts"):
-                for entity_table, item_column, entity_kinds in (
-                    ("videos", "video_id", ("video", "subtitle")),
-                    ("dynamics", "dynamic_id", ("dynamic",)),
-                    ("articles", "cv_id", ("article",)),
-                ):
-                    if not _columns(source, entity_table):
-                        continue
-                    for group, item_id in source.execute(f"SELECT target_id,{item_column} FROM {entity_table}"):
-                        if groups and group not in groups:
-                            continue
-                        for entity_kind in entity_kinds:
-                            target.execute(
-                                "DELETE FROM search_fts WHERE target_id=? AND kind=? AND item_id=?",
-                                (group, entity_kind, item_id),
-                            )
-            carriers = _comment_carriers(changes) or set(
-                source.execute("SELECT DISTINCT target_id,carrier_kind,oid FROM comments")
-            )
-            for group, kind, oid in carriers:
-                if groups and group not in groups:
-                    continue
-                if _columns(target, "search_fts"):
-                    prefix = f"{kind}:{oid}:"
-                    target.execute(
-                        "DELETE FROM search_fts WHERE target_id=? AND kind IN ('comment','comments') AND substr(item_id,1,?)=?",
-                        (group, len(prefix), prefix),
-                    )
-                target.execute(
-                    "DELETE FROM comments WHERE target_id=? AND carrier_kind=? AND oid=?",
-                    (group, kind, oid),
-                )
-
-        keys = {
-            "media_items": ("source_group", "video_id"),
-            "polished_documents": ("source_group", "video_id"),
-            "videos": ("target_id", "video_id"),
-            "dynamics": ("target_id", "dynamic_id"),
-            "articles": ("target_id", "cv_id"),
-            "comments": ("target_id", "carrier_kind", "oid", "rpid"),
-            "profiles": ("target_id",),
-            "favorites": ("target_id", "media_id"),
-            "favorite_items": ("target_id", "media_id", "bvid"),
-            "search_fts": ("target_id", "kind", "item_id"),
-        }
-        path_columns_by_table = {
-            "media_items": ("txt_path", "srt_path", "json_path"),
-            "polished_documents": ("polished_md_path",),
-        }
-        superseded_by_table: dict[str, set[str]] = {}
-        counts = []
-        for table in tables:
-            scols, dcols = _columns(source, table), _columns(target, table)
-            if not scols:
+    counts = []
+    obsolete = set()
+    with closing(sqlite3.connect(base_path.as_uri() + "?mode=rw", uri=True)) as db:
+        db.execute("ATTACH DATABASE ? AS incoming", (delta_path.resolve().as_uri() + "?mode=ro",))
+        db.execute("BEGIN IMMEDIATE")
+        ambiguous = clear_archive_carriers(db, changes, groups) if module == "archive" else None
+        for table, identity in MERGE_TABLES[module].items():
+            columns = _columns(db, table, "incoming")
+            if not columns:
                 continue
-            if not dcols or set(scols) != set(dcols):
+            if set(columns) != set(_columns(db, table)):
                 raise ValueError(f"Incompatible delta/base columns: {table}")
-            columns = [c for c in scols if c != "id"]
-            rows = source.execute(f'SELECT {",".join(columns)} FROM "{table}"').fetchall()
-            group_col = "source_group" if table in ("media_items", "polished_documents") else "target_id"
-            if groups and group_col in columns:
-                rows = [r for r in rows if r[columns.index(group_col)] in groups]
-            identity = keys.get(table)
-            path_cols = [c for c in path_columns_by_table.get(table, ()) if c in columns]
-            if identity and all(col in columns for col in identity):
-                idx = [columns.index(col) for col in identity]
-                where = " AND ".join(f'"{col}"=?' for col in identity)
-                for row in rows:
-                    key_vals = [row[i] for i in idx]
-                    if path_cols:
-                        old_rows = target.execute(
-                            f'SELECT {",".join(path_cols)} FROM "{table}" WHERE {where}',
-                            key_vals,
-                        ).fetchall()
-                        for old_row in old_rows:
-                            for val in old_row:
-                                if val:
-                                    superseded_by_table.setdefault(table, set()).add(str(val).replace("\\", "/"))
-                    target.execute(f'DELETE FROM "{table}" WHERE {where}', key_vals)
-            placeholders = ",".join("?" for _ in columns)
-            if rows:
-                target.executemany(
-                    f'INSERT OR REPLACE INTO "{table}" ({",".join(columns)}) VALUES ({placeholders})',
-                    rows,
-                )
-            counts.append(f"{table}={len(rows)}")
-        target.commit()
-
-        # Remove superseded files on disk that are no longer referenced by any DB row.
-        data_root = (dest_dir / "data").resolve()
-        for table, candidate_paths in superseded_by_table.items():
-            path_cols = [c for c in path_columns_by_table.get(table, ()) if c in _columns(target, table)]
-            if not path_cols or not candidate_paths:
+            names = ",".join('"' + c.replace('"', '""') + '"' for c in columns if c != "id")
+            source = f'FROM incoming."{table}" NOT INDEXED'
+            params = ()
+            if groups:
+                group_col = "source_group" if table in FILE_COLUMNS else "target_id"
+                source += f" WHERE {group_col} IN ({','.join('?' for _ in groups)})"
+                params = tuple(groups)
+            # Even an empty INSERT ... SELECT can add a sqlite_sequence row.
+            if not db.execute(f"SELECT 1 {source} LIMIT 1", params).fetchone():
+                counts.append(f"{table}=0")
                 continue
-            still_referenced: set[str] = set()
-            for ref_row in target.execute(f'SELECT {",".join(path_cols)} FROM "{table}"'):
-                for val in ref_row:
-                    if val:
-                        still_referenced.add(str(val).replace("\\", "/"))
-            for rel_p in sorted(candidate_paths - still_referenced):
-                if not rel_p.startswith("data/") or ".." in rel_p.split("/"):
-                    continue
-                fp = (dest_dir / rel_p).resolve()
-                if fp != data_root and data_root in fp.parents and fp.is_file() and not fp.is_symlink():
-                    fp.unlink(missing_ok=True)
-        return f"Merged delta DB -> {base_path.name} ({', '.join(counts)})"
-    except Exception:
-        if target is not None and target.in_transaction:
-            target.rollback()
-        raise
-    finally:
-        source.close()
-        if target is not None:
-            target.close()
+            paths = None
+            if identity and set(identity.split(",")).issubset(columns):
+                where = f"WHERE ({identity}) IN (SELECT {identity} {source})"
+                paths = ",".join(c for c in FILE_COLUMNS.get(table, ()) if c in columns)
+                if paths:
+                    obsolete.update(file_references(db, table, paths, where, params))
+                db.execute(f'DELETE FROM main."{table}" {where}', params)
+            inserted = db.execute(f'INSERT OR REPLACE INTO main."{table}" ({names}) SELECT {names} {source}', params)
+            counts.append(f"{table}={inserted.rowcount}")
+            if paths and obsolete:
+                obsolete.difference_update(file_references(db, table, paths))
+        if ambiguous:
+            repair_comment_keys(db, ambiguous)
+        db.commit()  # Closing an uncommitted connection rolls back the complete batch.
+
+    # A stale transcript reference must never delete a database or a different stream.
+    root = dest_dir.resolve()
+    owned = Path("data", "transcripts" if module == "asr" else "polished")
+    for relative in sorted(obsolete):
+        if relative.parent != Path("data") and owned not in relative.parents:
+            continue
+        path = root / relative
+        if ".." not in relative.parts and path.resolve() == path and path.is_file():
+            path.unlink(missing_ok=True)
+            if removed is not None:
+                removed.add(relative)
+    return f"Merged delta DB -> {base_path.name} ({', '.join(counts)})"
 
 
-def restore_single_release(
+def restore_to_destination(dest_dir: Path):
+    return exclusive_lock(Path(dest_dir).resolve() / ".weimingzi-restore.lock", "restore")
+
+
+def restore_single_release(*, dest_dir: Path, list_only: bool, **options) -> RestoreResult:
+    with nullcontext() if list_only else restore_to_destination(dest_dir):
+        return _restore_single_release_locked(dest_dir=dest_dir, list_only=list_only, **options)
+
+
+def _restore_single_release_locked(
     *,
     repo: str,
     tag: str,
@@ -598,35 +556,36 @@ def restore_single_release(
     online: bool,
     skip_verify: bool,
     list_only: bool,
+    staged: bool = False, check_rows=None,
 ) -> RestoreResult:
     if groups and not set(groups).issubset(GROUPS):
         raise ValueError("Unknown creator group")
     dest_dir = Path(dest_dir).resolve()
-    base_url = f"https://github.com/{repo}/releases/download/{tag}" if online else None
+
+    def local(name):
+        path = work_dir / name
+        if online and not path.is_file():
+            download_file(f"https://github.com/{repo}/releases/download/{tag}/{name}", path)
+        return path
 
     if online:
         work_dir.mkdir(parents=True, exist_ok=True)
         print(f"Fetching manifest for {repo}@{tag}...")
-        for meta_name in ("MANIFEST.json", "SHA256SUMS.txt"):
-            meta_path = work_dir / meta_name
-            if not meta_path.is_file():
-                download_file(f"{base_url}/{meta_name}", meta_path)
-
-    manifest_path = work_dir / "MANIFEST.json"
-    sums_path = work_dir / "SHA256SUMS.txt"
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"Missing MANIFEST.json in {work_dir}")
-
+    manifest_path, sums_path = local("MANIFEST.json"), local("SHA256SUMS.txt")
     checksums = parse_checksums(sums_path) if sums_path.is_file() else {}
+    raw_manifest = manifest_path.read_bytes()
+    digest = hashlib.sha256(raw_manifest).hexdigest()
     if not skip_verify and "MANIFEST.json" in checksums:
-        verify_file(manifest_path, checksums["MANIFEST.json"])
+        verify_file(manifest_path, checksums["MANIFEST.json"], digest=digest)
 
-    manifest = validate_manifest(json.loads(manifest_path.read_text(encoding="utf-8")))
+    manifest = validate_manifest(json.loads(raw_manifest.decode("utf-8")))
     actual_tag = manifest["tag"]
     if online and actual_tag != tag:
         raise ValueError(f"Manifest tag mismatch: {actual_tag} != {tag}")
-    if tag in MANIFEST_PINS:
-        verify_file(manifest_path, MANIFEST_PINS[tag])
+    # A local staging directory is independent of any earlier online lookup.
+    staged = staged and not online
+    if not staged and actual_tag in MANIFEST_PINS:
+        verify_file(manifest_path, MANIFEST_PINS[actual_tag], digest=digest)
 
     assets = select_assets(manifest, preset, groups, modules, tiers)
     if not assets:
@@ -636,14 +595,15 @@ def restore_single_release(
         if manifest.get("assets") or manifest.get("release_type") != "delta":
             return RestoreResult(0, 0, "no_match")
 
-    total_arch = sum(a["archive_bytes"] for a in assets)
-    total_raw = sum(a["raw_bytes"] for a in assets)
-    print(
-        f"[{actual_tag}] Matched {len(assets)} asset(s) for preset='{preset}' "
-        f"(archive={format_size(total_arch)}, extracted={format_size(total_raw)}):"
-    )
-    for a in assets:
-        print(f"  - {a['name']} [{a['tier']}/{a['kind']}] ({format_size(a['archive_bytes'])}, {a['files']} files)")
+    if not staged:
+        total_arch = sum(a["archive_bytes"] for a in assets)
+        total_raw = sum(a["raw_bytes"] for a in assets)
+        print(
+            f"[{actual_tag}] Matched {len(assets)} asset(s) for preset='{preset}' "
+            f"(archive={format_size(total_arch)}, extracted={format_size(total_raw)}):"
+        )
+        for a in assets:
+            print(f"  - {a['name']} [{a['tier']}/{a['kind']}] ({format_size(a['archive_bytes'])}, {a['files']} files)")
 
     if list_only:
         return RestoreResult(len(assets), 0, "listed")
@@ -652,77 +612,118 @@ def restore_single_release(
     state_path = dest_dir / ".weimingzi-restore.json"
     state = load_restore_state(state_path)
 
-    entry = RELEASE_ENTRIES.get(tag, {})
+    entry = {} if staged else RELEASE_ENTRIES.get(actual_tag, {})
     dependency = manifest.get("parent_tag") or entry.get("parent_tag") or manifest.get("base_tag")
     is_delta = manifest.get("release_type") == "delta"
-    standalone = False
-    if is_delta:
-        parent_applied = dependency in state.get("releases", {}) if dependency else False
-        if not parent_applied:
-            if not online:
-                standalone = True
-            else:
-                raise RuntimeError(
-                    f"Delta {actual_tag} requires parent release {dependency} to be restored first"
-                )
+    db_schema_version = manifest.get("db_schema_version", 1)
+    releases = state["releases"]
+    payloads = state.setdefault("payloads", {})
+    if releases.get(actual_tag, {}).get("manifest_sha256", digest) != digest:
+        raise ValueError(f"Cannot replace immutable release {actual_tag}")
+    if tiers is not None:
+        requested = set(tiers)
+        preset = next((name for name, values in PRESETS.items() if values == requested), "custom")
+    stream = actual_tag.split("-", 1)[0]
+    sequence = manifest.get("sequence", entry.get("sequence", 1 if dependency else 0))
+    current = dict(manifest_sha256=digest, base_tag=manifest.get("base_tag"),
+                   parent_tag=dependency, sequence=sequence, db_schema_version=db_schema_version)
+    standalone = is_delta and dependency not in releases
+    if standalone and (online or any(t.startswith(stream + "-") for t in releases)):
+        raise RuntimeError(f"Delta {actual_tag} requires parent release {dependency} to be restored first")
+    if is_delta and not standalone:
+        chain = [dict(record, tag=tag) for tag, record in releases.items() if tag.startswith(stream + "-")]
+        if type(sequence) is not int or any(type(r.get("sequence", 0)) is not int for r in chain):
+            raise ValueError("Invalid restore dependency sequence")
+        chain.sort(key=lambda r: r.get("sequence", 0))
+        validate_release_chain(stream, chain)
+        ancestors = chain[:sequence]
+        validate_release_chain(stream, [*ancestors, dict(current, tag=actual_tag)])
+        scope = restore_scope(preset, tiers)
+        for record in ancestors:
+            mode = record.get("preset")
+            inherited = restore_scope(mode, record.get("tiers") if mode == "custom" else None)
+            if not set(groups or GROUPS).issubset(record.get("groups", [])) or not scope.issubset(inherited):
+                raise ValueError(f"Ancestor restore scope is insufficient for {actual_tag}")
+            # Older states may lack inventories. Include files absent from SQL when recorded.
+            for group, tier, names in payloads.get(record["tag"], ()):
+                if tier in scope and (not groups or group in groups):
+                    for name in names:
+                        if not name.startswith("data/") or ".." in Path(name).parts or ":" in name:
+                            raise ValueError("Invalid restore inventory path")
+                        if not check_write_target(dest_dir / name):
+                            raise RuntimeError(f"Missing restored file: {name}")
 
-    changes: list[dict] | None = None
-    if manifest.get("changes"):
-        changes_name = manifest["changes"]["name"]
-        changes_path = work_dir / changes_name
-        if not changes_path.is_file() and base_url is not None:
-            download_file(f"{base_url}/{changes_name}", changes_path)
-        if changes_path.is_file():
-            if not skip_verify:
-                verify_file(changes_path, manifest["changes"]["sha256"])
-            changes = [json.loads(line) for line in changes_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-    total_files = 0
-    for asset in assets:
-        name = asset["name"]
-        arc_path = work_dir / name
-        expected_hash = asset["sha256"]
-        if checksums.get(name) and checksums[name] != expected_hash:
+    def payload(item):
+        name, expected = item["name"], item["sha256"].lower()
+        if checksums.get(name, expected) != expected:
             raise ValueError(f"Manifest/checksum mismatch for {name}")
-        if not arc_path.is_file():
-            if base_url is None:
-                raise FileNotFoundError(f"Missing local archive {arc_path}")
-            download_file(f"{base_url}/{name}", arc_path)
-        if not skip_verify:
-            verify_file(arc_path, expected_hash)
-        cnt, paths = safe_extract_tar_gz(arc_path, dest_dir)
-        total_files += cnt
-        if asset.get("kind") == "sqlite-db":
-            db_schema_version = manifest.get("db_schema_version", 1)
-            for rel in paths:
-                validate_sqlite(dest_dir / rel, asset["module"], db_schema_version)
-                if is_delta and not standalone:
-                    print(
-                        merge_delta_sqlite_db(
-                            rel,
-                            dest_dir,
-                            asset["module"],
-                            changes,
-                            groups,
-                            db_schema_version=db_schema_version,
-                        )
-                    )
+        return local(name)
 
+    changes = None
+    if manifest.get("changes"):
+        changes_path = payload(manifest["changes"])
+        raw_changes = changes_path.read_bytes()
+        if not skip_verify:
+            verify_file(changes_path, manifest["changes"]["sha256"], digest=hashlib.sha256(raw_changes).hexdigest())
+        changes = list(jsonl_records(raw_changes))
+        del raw_changes
+
+    # Use the same open file for hashing, member checks and extraction.
+    with ExitStack() as resources:
+        archives = []
+        for asset in assets:
+            path = payload(asset)
+            if not path.is_file():
+                raise FileNotFoundError(f"Missing local archive {path}")
+            handle = resources.enter_context(path.open("rb"))
+            if not skip_verify:
+                verify_file(path, asset["sha256"], digest=stream_fingerprint(handle)[0])
+                handle.seek(0)
+            tf = resources.enter_context(tarfile.open(path, "r:gz", fileobj=handle))
+            archives.append((tf, checked_members(tf, dest_dir, asset, is_delta)))
+
+        if not standalone:
+            if is_delta and (not assets or any(a["kind"] == "sqlite-db" for a in assets)):
+                require_main_database(dest_dir, stream, db_schema_version)
+            # A replay overwrites shared files. Revoke this step and its successors
+            # before extraction so interruption cannot leave a false completion.
+            affected = (stream,) if is_delta else manifest.get("modules", [stream])
+            obsolete = [t for t, r in releases.items() if t.split("-", 1)[0] in affected
+                        and (not is_delta or r.get("sequence", 0) >= sequence)]
+            if obsolete:
+                for t in obsolete:
+                    del releases[t]
+                    payloads.pop(t, None)
+                save_restore_state(state_path, state)
+
+        total_files = 0
+        inventory, removed = [], set()
+        for asset, prepared in zip(assets, archives):
+            cnt, paths = safe_extract_tar_gz(work_dir / asset["name"], dest_dir, prepared=prepared)
+            total_files += cnt
+            if asset.get("kind") == "sqlite-db":
+                for rel in paths:
+                    if is_delta and not standalone:
+                        print(merge_delta_sqlite_db(rel, dest_dir, asset["module"], changes, groups,
+                                                    db_schema_version=db_schema_version, removed=removed))
+                    else:
+                        validate_sqlite(dest_dir / rel, asset["module"], db_schema_version)
+            else:
+                inventory.append([asset["group"], asset["tier"], paths])
+
+    if staged and standalone and check_rows:
+        check_rows(dest_dir, manifest, changes)
     if not standalone:
-        if not is_delta:
-            # Replacing a stream's baseline clears older release records for that stream
-            for mod in manifest.get("modules", []):
-                for old_tag in [t for t in state["releases"] if t.startswith(mod + "-")]:
-                    state["releases"].pop(old_tag, None)
-        state["releases"][actual_tag] = {
-            "manifest_sha256": sha256_file(manifest_path),
+        if removed:
+            for prior in payloads.values():
+                for part in prior:
+                    part[2] = [name for name in part[2] if Path(name) not in removed]
+        payloads[actual_tag] = inventory
+        releases[actual_tag] = {
+            **current,
             "preset": preset,
-            "groups": sorted(groups) if groups else sorted(GROUPS),
+            "groups": sorted(groups or GROUPS),
             "tiers": sorted(tiers) if tiers else sorted({a["tier"] for a in assets} | ({"db"} if any(a["kind"] == "sqlite-db" for a in assets) else set())),
-            "base_tag": manifest.get("base_tag"),
-            "parent_tag": dependency,
-            "sequence": manifest.get("sequence", entry.get("sequence", 1 if dependency else 0)),
-            "db_schema_version": manifest.get("db_schema_version", 1),
             "applied_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         save_restore_state(state_path, state)
@@ -734,12 +735,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Download, verify, and restore weimingzi_archive release assets."
     )
-    parser.add_argument("--modules", nargs="+", choices=("all", "asr", "archive", "polished"), default=None)
+    parser.add_argument("--modules", nargs="+", choices=("all", *KNOWN_MODULES), default=None)
     parser.add_argument("--tag", default="latest", help="Release tag or 'latest' (default: latest).")
     parser.add_argument("--repo", default=DEFAULT_REPO, help=f"GitHub repository (default: {DEFAULT_REPO})")
     parser.add_argument("--src-dir", type=Path, default=None, help="Restore offline from a local release directory.")
     parser.add_argument("--dest", type=Path, default=REPO_ROOT, help=f"Destination root directory (default: {REPO_ROOT})")
-    parser.add_argument("--preset", choices=("light", "media", "raw", "full", "db"), default="light")
+    parser.add_argument("--preset", choices=tuple(PRESETS), default="light")
     parser.add_argument("--tiers", nargs="+", choices=("light", "images", "raw", "full"), default=None)
     parser.add_argument("--groups", nargs="+", help="Optional group filter, e.g. bili_23191782 yt_wujixuanshi")
     parser.add_argument("--cache-dir", type=Path, default=None, help="Keep downloaded release files in this directory.")
@@ -750,91 +751,45 @@ def main() -> int:
     args = parser.parse_args()
     dest_dir: Path = args.dest.resolve()
 
-    if args.modules is None or "all" in args.modules:
-        requested_modules = list(KNOWN_MODULES)
-        explicit_module_filter: list[str] | None = None
-    else:
-        requested_modules = [m for m in KNOWN_MODULES if m in args.modules]
-        explicit_module_filter = requested_modules
-
-    tmp_ctx = None
+    modules = None if not args.modules or "all" in args.modules else [m for m in KNOWN_MODULES if m in args.modules]
+    online = args.src_dir is None
     try:
-        if args.src_dir is not None:
-            if not args.src_dir.is_dir():
+        with ExitStack() as resources:
+            if not online and not args.src_dir.is_dir():
                 raise FileNotFoundError(f"Source directory not found: {args.src_dir}")
-            result = restore_single_release(
-                repo=args.repo,
-                tag=args.tag,
-                work_dir=args.src_dir,
-                dest_dir=dest_dir,
-                preset=args.preset,
-                groups=args.groups,
-                modules=explicit_module_filter,
-                tiers=args.tiers,
-                online=False,
-                skip_verify=args.skip_verify,
-                list_only=args.list,
-            )
-            if result.status in ("applied", "saved_only"):
-                label = "Delta saved only (incomplete restore)" if result.status == "saved_only" else "Restore complete"
-                print(
-                    f"{label}: {result.archive_count} archive(s), {result.extracted_file_count:,} file(s) "
-                    f"restored under {dest_dir / 'data'}"
-                )
-            return 1 if result.status == "no_match" else 0
-
-        if args.tag == "latest":
-            targets = resolve_latest_tags_by_module(args.repo, requested_modules, include_deltas=not args.no_deltas)
-        else:
+            if not args.list:
+                resources.enter_context(restore_to_destination(dest_dir))
             targets = [(None, args.tag)]
-
-        if args.cache_dir is not None:
-            base_cache = args.cache_dir
-            base_cache.mkdir(parents=True, exist_ok=True)
-        else:
-            tmp_ctx = tempfile.TemporaryDirectory(prefix="wmz_restore_")
-            base_cache = Path(tmp_ctx.name)
-
-        total_archives = 0
-        total_files = 0
-        applied = False
-        for mod_hint, tag in targets:
-            work_dir = base_cache / tag
-            mod_filter = [mod_hint] if mod_hint else explicit_module_filter
-            result = restore_single_release(
-                repo=args.repo,
-                tag=tag,
-                work_dir=work_dir,
-                dest_dir=dest_dir,
-                preset=args.preset,
-                groups=args.groups,
-                modules=mod_filter,
-                tiers=args.tiers,
-                online=True,
-                skip_verify=args.skip_verify,
-                list_only=args.list,
-            )
-            total_archives += result.archive_count
-            total_files += result.extracted_file_count
-            applied = applied or result.status == "applied"
-
-        if not args.list:
-            if not applied:
+            if online:
+                if args.tag == "latest":
+                    targets = resolve_latest_tags_by_module(args.repo, modules or list(KNOWN_MODULES),
+                                                            include_deltas=not args.no_deltas)
+                cache = args.cache_dir or Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="wmz_restore_")))
+                cache.mkdir(parents=True, exist_ok=True)
+            results = [
+                _restore_single_release_locked(
+                    repo=args.repo, tag=tag, work_dir=cache / tag if online else args.src_dir,
+                    dest_dir=dest_dir, preset=args.preset, groups=args.groups, modules=[hint] if hint else modules,
+                    tiers=args.tiers, online=online, skip_verify=args.skip_verify, list_only=args.list,
+                )
+                for hint, tag in targets
+            ]
+            if args.list:
+                return 0
+            saved_only = not online and results[0].status == "saved_only"
+            if not saved_only and not any(r.status == "applied" for r in results):
                 return 1
-            print(
-                f"Restore complete: {total_archives} archive(s), {total_files:,} file(s) "
-                f"restored under {dest_dir / 'data'}"
-            )
-        return 0
+            label = "Delta saved only (incomplete restore)" if saved_only else "Restore complete"
+            archives = sum(r.archive_count for r in results)
+            files = sum(r.extracted_file_count for r in results)
+            print(f"{label}: {archives} archive(s), {files:,} file(s) restored under {dest_dir / 'data'}")
+            return 0
     except urllib.error.HTTPError as e:
         print(f"HTTP error {e.code} while accessing GitHub Releases: {e.url}", file=sys.stderr)
         return 1
     except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
         print(f"Restore failed: {exc}", file=sys.stderr)
         return 1
-    finally:
-        if tmp_ctx is not None:
-            tmp_ctx.cleanup()
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Automated immutable time-range delta packager & publisher for weimingzi_archive.
 
-Pure Python 3.9+ standard library implementation.
+Pure Python 3.10+ standard library implementation.
 Designed for unattended weekly (or on-demand) execution on ECS or local hosts:
 
 1. Compares content and file fingerprints in catalog/items_*.jsonl; CSV remains
@@ -23,37 +23,41 @@ Designed for unattended weekly (or on-demand) execution on ECS or local hosts:
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
-import re
+import marshal
+import os
 import shutil
 import sqlite3
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable
+from contextlib import closing, nullcontext
+from source_snapshot import backup_sqlite_readonly, create_snapshot
 
+from archive_schema import CATALOG_FIELDS, PARENTS, parent_oid, DELTA_DDL as BILIYT_DDL, comment_catalog, public_columns, post_row, video_row, copy_archive_tables, rebuild_archive_fts
+from export_policy import encode_comments, render_comments, validate_text_rows, verify_text_file_sanitized
 from archive_common import (
-    atomic_write_json,
-    build_tar_gz,
+    KNOWN_MODULES,
+    validate_manifest, atomic_write_json, staged_package,
+    release_asset_notes,
+    ALLOWED_GROUPS, GROUP_PLATFORMS, EXCLUDED_EXTENSIONS, classify_archive_file as classify_archive_file, DATE_PREFIX_RE,
+    archive_assets, asr_assets, classify_group_files,
+    DEFAULT_MAX_PART_RAW_MB,
+    database_assets,
+    make_source_url,
     format_size,
     run_cmd_with_retry,
     sha256_file,
-    split_entries_by_raw_size,
-    update_release_index,
-    validate_manifest,
 )
-from entity_index import (FINGERPRINT_VERSION, NOISE_FIELDS, stable_content, content_digest,
+from entity_index import (ArchivePaths, is_comment, comment_stem, comment_keys, comment_batches, comment_stats, change_operation, choose_changes, content_digest,
     load_item_index, item_index_initialized, write_item_index, entity_record, record_changed,
     polished_public_row)
-from release_metadata import (release_dependency, merge_csv, update_repo_metadata, recompute_index_stats,
-    update_readme_snapshot_section, README_TABLE_START, README_TABLE_END)
+from release_metadata import ASR_EXTENSIONS, asr_catalog_row, DEFAULT_REPO, delta_items, detected_delta, update_repo_metadata, write_delta_manifest
 from polished_delta import detect_polished_delta, package_polished_delta
 
 try:
@@ -62,270 +66,13 @@ except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_REPO = "chosenecho/weimingzi_archive"
 DEFAULT_ASR_ROOT = Path("/opt/qwen3-asr-pipeline")
 DEFAULT_BILIYT_ROOT = Path("/opt/biliyt")
-DEFAULT_MAX_PART_RAW_MB = 450
-GITHUB_ASSET_LIMIT_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB
-
-# Hardcoded creator whitelist — NEVER derive dynamically from upstream configs!
-ALLOWED_GROUPS: tuple[str, ...] = ("bili_23191782", "yt_wujixuanshi")
-GROUP_PLATFORMS: dict[str, str] = {
-    "bili_23191782": "bilibili",
-    "yt_wujixuanshi": "youtube",
-}
-
-EXCLUDED_EXTENSIONS: frozenset[str] = frozenset(
-    {
-        ".mp4",
-        ".mkv",
-        ".webm",
-        ".flv",
-        ".mov",
-        ".avi",
-        ".m4a",
-        ".mp3",
-        ".wav",
-        ".flac",
-        ".ogg",
-        ".part",
-        ".ytdl",
-        ".tmp",
-    }
-)
-IMAGE_EXTENSIONS: frozenset[str] = frozenset(
-    {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-)
-FORBIDDEN_TOKENS: tuple[str, ...] = (
-    "/opt/",
-    "C:\\",
-    "D:\\",
-    "c:\\",
-    "d:\\",
-    "ChosenEcho",
-    "SESSDATA",
-    "bili_jct",
-    "buvid3",
-    "modal.run",
-    "127.0.0.1",
-    "localhost:",
-    "182.92.",
-    "ghp_",
-    "github_pat_",
-)
-
-DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s*-\s*")
-BILI_PART_RE = re.compile(r"^(BV[0-9A-Za-z]+)_p(\d+)$")
-
-BILIYT_DDL: tuple[str, ...] = (
-    """
-    CREATE TABLE IF NOT EXISTS schema_migrations (
-        version INTEGER PRIMARY KEY,
-        applied_at TEXT NOT NULL,
-        description TEXT
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS profiles (
-        target_id TEXT PRIMARY KEY,
-        platform TEXT NOT NULL,
-        uid TEXT,
-        name TEXT,
-        sign TEXT,
-        level INTEGER,
-        official_title TEXT,
-        follower INTEGER,
-        following INTEGER,
-        archive_views INTEGER,
-        likes INTEGER,
-        avatar_relpath TEXT,
-        banner_relpath TEXT,
-        collections_json TEXT,
-        raw_json TEXT,
-        updated_at TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS profile_snapshots (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        target_id TEXT NOT NULL,
-        fetched_at TEXT NOT NULL,
-        follower INTEGER,
-        following INTEGER,
-        archive_views INTEGER,
-        likes INTEGER
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS videos (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        target_id TEXT NOT NULL,
-        platform TEXT NOT NULL,
-        video_id TEXT NOT NULL,
-        aid TEXT,
-        title TEXT,
-        description TEXT,
-        uploader TEXT,
-        upload_date TEXT,
-        duration REAL,
-        view_count INTEGER,
-        like_count INTEGER,
-        comment_count INTEGER,
-        webpage_url TEXT,
-        subtitle_text TEXT,
-        video_relpath TEXT,
-        info_json_relpath TEXT,
-        subtitle_relpath TEXT,
-        thumbnail_relpath TEXT,
-        raw_json TEXT,
-        archived_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        UNIQUE(target_id, video_id)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS dynamics (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        target_id TEXT NOT NULL,
-        dynamic_id TEXT NOT NULL,
-        dynamic_type TEXT,
-        published_at TEXT,
-        pub_ts INTEGER,
-        author_name TEXT,
-        text_content TEXT,
-        markdown_content TEXT,
-        is_forward INTEGER NOT NULL DEFAULT 0,
-        orig_dynamic_id TEXT,
-        orig_text TEXT,
-        like_count INTEGER,
-        comment_count INTEGER,
-        forward_count INTEGER,
-        comment_oid TEXT,
-        comment_type INTEGER,
-        images_json TEXT,
-        folder_relpath TEXT,
-        raw_json TEXT,
-        archived_at TEXT NOT NULL,
-        UNIQUE(target_id, dynamic_id)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS articles (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        target_id TEXT NOT NULL,
-        cv_id TEXT NOT NULL,
-        opus_id TEXT,
-        title TEXT,
-        category TEXT,
-        published_at TEXT,
-        pub_ts INTEGER,
-        summary TEXT,
-        text_content TEXT,
-        markdown_content TEXT,
-        words INTEGER,
-        view_count INTEGER,
-        like_count INTEGER,
-        reply_count INTEGER,
-        images_json TEXT,
-        folder_relpath TEXT,
-        raw_json TEXT,
-        archived_at TEXT NOT NULL,
-        UNIQUE(target_id, cv_id)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS comments (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        target_id TEXT NOT NULL,
-        carrier_kind TEXT NOT NULL,
-        oid TEXT NOT NULL,
-        rtype INTEGER NOT NULL,
-        rpid TEXT NOT NULL,
-        root_rpid TEXT,
-        author_mid TEXT,
-        author_name TEXT,
-        is_up INTEGER NOT NULL DEFAULT 0,
-        is_pinned INTEGER NOT NULL DEFAULT 0,
-        has_up_reply INTEGER NOT NULL DEFAULT 0,
-        content TEXT,
-        like_count INTEGER,
-        ctime INTEGER,
-        published_at TEXT,
-        fetched_at TEXT NOT NULL,
-        UNIQUE(target_id, carrier_kind, oid, rpid)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS favorites (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        target_id TEXT NOT NULL,
-        media_id TEXT NOT NULL,
-        title TEXT,
-        media_count INTEGER,
-        updated_at TEXT NOT NULL,
-        UNIQUE(target_id, media_id)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS favorite_items (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        target_id TEXT NOT NULL,
-        media_id TEXT NOT NULL,
-        bvid TEXT NOT NULL,
-        title TEXT,
-        upper_name TEXT,
-        duration INTEGER,
-        fav_time TEXT,
-        url TEXT,
-        UNIQUE(target_id, media_id, bvid)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS sync_runs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        mode TEXT NOT NULL,
-        started_at TEXT NOT NULL,
-        finished_at TEXT NOT NULL,
-        summary_json TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
-        target_id UNINDEXED,
-        kind UNINDEXED,
-        item_id UNINDEXED,
-        display_title UNINDEXED,
-        title,
-        body,
-        published_at UNINDEXED,
-        source_url UNINDEXED,
-        tokenize = 'trigram'
-    )
-    """,
-)
 
 
 def log(msg: str) -> None:
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{ts}] {msg}", flush=True)
-
-
-def clean_preview(text: str | None, max_len: int = 120) -> str:
-    if not text:
-        return ""
-    s = " ".join(text.split())
-    return s[:max_len] + ("..." if len(s) > max_len else "")
-
-
-def make_source_url(group: str, video_id: str) -> str:
-    if group == "bili_23191782":
-        m = BILI_PART_RE.match(video_id)
-        if m:
-            return f"https://www.bilibili.com/video/{m.group(1)}?p={m.group(2)}"
-        return f"https://www.bilibili.com/video/{video_id}"
-    if group == "yt_wujixuanshi":
-        return f"https://www.youtube.com/watch?v={video_id}"
-    return ""
 
 
 def extract_upload_date(video_rel_path: str | None, title: str | None) -> str:
@@ -334,21 +81,6 @@ def extract_upload_date(video_rel_path: str | None, title: str | None) -> str:
         if m:
             return m.group(1)
     return ""
-
-
-def backup_sqlite_readonly(src_db: Path, dst_db: Path) -> None:
-    """Create a consistent WAL-merged read-only snapshot of a live SQLite DB."""
-    dst_db.parent.mkdir(parents=True, exist_ok=True)
-    src_con = sqlite3.connect(f"file:{src_db}?mode=ro", uri=True, timeout=30.0)
-    dst_con = None
-    try:
-        dst_con = sqlite3.connect(str(dst_db))
-        src_con.backup(dst_con)
-        dst_con.commit()
-    finally:
-        if dst_con is not None:
-            dst_con.close()
-        src_con.close()
 
 
 def wait_for_upstream_locks(lock_paths: list[Path], timeout_sec: int) -> None:
@@ -376,83 +108,6 @@ def wait_for_upstream_locks(lock_paths: list[Path], timeout_sec: int) -> None:
                 break
 
 
-def build_tar_gz(
-    archive_path: Path,
-    entries: Iterable[tuple[Path, str]],
-    compresslevel: int = 6,
-) -> tuple[int, int]:
-    from archive_common import build_tar_gz as _build_tar_gz
-
-    checked = []
-    for src, arcname in entries:
-        if src.suffix.lower() in EXCLUDED_EXTENSIONS:
-            raise RuntimeError(f"Refusing to pack excluded media binary: {src}")
-        if src.name.lower() in {"cookies.txt", "config.yaml"}:
-            raise RuntimeError(f"Refusing to pack sensitive file: {src}")
-        checked.append((src, arcname.replace("\\", "/").lstrip("/")))
-    return _build_tar_gz(archive_path, checked, compresslevel=compresslevel)
-
-
-def verify_text_file_sanitized(path: Path) -> None:
-    if path.suffix.lower() in IMAGE_EXTENSIONS or path.suffix.lower() in (".db", ".gz"):
-        return
-    text = path.read_text(encoding="utf-8", errors="ignore")
-    for tok in FORBIDDEN_TOKENS:
-        if tok in text:
-            idx = text.find(tok)
-            snippet = text[max(0, idx - 30) : idx + 80].replace("\n", " ")
-            raise RuntimeError(
-                f"Sanitization check FAILED in {path}: found '{tok}' near '{snippet}'"
-            )
-
-
-def verify_db_sanitized(
-    db_path: Path, tables: Iterable[str], group_col_by_table: dict[str, str]
-) -> None:
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    try:
-        existing = {
-            r[0]
-            for r in con.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        }
-        allowed = set(ALLOWED_GROUPS)
-        for tbl in tables:
-            if tbl not in existing:
-                continue
-            gcol = group_col_by_table.get(tbl)
-            if gcol:
-                found = {
-                    r[0]
-                    for r in con.execute(
-                        f'SELECT DISTINCT "{gcol}" FROM "{tbl}" WHERE "{gcol}" IS NOT NULL'
-                    ).fetchall()
-                }
-                if not found.issubset(allowed):
-                    raise RuntimeError(
-                        f"Whitelist check FAILED in {db_path.name}:{tbl}: {found - allowed}"
-                    )
-            for row in con.execute(f'SELECT * FROM "{tbl}"').fetchall():
-                for val in row:
-                    if isinstance(val, str):
-                        for tok in FORBIDDEN_TOKENS:
-                            if tok in val:
-                                raise RuntimeError(
-                                    f"Sanitization check FAILED in {db_path.name}:{tbl}: "
-                                    f"found '{tok}' in '{val[:120]}'"
-                                )
-    finally:
-        con.close()
-
-
-def read_catalog_ids(csv_path: Path, key_col: str) -> set[str]:
-    if not csv_path.is_file():
-        return set()
-    with csv_path.open("r", encoding="utf-8", newline="") as f:
-        return {row[key_col] for row in csv.DictReader(f) if row.get(key_col)}
-
-
 def pick_unique_delta_tag(
     prefix: str,
     start_date: str,
@@ -471,46 +126,11 @@ def pick_unique_delta_tag(
     return candidate
 
 
-def list_remote_release_tags(repo: str) -> set[str]:
+def list_remote_release_tags(repo: str, root=REPO_ROOT) -> set[str]:
+    from publish_state import PublishBackend
     if not shutil.which("gh"):
-        return set()
-    proc = subprocess.run(
-        ["gh", "release", "list", "-R", repo, "--limit", "200", "--json", "tagName"],
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0:
-        return set()
-    try:
-        items = json.loads(proc.stdout)
-        return {str(x["tagName"]) for x in items if isinstance(x, dict) and x.get("tagName")}
-    except Exception:
-        return set()
-
-
-def run_cmd_with_retry(
-    cmd: list[str],
-    *,
-    cwd: Path | None = None,
-    retries: int = 4,
-    label: str = "",
-) -> None:
-    last_err: Exception | None = None
-    for attempt in range(1, retries + 1):
-        try:
-            subprocess.run(cmd, cwd=str(cwd) if cwd else None, check=True)
-            return
-        except subprocess.CalledProcessError as exc:
-            last_err = exc
-            if attempt < retries:
-                wait = 3 * attempt
-                log(
-                    f"[WARN] {label or cmd[0]} failed (attempt {attempt}/{retries}); "
-                    f"retrying in {wait}s..."
-                )
-                time.sleep(wait)
-    assert last_err is not None
-    raise last_err
+        raise RuntimeError("GitHub CLI `gh` not found in PATH.")
+    return {r["tag_name"] for r in PublishBackend(root, repo).release_pages()}
 
 
 # ---------------------------------------------------------------------------
@@ -529,50 +149,10 @@ def freeze_files(files: list[Path], root: Path, destination: Path, *, preserve_b
             target.parent.mkdir(parents=True, exist_ok=True)
             if preserve_bytes:
                 shutil.copy2(source, target)
-                result.append(target)
-                continue
-            sanitize_file(source, target)
-            if target.suffix.lower() == ".json":
-                try:
-                    payload = json.loads(target.read_text(encoding="utf-8"))
-                except (ValueError, UnicodeError):
-                    pass
-                else:
-                    target.write_text(json.dumps(stable_content(payload), ensure_ascii=False,
-                                      sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            else:
+                sanitize_file(source, target)
         result.append(target)
     return result
-
-
-def choose_changes(items: list[dict], previous: dict[str, dict], *, new_only: bool = False) -> list[dict]:
-    selected = []
-    for item in items:
-        record = item["entity_record"]
-        old = previous.get(record["entity_key"])
-        if new_only and old is not None:
-            continue
-        if record_changed(record, old):
-            item["operation"] = "update" if old else "add"
-            selected.append(item)
-    return selected
-
-
-def finalize_delta_manifest(manifest: dict, delta: dict, out_dir: Path) -> list[dict]:
-    records = []
-    for item in delta.get("items", []) + delta.get("videos", []) + delta.get("dynamics", []) + delta.get("articles", []) + delta.get("comments", []):
-        record = dict(item["entity_record"])
-        record.update(operation=item.get("operation", "add"), last_release_tag=manifest["tag"])
-        records.append(record)
-    records.sort(key=lambda r: r["entity_key"])
-    changes_path = out_dir / "CHANGES.jsonl"
-    changes_path.write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in records), encoding="utf-8")
-    manifest.update(schema_version=2, db_schema_version=1,
-                    changes={"name": changes_path.name, "sha256": sha256_file(changes_path)},
-                    parent_tag=delta["dependency"]["parent_tag"],
-                    sequence=delta["dependency"]["sequence"],
-                    source_snapshot=delta.get("source_snapshot", {"export_policy_version": 1}))
-    validate_manifest(manifest)
-    return records
 
 
 def detect_asr_delta(
@@ -585,337 +165,137 @@ def detect_asr_delta(
         log(f"[asr] Upstream data not found under {asr_root}; skipping.")
         return None
 
-    snap_db = tmp_dir / "asr_snapshot.db"
-    backup_sqlite_readonly(src_db, snap_db)
+    snap_db = src_db
+    if source_db is None or preserve_published_files:
+        snap_db = tmp_dir / "asr_snapshot.db"
+        backup_sqlite_readonly(src_db, snap_db, timeout=30)
 
-    new_items: list[dict] = []
-    con = sqlite3.connect(f"file:{snap_db}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    try:
-        ph = ",".join("?" for _ in ALLOWED_GROUPS)
-        rows = con.execute(
-            f"""
+    from stat import S_ISREG
+
+    previous = load_item_index(repo_root / "catalog/items_asr.jsonl")
+    frozen_root = tmp_dir / "asr_files"
+    new_items = []
+    with closing(sqlite3.connect(snap_db.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        con.row_factory = sqlite3.Row
+        for row in con.execute("""
             SELECT id, source_group, video_id, title, video_rel_path, duration_sec,
                    txt_path, srt_path, json_path, asr_status, asr_finished_at
             FROM media_items
-            WHERE source_group IN ({ph}) AND asr_status = 'done'
+            WHERE source_group IN (?,?) AND asr_status = 'done'
             ORDER BY source_group ASC, video_rel_path ASC, video_id ASC
-            """,
-            ALLOWED_GROUPS,
-        ).fetchall()
-
-        for r in rows:
-            grp = str(r["source_group"])
-            vid = str(r["video_id"])
-            gdir = transcripts_dir / grp
-            txt_name = Path(str(r["txt_path"] or "").replace("\\", "/")).name
-            srt_name = Path(str(r["srt_path"] or "").replace("\\", "/")).name
-            json_name = Path(str(r["json_path"] or "").replace("\\", "/")).name
-            txt_file = gdir / txt_name if txt_name else None
-            srt_file = gdir / srt_name if srt_name else None
-            json_file = gdir / json_name if json_name else None
-
-            if not (
-                txt_file
-                and txt_file.is_file()
-                and txt_file.stat().st_size > 0
-                and srt_file
-                and srt_file.is_file()
-                and srt_file.stat().st_size > 0
-            ):
-                log(
-                    f"[asr] Skipping incomplete item {grp}/{vid}: missing non-empty .txt or .srt"
-                )
+        """, ALLOWED_GROUPS):
+            group, vid = row["source_group"], str(row["video_id"])
+            files = {}
+            for ext in ASR_EXTENSIONS:
+                name = Path(str(row[ext + "_path"] or "").replace("\\", "/")).name
+                if not name:
+                    continue
+                path = transcripts_dir / group / name
+                try:
+                    info = path.stat()
+                except FileNotFoundError:
+                    continue
+                if S_ISREG(info.st_mode) and info.st_size:
+                    files[ext + "_file"] = path
+            if "txt_file" not in files or "srt_file" not in files:
+                log(f"[asr] Skipping incomplete item {group}/{vid}: missing non-empty .txt or .srt")
                 continue
-            upload_date = extract_upload_date(r["video_rel_path"], r["title"])
-            if not upload_date:
-                upload_date = (r["asr_finished_at"] or "")[:10] or datetime.now(
-                    timezone.utc
-                ).strftime("%Y-%m-%d")
 
-            new_items.append(
-                {
-                    "row_id": int(r["id"]),
-                    "group": grp,
-                    "video_id": vid,
-                    "title": str(r["title"] or ""),
-                    "video_rel_path": str(r["video_rel_path"] or ""),
-                    "upload_date": upload_date,
-                    "duration_sec": float(r["duration_sec"])
-                    if r["duration_sec"] is not None
-                    else 0.0,
-                    "asr_status": str(r["asr_status"]),
-                    "asr_finished_at": str(r["asr_finished_at"] or ""),
-                    "txt_file": txt_file,
-                    "srt_file": srt_file,
-                    "json_file": json_file if (json_file and json_file.is_file() and json_file.stat().st_size > 0) else None,
-                }
-            )
-    finally:
-        con.close()
-
-    previous = load_item_index(repo_root / "catalog" / "items_asr.jsonl")
-    frozen_root = tmp_dir / "asr_files"
-    selected: list[dict] = []
-    for item in new_items:
-        files = [item[k] for k in ("txt_file", "srt_file", "json_file") if item[k]]
-        grp = item["group"]
-        key = f"{grp}:asr:{item['video_id']}"
-        old = previous.get(key)
-        if new_only and old is not None:
-            continue
-        content_meta = {k: item[k] for k in ("video_id", "title", "duration_sec", "asr_status")}
-        content_hash = content_digest(content_meta)
-        raw_sizes = {f"data/transcripts/{grp}/{p.name}": p.stat().st_size for p in files}
-        if (
-            old
-            and old.get("content_sha256") == content_hash
-            and old.get("file_sizes") == raw_sizes
-            and {f"data/transcripts/{grp}/{p.name}": sha256_file(p) for p in files} == old.get("files")
-        ):
-            continue
-        for fp in files:
-            verify_text_file_sanitized(fp)
-        frozen = freeze_files(files, transcripts_dir, frozen_root, preserve_bytes=True)
-        mapping = dict(zip(files, frozen))
-        for k_file in ("txt_file", "srt_file", "json_file"):
-            if item[k_file]:
-                item[k_file] = mapping[item[k_file]]
-        item["entity_record"] = entity_record(
-            grp,
-            "asr",
-            item["video_id"],
-            content_meta,
-            frozen,
-            frozen_root,
-            file_prefix="data/transcripts/",
-            duration_sec=item["duration_sec"],
-        )
-        if record_changed(item["entity_record"], old):
-            item["operation"] = "update" if old else "add"
-            selected.append(item)
-    new_items = selected
-    if not new_items:
-        return None
-
-    dates = sorted(x["upload_date"] for x in new_items if x["upload_date"])
-    return {
-        "snapshot_db": snap_db,
-        "dependency": release_dependency(repo_root, "asr"),
-        "items": new_items,
-        "groups": sorted({x["group"] for x in new_items}),
-        "date_start": dates[0],
-        "date_end": dates[-1],
-    }
+            content = dict(video_id=vid, title=str(row["title"] or ""), duration_sec=float(row["duration_sec"] or 0),
+                           asr_status=row["asr_status"])
+            record = entity_record(group, "asr", vid, content, list(files.values()), transcripts_dir,
+                                   file_prefix="data/transcripts/", duration_sec=content["duration_sec"])
+            operation = change_operation(record, previous)
+            if not operation or (new_only and operation != "add"):
+                continue
+            frozen = freeze_files(list(files.values()), transcripts_dir, frozen_root, preserve_bytes=True)
+            for path in frozen:
+                raw = path.read_bytes()
+                verify_text_file_sanitized(path, raw)
+                if hashlib.sha256(raw).hexdigest() != record["files"][f"data/transcripts/{group}/{path.name}"]:
+                    raise RuntimeError("Transcript changed during snapshot")
+            finished = str(row["asr_finished_at"] or "")
+            date = extract_upload_date(row["video_rel_path"], row["title"]) or finished[:10]
+            new_items.append({
+                **content, "row_id": int(row["id"]), "group": group,
+                "video_rel_path": str(row["video_rel_path"] or ""), "asr_finished_at": finished,
+                "upload_date": date or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                "json_file": None, **dict(zip(files, frozen)),
+                "entity_record": record, "operation": operation,
+            })
+    dates = [item["upload_date"] for item in new_items]
+    return detected_delta(repo_root, "asr", dates, items=new_items, snapshot_db=snap_db)
 
 
-def package_asr_delta(
-    delta: dict,
-    *,
-    tag: str,
-    base_tag: str,
-    repo: str,
-    out_dir: Path,
-    max_part_raw_mb: int,
-    compresslevel: int,
-) -> dict:
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    items: list[dict] = delta["items"]
-    groups: list[str] = delta["groups"]
-    date_start: str = delta["date_start"]
-    date_end: str = delta["date_end"]
-    max_raw_bytes = max_part_raw_mb * 1024 * 1024
-
-    assets: list[dict] = []
-    added_bytes_by_group: dict[str, dict[str, int]] = defaultdict(
-        lambda: {"txt": 0, "srt": 0, "json": 0}
-    )
-
-    for grp in groups:
-        g_items = [x for x in items if x["group"] == grp]
-        text_entries: list[tuple[Path, str]] = []
-        json_entries: list[tuple[Path, str]] = []
-        seen_arc: set[str] = set()
-
-        for it in g_items:
-            for key, fpath in (("txt", it["txt_file"]), ("srt", it["srt_file"])):
-                verify_text_file_sanitized(fpath)
-                arc = f"data/transcripts/{grp}/{fpath.name}"
-                if arc not in seen_arc:
-                    seen_arc.add(arc)
-                    text_entries.append((fpath, arc))
-                    added_bytes_by_group[grp][key] += fpath.stat().st_size
-            if it["json_file"] is not None:
-                fpath = it["json_file"]
-                verify_text_file_sanitized(fpath)
-                arc = f"data/transcripts/{grp}/{fpath.name}"
-                if arc not in seen_arc:
-                    seen_arc.add(arc)
-                    json_entries.append((fpath, arc))
-                    added_bytes_by_group[grp]["json"] += fpath.stat().st_size
-
-        text_parts = split_entries_by_raw_size(text_entries, max_raw_bytes)
-        for idx, part in enumerate(text_parts, 1):
-            suffix = "" if len(text_parts) == 1 else f"-part{idx:02d}"
-            arc_path = out_dir / f"{tag}-{grp}-text{suffix}.tar.gz"
-            fcnt, rbytes = build_tar_gz(arc_path, part, compresslevel=compresslevel)
-            assets.append(
-                {
-                    "name": arc_path.name,
-                    "module": "asr",
-                    "group": grp,
-                    "tier": "light",
-                    "kind": "text+srt",
-                    "files": fcnt,
-                    "raw_bytes": rbytes,
-                    "archive_bytes": arc_path.stat().st_size,
-                    "sha256": sha256_file(arc_path),
-                }
-            )
-
-        json_parts = split_entries_by_raw_size(json_entries, max_raw_bytes)
-        for idx, part in enumerate(json_parts, 1):
-            suffix = "" if len(json_parts) == 1 else f"-part{idx:02d}"
-            arc_path = out_dir / f"{tag}-{grp}-json{suffix}.tar.gz"
-            fcnt, rbytes = build_tar_gz(arc_path, part, compresslevel=compresslevel)
-            assets.append(
-                {
-                    "name": arc_path.name,
-                    "module": "asr",
-                    "group": grp,
-                    "tier": "full",
-                    "kind": "word-json",
-                    "files": fcnt,
-                    "raw_bytes": rbytes,
-                    "archive_bytes": arc_path.stat().st_size,
-                    "sha256": sha256_file(arc_path),
-                }
-            )
-
-    csv_rows_by_group: dict[str, list[dict]] = defaultdict(list)
-    with tempfile.TemporaryDirectory(prefix="wmz_asr_db_") as td:
-        db_suffix = tag.removeprefix("asr-delta-").replace(".", "-")
-        delta_db = Path(td) / f"asr_pipeline-{db_suffix}.db"
-        from export_policy import export_asr_db
-        transcripts = items[0]["txt_file"].parent.parent
-        export_asr_db(delta["snapshot_db"], delta_db, transcripts, ALLOWED_GROUPS)
-        scon = sqlite3.connect(f"file:{delta['snapshot_db']}?mode=ro", uri=True)
-        dcon = sqlite3.connect(str(delta_db))
-        try:
-            keep_ids = [it["row_id"] for it in items]
-            ph = ",".join("?" for _ in keep_ids)
-            dcon.execute(f"DELETE FROM media_items WHERE id NOT IN ({ph})", keep_ids)
-            dcon.execute("DELETE FROM pipeline_runs")
-
-            updates = []
-            for it in items:
-                grp = it["group"]
-                vname = Path(it["video_rel_path"].replace("\\", "/")).name
-                norm_video = f"videos/{grp}/{vname}"
-                norm_txt = f"data/transcripts/{grp}/{it['txt_file'].name}"
-                norm_srt = f"data/transcripts/{grp}/{it['srt_file'].name}"
-                norm_json = (
-                    f"data/transcripts/{grp}/{it['json_file'].name}"
-                    if it["json_file"]
-                    else None
-                )
-                updates.append(
-                    (norm_video, vname, norm_txt, norm_srt, norm_json, it["row_id"])
-                )
-                csv_rows_by_group[grp].append(
-                    {
-                        "video_id": it["video_id"],
-                        "upload_date": it["upload_date"],
-                        "title": it["title"],
-                        "duration_sec": round(it["duration_sec"], 2),
-                        "source_url": make_source_url(grp, it["video_id"]),
-                        "txt_rel_path": norm_txt,
-                        "srt_rel_path": norm_srt,
-                        "json_rel_path": norm_json or "",
-                        "asr_status": it["asr_status"],
-                        "asr_finished_at": it["asr_finished_at"],
-                    }
-                )
-
-            dcon.executemany(
-                "UPDATE media_items "
-                "SET video_path = ?, video_rel_path = ?, audio_path = NULL, "
-                "    asr_server_url = NULL, "
-                "    txt_path = ?, srt_path = ?, json_path = ? "
-                "WHERE id = ?",
-                updates,
-            )
-            dcon.commit()
-            dcon.execute("PRAGMA journal_mode = DELETE")
-            dcon.execute("VACUUM")
-        finally:
-            dcon.close()
-            scon.close()
-
-        verify_db_sanitized(
-            delta_db,
-            ("media_items", "pipeline_runs"),
-            {"media_items": "source_group", "pipeline_runs": "source_group"},
-        )
-
-        db_arc = out_dir / f"{tag}-pipeline-db.tar.gz"
-        fcnt, rbytes = build_tar_gz(
-            db_arc, [(delta_db, f"data/db/deltas/{delta_db.name}")], compresslevel=compresslevel
-        )
-        assets.append(
-            {
-                "name": db_arc.name,
-                "module": "asr",
-                "group": "_meta",
-                "tier": "light",
-                "kind": "sqlite-db",
-                "files": fcnt,
-                "raw_bytes": rbytes,
-                "archive_bytes": db_arc.stat().st_size,
-                "sha256": sha256_file(db_arc),
-            }
-        )
-
-    oversized = [a for a in assets if a["archive_bytes"] >= GITHUB_ASSET_LIMIT_BYTES]
-    if oversized:
-        raise RuntimeError(f"ASR delta assets exceed 2 GiB cap: {oversized}")
-
-    manifest = {
-        "schema_version": 1,
-        "release_type": "delta",
-        "base_tag": delta["dependency"]["base_tag"],
-        "date_range": {"start": date_start, "end": date_end},
-        "tag": tag,
-        "repo": repo,
-        "created_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "modules": ["asr"],
-        "groups": groups,
-        "total_archive_bytes": sum(a["archive_bytes"] for a in assets),
-        "total_raw_bytes": sum(a["raw_bytes"] for a in assets),
-        "assets": assets,
-    }
-    change_records = finalize_delta_manifest(manifest, delta, out_dir)
-    manifest_path = out_dir / "MANIFEST.json"
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    sums = [f"{a['sha256']}  {a['name']}" for a in assets]
-    sums.append(f"{sha256_file(out_dir / 'CHANGES.jsonl')}  CHANGES.jsonl")
-    sums.append(f"{sha256_file(manifest_path)}  {manifest_path.name}")
-    (out_dir / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="utf-8")
-
-    total_hours = sum(it["duration_sec"] for it in items) / 3600.0
-    light_bytes = sum(a["archive_bytes"] for a in assets if a["tier"] == "light")
+def write_delta_notes(out_dir, manifest, base_tag, title, coverage):
+    stream, tag, repo = manifest["modules"][0], manifest["tag"], manifest["repo"]
+    date_start, date_end = manifest["date_range"]["start"], manifest["date_range"]["end"]
+    database = "SQLite" if stream == "asr" else "biliyt.db 与 FTS5"
+    light_bytes = sum(a["archive_bytes"] for a in manifest["assets"] if a["tier"] == "light")
     full_bytes = manifest["total_archive_bytes"]
     notes = [
-        f"## [ASR · 增量] {date_start} ~ {date_end}",
+        f"## {title}",
         "",
         f"- **Tag**：`{tag}`",
         "- **恢复器要求**：使用支持 manifest v2、CHANGES.jsonl 与发布依赖链的当前 scripts/restore.py。",
         f"- **类型**：增量补充（基线：[`{base_tag}`](https://github.com/{repo}/releases/tag/{base_tag})）",
         f"- **时间跨度**：`{date_start}` ~ `{date_end}`",
+        *coverage,
+        "",
+        "### 快速下载与还原",
+        "",
+        "```bash",
+        f"# 一键还原最新基线 + 全部增量（自动合并 {database}）",
+        f"python scripts/restore.py --modules {stream} --preset light",
+        "",
+        "# 仅拉取本期增量并合入已有 data/",
+        f"python scripts/restore.py --tag {tag} --preset light  # {format_size(light_bytes)}",
+        f"python scripts/restore.py --tag {tag} --preset full   # {format_size(full_bytes)}",
+        "```",
+        "",
+        *release_asset_notes(manifest, "完整在线目录"),
+    ]
+    (out_dir / "RELEASE_NOTES.md").write_text("\n".join(notes) + "\n", encoding="utf-8")
+
+
+@staged_package
+def package_asr_delta(delta, *, tag, base_tag, repo, out_dir, max_part_raw_mb, compresslevel):
+    from export_policy import export_asr_db
+
+    items = delta["items"]
+    date_start, date_end = delta["date_start"], delta["date_end"]
+    changes, files = {}, {g: {} for g in delta["groups"]}
+    catalogs = defaultdict(list)
+    sizes = defaultdict(lambda: dict.fromkeys(ASR_EXTENSIONS, 0))
+    for item in items:
+        group = item["group"]
+        name = Path(item["video_rel_path"].replace(chr(92), "/")).name
+        paths = dict(video_path=f"videos/{group}/{name}", video_rel_path=name)
+        for ext in ASR_EXTENSIONS:
+            file = item[ext + "_file"]
+            arc = f"data/transcripts/{group}/{file.name}" if file else None
+            paths[ext + "_path"] = arc
+            if file and arc not in files[group]:
+                verify_text_file_sanitized(file)
+                files[group][arc] = (file, ext)
+                sizes[group][ext] += file.stat().st_size
+        changes[item["row_id"]] = item, paths
+        catalogs[group].append(asr_catalog_row(group, item["video_id"], item["upload_date"], item["title"],
+                                               item["duration_sec"], paths, item["asr_status"], item["asr_finished_at"]))
+
+    assets = list(asr_assets(out_dir, files, compresslevel, max_part_raw_mb * 1024**2, tag=tag))
+    with tempfile.TemporaryDirectory(prefix="wmz_asr_db_") as td:
+        suffix = tag.removeprefix("asr-delta-").replace(".", "-")
+        delta_db = Path(td) / f"asr_pipeline-{suffix}.db"
+        export_asr_db(delta["snapshot_db"], delta_db, items[0]["txt_file"].parent.parent,
+                      ALLOWED_GROUPS, changes=changes)
+
+        assets.extend(database_assets(out_dir, "asr", delta_db, compresslevel, tag=tag))
+
+    manifest, change_records = write_delta_manifest("asr", tag, repo, delta, assets, out_dir)
+    total_hours = sum(it["duration_sec"] for it in items) / 3600.0
+    title = f"[ASR · 增量] {date_start} ~ {date_end}"
+    coverage = [
         f"- **内容说明**：覆盖本期新增的 **{len(items)} 条有声视频**（共 **{total_hours:.2f} 小时**）的 Qwen3-ASR 语音转录产物（`.txt` / `.srt` / 词级 `.json`）与脱敏增量库。",
         "",
         "### 覆盖统计",
@@ -925,99 +305,235 @@ def package_asr_delta(
     ]
     for it in items:
         url = make_source_url(it["group"], it["video_id"])
-        notes.append(
+        coverage.append(
             f"| {it['upload_date']} | `{it['group']}` | [`{it['video_id']}`]({url}) | "
             f"{it['title']} | {it['duration_sec'] / 60.0:.1f} |"
         )
-    notes.extend(
-        [
-            "",
-            "### 快速下载与还原",
-            "",
-            "```bash",
-            "# 一键还原最新基线 + 全部增量（自动合并 SQLite）",
-            "python scripts/restore.py --modules asr --preset light",
-            "",
-            "# 仅拉取本期增量并合入已有 data/",
-            f"python scripts/restore.py --tag {tag} --preset light  # {format_size(light_bytes)}",
-            f"python scripts/restore.py --tag {tag} --preset full   # {format_size(full_bytes)}",
-            "```",
-            "",
-            "### 资产清单",
-            "",
-            "| Asset | Group | Tier | Type | Files | Raw Size | Archive Size |",
-            "|---|---|---|---|---:|---:|---:|",
-        ]
-    )
-    for a in assets:
-        notes.append(
-            f"| `{a['name']}` | `{a['group']}` | `{a['tier']}` | {a['kind']} | "
-            f"{a['files']:,} | {format_size(a['raw_bytes'])} | {format_size(a['archive_bytes'])} |"
-        )
-    notes.extend(
-        [
-            "",
-            f"**总计**：{len(assets)} 个归档分包 | 原始体积 {format_size(manifest['total_raw_bytes'])} → 压缩体积 {format_size(full_bytes)}",
-            "",
-            "### 完整性校验",
-            "",
-            "```bash",
-            "sha256sum -c SHA256SUMS.txt",
-            "```",
-            "",
-            f"完整在线目录见仓库内 [`catalog/`](https://github.com/{repo}/tree/main/catalog)，内容权利声明见 [`CONTENT-RIGHTS.md`](https://github.com/{repo}/blob/main/CONTENT-RIGHTS.md)。",
-        ]
-    )
-    (out_dir / "RELEASE_NOTES.md").write_text("\n".join(notes) + "\n", encoding="utf-8")
+    write_delta_notes(out_dir, manifest, base_tag, title, coverage)
 
-    return {
-        "module": "asr",
-        "change_records": change_records,
-        "tag": tag,
-        "title": f"[ASR · 增量] {date_start} ~ {date_end}",
-        "out_dir": out_dir,
-        "manifest": manifest,
-        "date_start": date_start,
-        "date_end": date_end,
-        "item_count": len(items),
-        "duration_hours": round(total_hours, 2),
-        "csv_rows_by_group": dict(csv_rows_by_group),
-        "added_bytes_by_group": dict(added_bytes_by_group),
-    }
+    return dict(module="asr", change_records=change_records, tag=tag, title=title, out_dir=out_dir,
+                manifest=manifest, date_start=date_start, date_end=date_end, item_count=len(items),
+                duration_hours=round(total_hours, 2), csv_rows_by_group=dict(catalogs), added_bytes_by_group=dict(sizes))
 
 
-# ---------------------------------------------------------------------------
-# Archive Delta Detection & Packaging
-# ---------------------------------------------------------------------------
-
-
-def export_archive_snapshot(source: Path, destination: Path) -> None:
+def export_archive_snapshot(source: Path, destination: Path, *, tables=(*PARENTS, "comments"), carriers=None) -> None:
     """Use the same explicit public SQL schema for detection and packaging."""
     from export_policy import sanitize_database
-    source_conn = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
-    target_conn = sqlite3.connect(destination)
-    try:
+    with closing(sqlite3.connect(destination, uri=True)) as db, db:
+        db.execute("BEGIN")
         for ddl in BILIYT_DDL:
-            target_conn.execute(ddl)
-        for table in ("videos", "dynamics", "articles", "comments"):
-            available = {r[1] for r in source_conn.execute(f'PRAGMA table_info("{table}")')}
-            columns = [r[1] for r in target_conn.execute(f'PRAGMA table_info("{table}")') if r[1] != "id" and r[1] in available]
-            if "target_id" not in columns:
-                continue
-            names = ",".join('"'+col+'"' for col in columns)
-            rows = source_conn.execute(f'SELECT {names} FROM "{table}" WHERE target_id IN (?,?)', ALLOWED_GROUPS)
-            target_conn.executemany(f'INSERT INTO "{table}" ({names}) VALUES ({",".join("?" for _ in columns)})', rows)
-        sanitize_database(target_conn)
-        target_conn.commit()
-    finally:
-        target_conn.close()
-        source_conn.close()
+            db.execute(ddl)
+        copy_archive_tables(db, source, ALLOWED_GROUPS, tables, carriers=carriers)
+        sanitize_database(db)
+
+
+def archive_video_files(directory: Path, video_ids, buffer=()) -> dict[str, list[Path]]:
+    """Match literal [id] tokens once per directory, retaining multi-ID filenames."""
+    paths = {path.name: path for path in sorted(directory.iterdir())
+             if not path.name.startswith(".") and path.suffix.lower() not in EXCLUDED_EXTENSIONS
+             and path.is_file()} if directory.is_dir() else {}
+    paths.update((p.name, p) for p in buffer if p.parent == directory)
+    index = ArchivePaths(paths)
+    return {vid: sorted(paths[name] for name in index.tagged("", vid)) for vid in video_ids}
+
+
+class CommentCache:
+    """Local hints for exact repeats of previously unchanged, SQL-only carriers."""
+
+    def __init__(self, root, previous, snapshot, source):
+        self.path = root / ".state/comment-digests.json"
+        self.previous = previous
+        self.current = set()
+        self.hits = 0
+        code = [sha256_file(path) for path in sorted(Path(__file__).parent.glob("*.py"))]
+        self.version = hashlib.sha256(marshal.dumps((sys.version, os.linesep, sqlite3.sqlite_version, code), 2)).digest()
+        try:
+            saved = json.loads(self.path.read_bytes())
+            self.saved = set(saved) if isinstance(saved, list) else set()
+        except (OSError, ValueError, TypeError, RecursionError):
+            self.saved = set()
+
+        # Only a frozen CLI backup can attest to the entire SQL input. Bind the
+        # proof to the actual parsed index, not a second read that could race it.
+        # Views and virtual tables may read state outside the frozen backup.
+        if snapshot:
+            with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                if db.execute("""SELECT 1 FROM sqlite_master WHERE lower(name) IN
+                        ('videos','articles','dynamics','comments') AND
+                        (type != 'table' OR upper(sql) LIKE 'CREATE VIRTUAL%')""").fetchone():
+                    snapshot = None
+        self.proof = None
+        if snapshot:
+            payload = marshal.dumps((self.version, snapshot, previous), 2)
+            self.proof = "snapshot:" + hashlib.sha256(payload).hexdigest()
+        self.repeat = self.proof is not None and self.proof in self.saved
+
+    def skip(self, key, columns, rows):
+        group, kind, oid = key
+        old = self.previous.get(f"{group}:comments:{kind}:{oid}")
+        # Exclude only the surrogate ID. Never deserialize Python objects from disk.
+        digest = hashlib.sha256(marshal.dumps(columns[1:], 2))
+        for row in rows:
+            digest.update(marshal.dumps(row[1:], 2))
+        payload = marshal.dumps((self.version, key, digest.digest(), old), 2)
+        self.digest = hashlib.sha256(payload).hexdigest()
+        if old is None or self.digest not in self.saved:
+            return False
+        self.current.add(self.digest)
+        self.hits += 1
+        return True
+
+    def save(self, changed):
+        if self.repeat:
+            log(f"[archive] Comment cache hits: {len(self.saved) - 1}")
+            return
+        if self.proof and not changed:
+            self.current.add(self.proof)
+        if self.current != self.saved:
+            try:
+                atomic_write_json(self.path, sorted(self.current))
+            except OSError:
+                log("[archive] Cannot write local comment cache")
+        log(f"[archive] Comment cache hits: {self.hits}")
+
+
+def changed_carriers(entries, comments=()):
+    keys = {(c["group"], c["carrier_kind"], c["oid"]) for c in comments}
+    for table, (kind, _, _) in PARENTS.items():
+        for item in entries[table]:
+            row = item["row"]
+            # Video IDs without an aid are not platform comment identifiers.
+            if kind != "video" or row.get("aid"):
+                keys.add((row["target_id"], kind, parent_oid(table, row)))
+    return keys
+
+
+def copy_threads(db, carriers):
+    columns = ",".join(public_columns(db, "comments"))
+    db.executemany(f"INSERT OR REPLACE INTO main.comments ({columns}) SELECT {columns} FROM source.comments "
+                   "WHERE target_id=? AND carrier_kind=? AND oid=?", sorted(carriers))
+    db.execute("DELETE FROM main.sqlite_sequence WHERE seq=0")
+
+
+def project_comments(db, frozen):
+    """Read matching frozen tables in place. Never project extra columns or custom collations."""
+    db.execute("ATTACH DATABASE ? AS source", (frozen.resolve().as_uri() + "?mode=ro",))
+    match = db.execute("""SELECT 1 FROM main.sqlite_master a JOIN source.sqlite_master b ON a.sql=b.sql
+                          WHERE a.type='table' AND a.name='comments' AND b.type='table' AND b.name=a.name""")
+    if not match.fetchone():
+        return False
+    # Only the fixed creator constants enter the view definition. SQLite views cannot take parameters.
+    db.execute(f"CREATE TEMP VIEW comments AS SELECT * FROM source.comments WHERE target_id IN {ALLOWED_GROUPS}")
+    return True
+
+
+def thread_changes(con, keys, frozen_root, previous, cache, carrier_files=None):
+    generated_only = carrier_files is None
+    comments = []
+    batches = comment_batches(con, keys, cache, selected=True, validate=validate_text_rows if generated_only else None)
+    for (grp, kind, oid), rows, canonical in batches:
+        files = [] if generated_only else list(carrier_files.get((grp, kind, oid), []))
+        digest = None
+        if generated_only:
+            stem = comment_stem(grp, kind, oid)
+            digest, text = encode_comments(canonical)
+            outputs = render_comments(rows, [stem + ".json", stem + ".md"], json_text=text)
+        else:
+            generated = frozen_root / GROUP_PLATFORMS[grp] / grp / "comments"
+            files = sorted(set(files) | {path for path in generated.glob(f"{kind}-{oid}.comments.*") if path.is_file()})
+        record = entity_record(grp, "comments", f"{kind}:{oid}", rows, outputs if generated_only else files,
+            frozen_root, digest=digest, file_prefix="data/archive/", carrier_kind=kind, oid=oid)
+        operation = change_operation(record, previous)
+        if not operation:
+            if cache:
+                cache.current.add(cache.digest)
+            continue
+        if generated_only:
+            for arc, data in outputs.items():
+                path = frozen_root / arc.removeprefix("data/archive/")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+                files.append(path)
+        record["comment_stats"] = comment_stats(rows)
+        comments.append({"group":grp, "carrier_kind":kind, "oid":oid,
+                         "files":files, "entity_record":record, "operation":operation})
+    return comments
+
+
+def frozen_threads(source, keys, root, previous, cache):
+    with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        comments = thread_changes(con, keys, root, previous, cache)
+    return comments, cache.current if cache else (), cache.hits if cache else 0
+
+
+def schedule_threads(con, files, root, previous, cache, source, pool, early=False):
+    keys = comment_keys(con, files)
+    jobs = []
+    # Restrict concurrent writes to disjoint, case-insensitively unique filenames.
+    if (source and len(keys) >= 96
+            and all(isinstance(v, str) and v.isascii() and v.isalnum() for _, k, o in keys for v in (k, o))
+            and len({(g, k.lower(), o.lower()) for g, k, o in keys}) == len(keys)):
+        from copy import copy
+        # Shorter jobs let free workers start while ASR and Polished are still running.
+        parts = 12 if len(keys) >= 384 else 3
+        local_parts = 1 if early or parts == 3 else 3
+        size = (len(keys) + parts - 1) // parts
+        first = local_parts * size
+        for start in range(first, len(keys), size):
+            part = keys[start:start + size]
+            names = (f"{g}:comments:{k}:{o}" for g, k, o in part)
+            prior = {name: previous[name] for name in names if name in previous}
+            local = copy(cache)
+            if local:
+                local.previous, local.current = prior, set()
+            jobs.append(pool.submit(frozen_threads, source, part, root, prior, local))
+        keys = keys[:first]
+    return keys, jobs, root
+
+
+def detect_threads(con, files, root, previous, cache, generated, source, pool, pending=None):
+    keys, jobs, output = pending or schedule_threads(con, files, root, previous, cache, source, pool)
+    comments = thread_changes(con, keys, root, previous, cache, None if generated else files)
+    for job in jobs:
+        changed, current, hits = job.result()
+        # Early workers write outside the frozen input tree until source verification finishes.
+        if output != root:
+            for item in changed:
+                for i, path in enumerate(item["files"]):
+                    dest = root / path.relative_to(output)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    item["files"][i] = path.replace(dest)
+        comments.extend(changed)
+        if cache:
+            cache.current.update(current)
+            cache.hits += hits
+    return comments
+
+
+def start_archive(raw_db, digest, files, repo, tmp, enabled, pool):
+    if any(is_comment(key) for key in files):
+        return
+    previous = load_item_index(repo / "catalog/items_archive.jsonl")
+    cache = CommentCache(repo, previous, digest, raw_db) if enabled else None
+    snap = tmp / "biliyt_snapshot.db"
+    export_archive_snapshot(raw_db, snap, tables=PARENTS)
+    pending = None
+    if not (cache and cache.repeat):
+        with closing(sqlite3.connect(snap.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+            if project_comments(con, raw_db):
+                # Include parents without SQL rows so clearing a thread still emits a change.
+                con.row_factory = sqlite3.Row
+                parents = {(row["target_id"], kind, parent_oid(table, dict(row)))
+                           for table, (kind, key, alt) in PARENTS.items()
+                           for row in con.execute(f"SELECT target_id,{key},{alt or 'NULL'} FROM {table}")}
+                pending = schedule_threads(con, parents, tmp / "early", previous, cache, raw_db, pool, True)
+    return previous, cache, pending
 
 
 def detect_archive_delta(
     biliyt_root: Path, repo_root: Path, tmp_dir: Path, *,
     source_db: Path | None = None, downloads_root: Path | None = None,
-    preserve_published_files: bool = False, new_only: bool = False
+    preserve_published_files: bool = False, sanitized_snapshot: bool = False, buffer=None, comment_cache=False, snapshot_digest=None, pool=None, early=None, new_only=False
 ) -> dict | None:
     src_db = source_db or (biliyt_root / "state" / "biliyt.db")
     dl_root = downloads_root or (biliyt_root / "downloads")
@@ -1025,604 +541,189 @@ def detect_archive_delta(
         log(f"[archive] Upstream database not found under {biliyt_root}; skipping.")
         return None
 
-    raw_db = tmp_dir / "biliyt_raw_snapshot.db"
-    backup_sqlite_readonly(src_db, raw_db)
+    buffer = buffer or {}
+    raw_db = src_db
+    if not sanitized_snapshot:
+        raw_db = tmp_dir / "biliyt_raw_snapshot.db"
+        backup_sqlite_readonly(src_db, raw_db, timeout=30)
     snap_db = tmp_dir / "biliyt_snapshot.db"
-    export_archive_snapshot(raw_db, snap_db)
-
-    con = sqlite3.connect(f"file:{snap_db}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    new_videos: list[dict] = []
-    new_dynamics: list[dict] = []
-    new_articles: list[dict] = []
-
-    try:
-        ph = ",".join("?" for _ in ALLOWED_GROUPS)
-
-        for r in con.execute(
-            f"SELECT * FROM videos WHERE target_id IN ({ph}) ORDER BY upload_date ASC, video_id ASC",
-            ALLOWED_GROUPS,
-        ):
-            grp = str(r["target_id"])
-            vid = str(r["video_id"])
-            gdir = dl_root / GROUP_PLATFORMS[grp] / grp
-            matched = [
-                p
-                for p in (sorted(gdir.iterdir()) if gdir.is_dir() else [])
-                if p.is_file()
-                and p.suffix.lower() not in EXCLUDED_EXTENSIONS
-                and not p.name.startswith(".")
-                and f"[{vid}]" in p.name
-            ]
-            ud = str(r["upload_date"] or "")
-            item_date = ud if len(ud) == 10 and ud != "unknown" else ""
-            new_videos.append({"row": dict(r), "group": grp, "files": matched, "date": item_date})
-
-        for r in con.execute(
-            f"SELECT * FROM dynamics WHERE target_id IN ({ph}) ORDER BY published_at ASC, dynamic_id ASC",
-            ALLOWED_GROUPS,
-        ):
-            grp = str(r["target_id"])
-            did = str(r["dynamic_id"])
-            gdir = dl_root / GROUP_PLATFORMS[grp] / grp
-            folder_rel = str(r["folder_relpath"] or "").replace("\\", "/").lstrip("/")
-            fdir = gdir / folder_rel if folder_rel else None
-            if not (fdir and fdir.is_dir()):
-                dyn_root = gdir / "dynamics"
-                candidates = list(dyn_root.glob(f"*{did}")) if dyn_root.is_dir() else []
-                fdir = candidates[0] if candidates else None
-            matched = [
-                p
-                for p in (sorted(fdir.rglob("*")) if fdir and fdir.is_dir() else [])
-                if p.is_file()
-                and p.suffix.lower() not in EXCLUDED_EXTENSIONS
-                and not p.name.startswith(".")
-            ]
-            pd = str(r["published_at"] or "")[:10]
-            item_date = pd if len(pd) == 10 else ""
-            new_dynamics.append({"row": dict(r), "group": grp, "files": matched, "date": item_date})
-
-        for r in con.execute(
-            f"SELECT * FROM articles WHERE target_id IN ({ph}) ORDER BY published_at ASC, cv_id ASC",
-            ALLOWED_GROUPS,
-        ):
-            grp = str(r["target_id"])
-            cv = str(r["cv_id"])
-            gdir = dl_root / GROUP_PLATFORMS[grp] / grp
-            folder_rel = str(r["folder_relpath"] or "").replace("\\", "/").lstrip("/")
-            fdir = gdir / folder_rel if folder_rel else None
-            if not (fdir and fdir.is_dir()):
-                art_root = gdir / "articles"
-                candidates = list(art_root.glob(f"*cv{cv}*")) if art_root.is_dir() else []
-                fdir = candidates[0] if candidates else None
-            matched = [
-                p
-                for p in (sorted(fdir.rglob("*")) if fdir and fdir.is_dir() else [])
-                if p.is_file()
-                and p.suffix.lower() not in EXCLUDED_EXTENSIONS
-                and not p.name.startswith(".")
-            ]
-            pd = str(r["published_at"] or "")[:10]
-            item_date = pd if len(pd) == 10 else ""
-            new_articles.append({"row": dict(r), "group": grp, "files": matched, "date": item_date})
-    finally:
-        con.close()
-
-    previous = load_item_index(repo_root / "catalog" / "items_archive.jsonl")
-    comments = []
-    frozen_root = tmp_dir / "archive_files/data/archive"
-    carrier_files = {}
+    cache = pending = None
+    if early:
+        previous, cache, pending = early
+    else:
+        previous = load_item_index(repo_root / "catalog" / "items_archive.jsonl")
+        export_archive_snapshot(raw_db, snap_db, tables=PARENTS)
+    parents = {table: [] for table in PARENTS}
     parent_dates = {}
-    for kind, entries, key_col in (("video", new_videos, "video_id"),
-                                   ("dynamic", new_dynamics, "dynamic_id"),
-                                   ("article", new_articles, "cv_id")):
-        for item in entries:
+
+    with closing(sqlite3.connect(snap_db.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        con.row_factory = sqlite3.Row
+        by_group = {}
+        for table, (kind, key, _) in PARENTS.items():
+            date = "upload_date" if kind == "video" else "published_at"
+            rows = con.execute(f"SELECT * FROM {table} WHERE target_id IN (?,?) ORDER BY {date}, {key}",
+                               ALLOWED_GROUPS)
+            if kind == "video":
+                rows = rows.fetchall()
+            for row in rows:
+                group, ident = row["target_id"], row[key]
+                gdir = dl_root / GROUP_PLATFORMS[group] / group
+                stamp = row[date] or ""
+                if kind == "video":
+                    if group not in by_group:
+                        ids = (r[key] for r in rows if r["target_id"] == group)
+                        by_group[group] = archive_video_files(gdir, ids, buffer)
+                    matched = by_group[group][ident]
+                else:
+                    stamp = stamp[:10]
+                    folder = (row["folder_relpath"] or "").replace("\\", "/").lstrip("/")
+                    directory = gdir / folder
+                    if not folder or not directory.is_dir():
+                        pattern = f"*{ident}" if kind == "dynamic" else f"*cv{ident}*"
+                        directory = next((gdir / table).glob(pattern), None)
+                    paths = sorted(directory.rglob("*")) if directory and directory.is_dir() else ()
+                    matched = [p for p in paths if p.is_file() and p.suffix.lower() not in EXCLUDED_EXTENSIONS
+                               and not p.name.startswith(".")]
+                parents[table].append(dict(row=dict(row), group=group, files=matched, date=stamp if len(stamp) == 10 else ""))
+
+    comments = []
+    # Only reuse the CLI's private, already sanitized snapshot. Published inputs are read-only.
+    attached = any(is_comment(path) for entries in parents.values()
+                   for item in entries for path in item["files"])
+    # Bootstrap reads the full restore in place, including standalone comments/ files.
+    reuse = preserve_published_files or (sanitized_snapshot and not attached and tmp_dir in dl_root.parents)
+    frozen_root = dl_root if reuse else tmp_dir / "archive_files/data/archive"
+    def materialize(paths):
+        for path in paths:
+            if path in buffer:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(buffer.pop(path))
+
+    if not reuse:
+        materialize(list(buffer))
+    carrier_files = {}
+    for table, (kind, key_col, _) in PARENTS.items():
+        for item in parents[table]:
             row, grp = item["row"], item["group"]
-            oid = str(row.get("aid") or row[key_col]) if kind == "video" else str(row.get("comment_oid") or row[key_col])
-            if item.get("date"):
+            oid = parent_oid(table, row)
+            if item["date"]:
                 parent_dates[(grp, kind, oid)] = item["date"]
-            files = freeze_files(item["files"], dl_root, frozen_root, preserve_bytes=preserve_published_files)
-            cfiles = [f for f in files if ".comments." in f.name.lower() or f.name.lower() in {"comments.md", "comments.json"}]
+            files = item["files"] if reuse else freeze_files(
+                item["files"], dl_root, frozen_root, preserve_bytes=preserve_published_files or sanitized_snapshot)
+            cfiles = [f for f in files if is_comment(f)]
             carrier_files[(grp, kind, oid)] = cfiles
             item["files"] = [f for f in files if f not in cfiles]
             item["entity_record"] = entity_record(grp, kind, str(row[key_col]), row,
-                item["files"], frozen_root, file_prefix="data/archive/", comment_oid=oid)
-    if not preserve_published_files:
+                item["files"], frozen_root, file_prefix="data/archive/", buffer=buffer, comment_oid=oid)
+        parents[table] = choose_changes(parents[table], previous, new_only=new_only)
+    for item in parents["videos"]:
+        materialize(item["files"])
+    generated_only = not attached and not preserve_published_files
+    if early and not generated_only:
+        raise ValueError("Unexpected attached comments during early detection")
+    if not early and generated_only and comment_cache:
+        cache = CommentCache(repo_root, previous, snapshot_digest if sanitized_snapshot else None, raw_db)
+    repeat = cache and cache.repeat
+    if not generated_only or repeat:
+        carriers = changed_carriers(parents) if repeat else None
+        if not repeat or carriers:
+            export_archive_snapshot(raw_db, snap_db, tables=("comments",), carriers=carriers)
+    if attached and not preserve_published_files:
         from export_policy import synchronize_comment_files
         # Keep physical paths parallel to their full archive names for this seam.
         file_map = {"data/archive/" + path.relative_to(frozen_root).as_posix(): path
                     for path in frozen_root.rglob("*") if path.is_file()} if frozen_root.exists() else {}
         synchronize_comment_files(snap_db, file_map, staging_root=frozen_root.parents[1])
-        for carrier, paths in list(carrier_files.items()):
-            grp, kind, oid = carrier
-            generated = frozen_root / GROUP_PLATFORMS[grp] / grp / "comments"
-            carrier_files[carrier] = paths + [path for path in generated.glob(f"{kind}-{oid}.comments.*") if path.is_file()]
-    con = sqlite3.connect(f"file:{snap_db}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    try:
-        carriers = {(str(r[0]), str(r[1]), str(r[2])) for r in con.execute(
-            "SELECT DISTINCT target_id,carrier_kind,oid FROM comments WHERE target_id IN (?,?)", ALLOWED_GROUPS)}
-        # Only evaluate comment carriers present in the current upstream DB
-        # (either with rows in `comments` or via a parent entity in `carrier_files`).
-        # Do not inject historical carriers from `previous`, because incremental
-        # hosts (such as ECS) only hold a partial subset of historical entities
-        # and missing historical rows must never be treated as cleared comments.
-        carriers.update(carrier_files)
-        for grp, kind, oid in sorted(carriers):
-            rows = [dict(r) for r in con.execute(
-                "SELECT * FROM comments WHERE target_id=? AND carrier_kind=? AND oid=? ORDER BY rpid", (grp,kind,oid))]
-            files = list(carrier_files.get((grp,kind,oid), []))
-            generated = frozen_root / GROUP_PLATFORMS[grp] / grp / "comments"
-            files = sorted(set(files) | {path for path in generated.glob(f"{kind}-{oid}.comments.*") if path.is_file()})
-            record = entity_record(grp, "comments", f"{kind}:{oid}", rows, files,
-                frozen_root, file_prefix="data/archive/", carrier_kind=kind, oid=oid,
-                comment_stats={"comments":len(rows), "carriers":int(bool(rows)),
-                    "pinned":sum(int(r.get("is_pinned") or 0) for r in rows),
-                    "up_comments":sum(int(r.get("is_up") or 0) for r in rows),
-                    "date_max":max((str(r.get("published_at") or "")[:10] for r in rows), default="")})
-            comments.append({"group":grp, "carrier_kind":kind, "oid":oid,
-                             "files":files, "entity_record":record})
-    finally:
-        con.close()
-    new_videos = choose_changes(new_videos, previous, new_only=new_only)
-    new_dynamics = choose_changes(new_dynamics, previous, new_only=new_only)
-    new_articles = choose_changes(new_articles, previous, new_only=new_only)
-    comments = choose_changes(comments, previous, new_only=new_only)
-    if not (new_videos or new_dynamics or new_articles or comments):
-        return None
-    groups = sorted({x["group"] for entries in (new_videos,new_dynamics,new_articles,comments) for x in entries})
-    dates = [
-        x["date"]
-        for entries in (new_videos, new_dynamics, new_articles)
-        for x in entries
-        if x.get("date")
-    ]
+    mode = "rw" if generated_only and not repeat else "ro"
+    with closing(sqlite3.connect(snap_db.resolve().as_uri() + "?mode=" + mode, uri=True)) as con, con:
+        deferred = False
+        if mode == "rw":
+            # Validate each thread before cache lookup, commit only after the last one.
+            con.execute("BEGIN")
+            deferred = sanitized_snapshot and project_comments(con, raw_db)
+            if not deferred:
+                copy_archive_tables(con, raw_db, ALLOWED_GROUPS, ("comments",))
+        if not repeat:
+            comments = detect_threads(con, carrier_files, frozen_root, previous, cache, generated_only,
+                                      raw_db if deferred and pool else None, pool, pending)
+        if deferred:
+            con.execute("DROP VIEW temp.comments")
+            copy_threads(con, changed_carriers(parents, comments))
+    if cache:
+        cache.save(comments)
+    if new_only:
+        comments = [item for item in comments if item["operation"] == "add"]
+    dates = [item["date"] for entries in parents.values() for item in entries if item["date"]]
     if not dates:
-        dates = [
-            d
-            for c in comments
-            for d in (
-                c["entity_record"].get("comment_stats", {}).get("date_max", "")
-                or parent_dates.get((c["group"], c["carrier_kind"], c["oid"]), ""),
-            )
-            if len(d) == 10 and d != "unknown"
-        ]
-    if not dates:
-        dates = [datetime.now(timezone.utc).strftime("%Y-%m-%d")]
-    dates.sort()
-    return {"snapshot_db":snap_db, "dl_root":frozen_root,
-            "dependency":release_dependency(repo_root,"archive"),
-            "videos":new_videos,"dynamics":new_dynamics,"articles":new_articles,
-            "comments":comments,"groups":groups,"date_start":dates[0],"date_end":dates[-1]}
+        for item in comments:
+            key = item["group"], item["carrier_kind"], item["oid"]
+            stamp = item["entity_record"]["comment_stats"].get("date_max") or parent_dates.get(key, "")
+            if len(stamp) == 10:
+                dates.append(stamp)
+    return detected_delta(repo_root, "archive", dates, snapshot_db=snap_db, dl_root=frozen_root,
+                          comments=comments, **parents)
 
 
-def classify_archive_file(group: str, rel: str) -> str:
-    parts = rel.split("/")
-    name_lower = parts[-1].lower()
-    ext = Path(name_lower).suffix
+@staged_package
+def package_archive_delta(delta, *, tag, base_tag, repo, out_dir, max_part_raw_mb, compresslevel):
+    from export_policy import insert_sql, public_database
 
-    if group == "bili_23191782":
-        if parts[0] == "comments":
-            if name_lower.endswith(".json"):
-                return "comments-json"
-            if name_lower.endswith(".md"):
-                return "md"
-        if parts[0] == "profile":
-            return "md"
-        if parts[0] in ("dynamics", "articles"):
-            if "images" in parts[1:-1] or ext in IMAGE_EXTENSIONS:
-                return "images"
-            if name_lower == "comments.json":
-                return "comments-json"
-            if name_lower in ("dynamic.json", "article.json"):
-                return "meta-json"
-            if name_lower in ("dynamic.md", "article.md", "comments.md"):
-                return "md"
-            raise RuntimeError(f"Unclassified file in {group}/{parts[0]}: {rel}")
-        if len(parts) == 1:
-            if name_lower.endswith(".comments.md"):
-                return "md"
-            if name_lower.endswith(".comments.json"):
-                return "comments-json"
-            if name_lower.endswith(".info.json"):
-                return "meta-json"
-            if ext == ".srt":
-                return "platform-srt"
-            if ext in IMAGE_EXTENSIONS:
-                return "images"
-            raise RuntimeError(f"Unclassified root file in {group}: {rel}")
-        raise RuntimeError(f"Unexpected subdirectory in {group}: {rel}")
+    date_start, date_end = delta["date_start"], delta["date_end"]
+    files = {group: {} for group in delta["groups"]}
+    for item in delta_items(delta):
+        group = item["group"]
+        root = delta["dl_root"] / GROUP_PLATFORMS[group] / group
+        for path in item["files"]:
+            files[group][path.relative_to(root).as_posix()] = path
+    for paths in files.values():
+        for path in paths.values():
+            verify_text_file_sanitized(path)
+    buckets = {g: classify_group_files(g, paths, baseline=False) for g, paths in files.items()}
+    assets = list(archive_assets(out_dir, buckets, compresslevel, max_part_raw_mb * 1024**2, tag=tag))
 
-    if group == "yt_wujixuanshi":
-        if name_lower.endswith(".md"):
-            return "md"
-        if ext in IMAGE_EXTENSIONS:
-            return "images"
-        if (
-            name_lower.endswith(".info.json")
-            or ext == ".srt"
-            or name_lower.endswith(".comments.json")
-        ):
-            return "raw"
-        raise RuntimeError(f"Unclassified file in {group}: {rel}")
-
-    raise ValueError(f"Unsupported group: {group}")
-
-
-def rebuild_delta_fts(conn: sqlite3.Connection) -> None:
-    """Derive FTS from the exported rows, never from an upstream stale index."""
-    conn.row_factory = sqlite3.Row
-    conn.execute("DELETE FROM search_fts")
-    def insert(group, kind, item_id, title, body, date, url):
-        conn.execute("INSERT INTO search_fts(target_id,kind,item_id,display_title,title,body,published_at,source_url) VALUES(?,?,?,?,?,?,?,?)",
-                     (group,kind,item_id,title or "",title or "",body or "",date or "",url or ""))
-    for row in conn.execute("SELECT * FROM videos").fetchall():
-        group, vid = row["target_id"], row["video_id"]
-        url = row["webpage_url"] or make_source_url(group,vid)
-        insert(group,"video",vid,row["title"],row["description"],row["upload_date"],url)
-        if row["subtitle_text"]:
-            insert(group,"subtitle",vid,row["title"],row["subtitle_text"],row["upload_date"],url)
-    for row in conn.execute("SELECT * FROM dynamics").fetchall():
-        insert(row["target_id"],"dynamic",row["dynamic_id"],row["author_name"],row["text_content"] or row["markdown_content"],row["published_at"],f"https://t.bilibili.com/{row['dynamic_id']}")
-    for row in conn.execute("SELECT * FROM articles").fetchall():
-        insert(row["target_id"],"article",row["cv_id"],row["title"],row["text_content"] or row["markdown_content"],row["published_at"],f"https://www.bilibili.com/read/cv{row['cv_id']}")
-    for row in conn.execute("SELECT * FROM comments").fetchall():
-        key = f"{row['carrier_kind']}:{row['oid']}:{row['rpid']}"
-        insert(row["target_id"],"comment",key,row["author_name"],row["content"],row["published_at"],"")
-
-
-def package_archive_delta(
-    delta: dict,
-    *,
-    tag: str,
-    base_tag: str,
-    repo: str,
-    out_dir: Path,
-    max_part_raw_mb: int,
-    compresslevel: int,
-) -> dict:
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    dl_root: Path = delta["dl_root"]
-    groups: list[str] = delta["groups"]
-    date_start: str = delta["date_start"]
-    date_end: str = delta["date_end"]
-    max_raw_bytes = max_part_raw_mb * 1024 * 1024
-
-    buckets_by_group: dict[str, dict[str, list[tuple[Path, str]]]] = {
-        g: defaultdict(list) for g in groups
-    }
-    seen_files: dict[str, set[str]] = {g: set() for g in groups}
-
-    for entry_list in (delta["videos"], delta["dynamics"], delta["articles"], delta.get("comments", [])):
-        for item in entry_list:
-            grp = item["group"]
-            platform = GROUP_PLATFORMS[grp]
-            groot = dl_root / platform / grp
-            prefix = f"data/archive/{platform}/{grp}"
-            for fp in item["files"]:
-                rel = fp.relative_to(groot).as_posix()
-                if rel in seen_files[grp]:
-                    continue
-                seen_files[grp].add(rel)
-                verify_text_file_sanitized(fp)
-                bname = classify_archive_file(grp, rel)
-                buckets_by_group[grp][bname].append((fp, f"{prefix}/{rel}"))
-
-    tier_map = {
-        "md": ("light", "markdown+profile"),
-        "images": ("images", "images"),
-        "meta-json": ("raw", "meta-json"),
-        "platform-srt": ("raw", "platform-srt"),
-        "comments-json": ("raw", "comments-json"),
-        "raw": ("raw", "meta-json+platform-srt"),
-    }
-
-    assets: list[dict] = []
-    for grp in groups:
-        for bname in ("md", "images", "meta-json", "platform-srt", "comments-json", "raw"):
-            entries = sorted(buckets_by_group[grp].get(bname, []), key=lambda x: x[1])
-            if not entries:
-                continue
-            tier, kind = tier_map[bname]
-            parts = split_entries_by_raw_size(entries, max_raw_bytes)
-            for idx, part in enumerate(parts, 1):
-                suffix = "" if len(parts) == 1 else f"-part{idx:02d}"
-                arc_path = out_dir / f"{tag}-{grp}-{bname}{suffix}.tar.gz"
-                fcnt, rbytes = build_tar_gz(arc_path, part, compresslevel=compresslevel)
-                assets.append(
-                    {
-                        "name": arc_path.name,
-                        "module": "archive",
-                        "group": grp,
-                        "tier": tier,
-                        "kind": kind,
-                        "files": fcnt,
-                        "raw_bytes": rbytes,
-                        "archive_bytes": arc_path.stat().st_size,
-                        "sha256": sha256_file(arc_path),
-                    }
-                )
-
-    video_csv_by_group: dict[str, list[dict]] = defaultdict(list)
-    dyn_csv_by_group: dict[str, list[dict]] = defaultdict(list)
-    art_csv_by_group: dict[str, list[dict]] = defaultdict(list)
-    cmt_stats_by_group_kind: dict[tuple[str, str], dict] = defaultdict(
-        lambda: {"comments": 0, "carriers": set(), "pinned": 0, "up_comments": 0, "date_max": ""}
-    )
-    db_counts = {"videos": 0, "dynamics": 0, "articles": 0, "comments": 0, "search_fts": 0}
-
+    tables = tuple(PARENTS)
+    carriers = changed_carriers(delta, delta.get("comments", ()))
+    db_counts = {table: len(delta[table]) for table in tables}
     with tempfile.TemporaryDirectory(prefix="wmz_arc_db_") as td:
-        db_suffix = tag.removeprefix("archive-delta-").replace(".", "-")
-        delta_db = Path(td) / f"biliyt-{db_suffix}.db"
-        scon = sqlite3.connect(f"file:{delta['snapshot_db']}?mode=ro", uri=True)
-        scon.row_factory = sqlite3.Row
-        dcon = sqlite3.connect(str(delta_db))
-        try:
+        suffix = tag.removeprefix("archive-delta-").replace(".", "-")
+        delta_db = Path(td) / f"biliyt-{suffix}.db"
+        with public_database(delta_db, ALLOWED_GROUPS, optimize=True, delta=True) as db:
+            db.row_factory = sqlite3.Row
             for ddl in BILIYT_DDL:
-                dcon.execute(ddl)
-            dcon.execute(
-                "INSERT INTO schema_migrations(version, applied_at, description) VALUES (?, ?, ?)",
-                (
-                    1,
-                    datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    f"Sanitized biliyt archive delta ({date_start} ~ {date_end})",
-                ),
-            )
+                db.execute(ddl)
+            db.execute("INSERT INTO schema_migrations(version, applied_at, description) VALUES (1, ?, ?)",
+                       (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        f"Sanitized biliyt archive delta ({date_start} ~ {date_end})"))
+            for table in tables:
+                columns = public_columns(db, table)
+                db.executemany(insert_sql(table, columns, replace=True),
+                               ([item["row"].get(c) for c in columns] for item in delta[table]))
 
-            video_cols = [
-                "target_id", "platform", "video_id", "aid", "title", "description",
-                "uploader", "upload_date", "duration", "view_count", "like_count",
-                "comment_count", "webpage_url", "subtitle_text", "video_relpath",
-                "info_json_relpath", "subtitle_relpath", "thumbnail_relpath",
-                "raw_json", "archived_at", "updated_at",
-            ]
-            dyn_cols = [
-                "target_id", "dynamic_id", "dynamic_type", "published_at", "pub_ts",
-                "author_name", "text_content", "markdown_content", "is_forward",
-                "orig_dynamic_id", "orig_text", "like_count", "comment_count",
-                "forward_count", "comment_oid", "comment_type", "images_json",
-                "folder_relpath", "raw_json", "archived_at",
-            ]
-            art_cols = [
-                "target_id", "cv_id", "opus_id", "title", "category", "published_at",
-                "pub_ts", "summary", "text_content", "markdown_content", "words",
-                "view_count", "like_count", "reply_count", "images_json",
-                "folder_relpath", "raw_json", "archived_at",
-            ]
-            cmt_cols = [
-                "target_id", "carrier_kind", "oid", "rtype", "rpid", "root_rpid",
-                "author_mid", "author_name", "is_up", "is_pinned", "has_up_reply",
-                "content", "like_count", "ctime", "published_at", "fetched_at",
-            ]
+            # Copy only selected threads in the original order, without materializing comment rows.
+            db.execute("ATTACH DATABASE ? AS source", (delta["snapshot_db"].resolve().as_uri() + "?mode=ro",))
+            copy_threads(db, carriers)
+            counts, summary = comment_catalog(db)
+            db_counts["comments"] = sum(counts.values())
+            rebuild_archive_fts(db)
+            db_counts["search_fts"] = db.execute("SELECT COUNT(*) FROM search_fts").fetchone()[0]
 
-            carrier_oids: list[tuple[str, str, str]] = []
-            wanted_fts_direct: set[tuple[str, str]] = set()
+        assets.extend(database_assets(out_dir, "archive", delta_db, compresslevel, tag=tag))
 
-            for item in delta["videos"]:
-                r = item["row"]
-                dcon.execute(
-                    f"INSERT OR REPLACE INTO videos({','.join(video_cols)}) VALUES ({','.join('?' for _ in video_cols)})",
-                    [r.get(c) for c in video_cols],
-                )
-                db_counts["videos"] += 1
-                wanted_fts_direct.add((r["target_id"], str(r["video_id"])))
-                if r.get("aid"):
-                    carrier_oids.append((r["target_id"], "video", str(r["aid"])))
+    catalogs = {}
+    for table, (kind, _, _) in PARENTS.items():
+        rows = defaultdict(list)
+        for item in delta[table]:
+            group, row = item["group"], item["row"]
+            if kind == "video":
+                entry = video_row(group, row, counts, any(f.suffix.lower() == ".srt" for f in item["files"]))
+            else:
+                entry = post_row(group, kind, row, counts)
+            rows[group].append(entry)
+        catalogs[CATALOG_FIELDS[table]] = dict(rows)
 
-            for item in delta["dynamics"]:
-                r = item["row"]
-                dcon.execute(
-                    f"INSERT OR REPLACE INTO dynamics({','.join(dyn_cols)}) VALUES ({','.join('?' for _ in dyn_cols)})",
-                    [r.get(c) for c in dyn_cols],
-                )
-                db_counts["dynamics"] += 1
-                did = str(r["dynamic_id"])
-                wanted_fts_direct.add((r["target_id"], did))
-                oid = str(r.get("comment_oid") or did)
-                carrier_oids.append((r["target_id"], "dynamic", oid))
-
-            for item in delta["articles"]:
-                r = item["row"]
-                dcon.execute(
-                    f"INSERT OR REPLACE INTO articles({','.join(art_cols)}) VALUES ({','.join('?' for _ in art_cols)})",
-                    [r.get(c) for c in art_cols],
-                )
-                db_counts["articles"] += 1
-                cv = str(r["cv_id"])
-                wanted_fts_direct.add((r["target_id"], cv))
-                carrier_oids.append((r["target_id"], "article", cv))
-
-            carrier_oids = sorted(set(carrier_oids) | {
-                (item["group"], item["carrier_kind"], item["oid"])
-                for item in delta.get("comments", [])})
-            cmt_count_by_carrier: dict[tuple[str, str, str], int] = defaultdict(int)
-            wanted_cmt_prefixes: set[tuple[str, str]] = set()
-            for tid, ckind, oid in carrier_oids:
-                wanted_cmt_prefixes.add((tid, f"{ckind}:{oid}:"))
-                rows = scon.execute(
-                    f"SELECT {','.join(cmt_cols)} FROM comments "
-                    "WHERE target_id = ? AND carrier_kind = ? AND oid = ?",
-                    (tid, ckind, oid),
-                ).fetchall()
-                for cr in rows:
-                    dcon.execute(
-                        f"INSERT OR REPLACE INTO comments({','.join(cmt_cols)}) VALUES ({','.join('?' for _ in cmt_cols)})",
-                        [cr[c] for c in cmt_cols],
-                    )
-                    db_counts["comments"] += 1
-                    cmt_count_by_carrier[(tid, ckind, oid)] += 1
-                    st = cmt_stats_by_group_kind[(tid, ckind)]
-                    st["comments"] += 1
-                    st["carriers"].add(oid)
-                    st["pinned"] += int(cr["is_pinned"] or 0)
-                    st["up_comments"] += int(cr["is_up"] or 0)
-                    pd = str(cr["published_at"] or "")[:10]
-                    if pd > st["date_max"]:
-                        st["date_max"] = pd
-
-            rebuild_delta_fts(dcon)
-            db_counts["search_fts"] = dcon.execute("SELECT COUNT(*) FROM search_fts").fetchone()[0]
-
-            from export_policy import sanitize_database
-            sanitize_database(dcon)
-            dcon.commit()
-            dcon.execute("PRAGMA journal_mode = DELETE")
-            dcon.execute("PRAGMA optimize")
-            dcon.execute("VACUUM")
-
-            for item in delta["videos"]:
-                r = item["row"]
-                grp = item["group"]
-                vid = str(r["video_id"])
-                aid = str(r.get("aid") or "")
-                has_srt = bool(r.get("subtitle_relpath")) or any(
-                    f.suffix.lower() == ".srt" for f in item["files"]
-                )
-                row_dict = {
-                    "video_id": vid,
-                    "upload_date": r.get("upload_date") or "",
-                    "title": r.get("title") or "",
-                    "duration_sec": (
-                        round(float(r["duration"]), 1)
-                        if r.get("duration") is not None
-                        else ""
-                    ),
-                    "view_count": r["view_count"] if r.get("view_count") is not None else "",
-                    "like_count": r["like_count"] if r.get("like_count") is not None else "",
-                    "comment_count": r["comment_count"] if r.get("comment_count") is not None else "",
-                    "has_platform_srt": 1 if has_srt else 0,
-                    "source_url": r.get("webpage_url") or make_source_url(grp, vid),
-                }
-                if grp == "bili_23191782":
-                    row_dict["aid"] = aid
-                    row_dict["archived_comments"] = cmt_count_by_carrier.get(
-                        (grp, "video", aid), 0
-                    )
-                video_csv_by_group[grp].append(row_dict)
-
-            for item in delta["dynamics"]:
-                r = item["row"]
-                grp = item["group"]
-                did = str(r["dynamic_id"])
-                oid = str(r.get("comment_oid") or did)
-                try:
-                    imgs = json.loads(r.get("images_json") or "[]")
-                except Exception:
-                    imgs = []
-                dyn_csv_by_group[grp].append(
-                    {
-                        "dynamic_id": did,
-                        "published_at": r.get("published_at") or "",
-                        "dynamic_type": r.get("dynamic_type") or "",
-                        "is_forward": int(r.get("is_forward") or 0),
-                        "like_count": r["like_count"] if r.get("like_count") is not None else "",
-                        "comment_count": r["comment_count"] if r.get("comment_count") is not None else "",
-                        "forward_count": r["forward_count"] if r.get("forward_count") is not None else "",
-                        "archived_comments": cmt_count_by_carrier.get((grp, "dynamic", oid), 0),
-                        "image_count": len(imgs),
-                        "text_preview": clean_preview(r.get("text_content"), 120),
-                        "source_url": f"https://t.bilibili.com/{did}",
-                    }
-                )
-
-            for item in delta["articles"]:
-                r = item["row"]
-                grp = item["group"]
-                cv = str(r["cv_id"])
-                try:
-                    imgs = json.loads(r.get("images_json") or "[]")
-                except Exception:
-                    imgs = []
-                art_csv_by_group[grp].append(
-                    {
-                        "cv_id": cv,
-                        "opus_id": r.get("opus_id") or "",
-                        "published_at": r.get("published_at") or "",
-                        "title": r.get("title") or "",
-                        "category": r.get("category") or "",
-                        "words": r["words"] if r.get("words") is not None else "",
-                        "view_count": r["view_count"] if r.get("view_count") is not None else "",
-                        "like_count": r["like_count"] if r.get("like_count") is not None else "",
-                        "reply_count": r["reply_count"] if r.get("reply_count") is not None else "",
-                        "archived_comments": cmt_count_by_carrier.get((grp, "article", cv), 0),
-                        "image_count": len(imgs),
-                        "summary_preview": clean_preview(r.get("summary"), 120),
-                        "source_url": f"https://www.bilibili.com/read/cv{cv}",
-                    }
-                )
-        finally:
-            dcon.close()
-            scon.close()
-
-        verify_db_sanitized(
-            delta_db,
-            ("videos", "dynamics", "articles", "comments", "search_fts", "sync_runs"),
-            {
-                "videos": "target_id",
-                "dynamics": "target_id",
-                "articles": "target_id",
-                "comments": "target_id",
-                "search_fts": "target_id",
-            },
-        )
-
-        db_arc = out_dir / f"{tag}-biliyt-db.tar.gz"
-        fcnt, rbytes = build_tar_gz(
-            db_arc, [(delta_db, f"data/db/deltas/{delta_db.name}")], compresslevel=compresslevel
-        )
-        assets.append(
-            {
-                "name": db_arc.name,
-                "module": "archive",
-                "group": "_meta",
-                "tier": "light",
-                "kind": "sqlite-db",
-                "files": fcnt,
-                "raw_bytes": rbytes,
-                "archive_bytes": db_arc.stat().st_size,
-                "sha256": sha256_file(db_arc),
-            }
-        )
-
-    oversized = [a for a in assets if a["archive_bytes"] >= GITHUB_ASSET_LIMIT_BYTES]
-    if oversized:
-        raise RuntimeError(f"Archive delta assets exceed 2 GiB cap: {oversized}")
-
-    manifest = {
-        "schema_version": 1,
-        "release_type": "delta",
-        "base_tag": delta["dependency"]["base_tag"],
-        "date_range": {"start": date_start, "end": date_end},
-        "tag": tag,
-        "repo": repo,
-        "created_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "modules": ["archive"],
-        "groups": groups,
-        "total_archive_bytes": sum(a["archive_bytes"] for a in assets),
-        "total_raw_bytes": sum(a["raw_bytes"] for a in assets),
-        "assets": assets,
-    }
-    change_records = finalize_delta_manifest(manifest, delta, out_dir)
-    manifest_path = out_dir / "MANIFEST.json"
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    sums = [f"{a['sha256']}  {a['name']}" for a in assets]
-    sums.append(f"{sha256_file(out_dir / 'CHANGES.jsonl')}  CHANGES.jsonl")
-    sums.append(f"{sha256_file(manifest_path)}  {manifest_path.name}")
-    (out_dir / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="utf-8")
-
-    light_b = sum(a["archive_bytes"] for a in assets if a["tier"] == "light")
-    full_b = manifest["total_archive_bytes"]
-    notes = [
-        f"## [归档 · 增量] {date_start} ~ {date_end}",
-        "",
-        f"- **Tag**：`{tag}`",
-        "- **恢复器要求**：使用支持 manifest v2、CHANGES.jsonl 与发布依赖链的当前 scripts/restore.py。",
-        f"- **类型**：增量补充（基线：[`{base_tag}`](https://github.com/{repo}/releases/tag/{base_tag})）",
-        f"- **时间跨度**：`{date_start}` ~ `{date_end}`",
+    manifest, change_records = write_delta_manifest("archive", tag, repo, delta, assets, out_dir)
+    title = f"[归档 · 增量] {date_start} ~ {date_end}"
+    coverage = [
         "- **内容说明**：覆盖本期新增的视频元信息/封面/平台字幕、动态、专栏、精选评论及脱敏增量 SQLite（含 FTS5 索引行）。",
         "",
         "### 覆盖统计",
@@ -1630,152 +731,81 @@ def package_archive_delta(
         "| 新增视频 | 新增动态 | 新增专栏 | 新增精选评论 | 新增 FTS5 行 |",
         "| ---: | ---: | ---: | ---: | ---: |",
         f"| {db_counts['videos']:,} | {db_counts['dynamics']:,} | {db_counts['articles']:,} | {db_counts['comments']:,} | {db_counts['search_fts']:,} |",
-        "",
-        "### 快速下载与还原",
-        "",
-        "```bash",
-        "# 一键还原最新基线 + 全部增量（自动合并 biliyt.db 与 FTS5）",
-        "python scripts/restore.py --modules archive --preset light",
-        "",
-        "# 仅拉取本期增量并合入已有 data/",
-        f"python scripts/restore.py --tag {tag} --preset light  # {format_size(light_b)}",
-        f"python scripts/restore.py --tag {tag} --preset full   # {format_size(full_b)}",
-        "```",
-        "",
-        "### 资产清单",
-        "",
-        "| Asset | Group | Tier | Type | Files | Raw Size | Archive Size |",
-        "|---|---|---|---|---:|---:|---:|",
     ]
-    for a in assets:
-        notes.append(
-            f"| `{a['name']}` | `{a['group']}` | `{a['tier']}` | {a['kind']} | "
-            f"{a['files']:,} | {format_size(a['raw_bytes'])} | {format_size(a['archive_bytes'])} |"
-        )
-    notes.extend(
-        [
-            "",
-            f"**总计**：{len(assets)} 个归档分包 | 原始体积 {format_size(manifest['total_raw_bytes'])} → 压缩体积 {format_size(full_b)}",
-            "",
-            "### 完整性校验",
-            "",
-            "```bash",
-            "sha256sum -c SHA256SUMS.txt",
-            "```",
-            "",
-            f"完整在线目录见仓库内 [`catalog/`](https://github.com/{repo}/tree/main/catalog)，内容权利声明见 [`CONTENT-RIGHTS.md`](https://github.com/{repo}/blob/main/CONTENT-RIGHTS.md)。",
-        ]
-    )
-    (out_dir / "RELEASE_NOTES.md").write_text("\n".join(notes) + "\n", encoding="utf-8")
+    write_delta_notes(out_dir, manifest, base_tag, title, coverage)
 
-    cmt_summary = {
-        k: {
-            "comments": v["comments"],
-            "carriers": len(v["carriers"]),
-            "pinned": v["pinned"],
-            "up_comments": v["up_comments"],
-            "date_max": v["date_max"],
-        }
-        for k, v in cmt_stats_by_group_kind.items()
-    }
-    bucket_file_counts = {
-        grp: {b: len(v) for b, v in bmap.items()}
-        for grp, bmap in buckets_by_group.items()
-    }
-    return {
-        "module": "archive",
-        "change_records": change_records,
-        "tag": tag,
-        "title": f"[归档 · 增量] {date_start} ~ {date_end}",
-        "out_dir": out_dir,
-        "manifest": manifest,
-        "date_start": date_start,
-        "date_end": date_end,
-        "db_counts": db_counts,
-        "video_csv_by_group": dict(video_csv_by_group),
-        "dyn_csv_by_group": dict(dyn_csv_by_group),
-        "art_csv_by_group": dict(art_csv_by_group),
-        "cmt_summary": cmt_summary,
-        "bucket_file_counts": bucket_file_counts,
-    }
+    return dict(module="archive", change_records=change_records, tag=tag, title=title, out_dir=out_dir,
+                manifest=manifest, date_start=date_start, date_end=date_end, db_counts=db_counts,
+                cmt_summary=summary, bucket_file_counts={g: {k: len(v) for k, v in m.items()}
+                                                        for g, m in buckets.items()}, **catalogs)
 
 
-# ---------------------------------------------------------------------------
-# Repo Metadata, Smoke Verification, and Atomic GitHub Publishing
-# ---------------------------------------------------------------------------
+def check_staged_rows(destination, manifest, changes):
+    """Exercise a standalone polished delta against an empty v2 baseline."""
+    if manifest.get("modules") != ["polished"] or manifest.get("release_type") != "delta":
+        return
+    from export_policy import export_polished_db
+    from restore import main_database_path, merge_delta_sqlite_db
+    main = main_database_path(destination, "polished")
+    export_polished_db([], main, ALLOWED_GROUPS)
+    for path in sorted((main.parent / "deltas").glob("*.db")):
+        merge_delta_sqlite_db(path.relative_to(destination).as_posix(), destination, "polished", db_schema_version=2)
+    expected = {(r["group"], r["item_id"]): polished_public_row(r["polished_row"]) for r in changes or ()}
+    if not expected or len(expected) != len(changes):
+        raise RuntimeError("Polished delta merge requires unique changes")
+    with closing(sqlite3.connect(main)) as conn:
+        conn.row_factory = sqlite3.Row
+        for row in conn.execute("SELECT * FROM polished_documents"):
+            if expected.pop((row["source_group"], row["video_id"]), None) != polished_public_row(dict(row)):
+                raise RuntimeError("Polished delta merge row mismatch")
+    if expected:
+        raise RuntimeError("Polished delta merge change set mismatch")
 
 
 def smoke_verify_release(out_dir: Path, repo_root: Path) -> None:
-    """Run offline scripts/restore.py against staged assets before publishing."""
-    restore_script = Path(__file__).with_name("restore.py")
+    """Exercise the full offline restore path in an isolated destination."""
+    from restore import restore_single_release
     with tempfile.TemporaryDirectory(prefix="wmz_smoke_") as td:
-        cmd = [
-            sys.executable,
-            str(restore_script),
-            "--src-dir",
-            str(out_dir),
-            "--preset",
-            "full",
-            "--dest",
-            td,
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
-        if proc.returncode != 0:
-            raise RuntimeError(
-                f"Offline restore smoke test FAILED for {out_dir.name}:\n"
-                f"{proc.stdout}\n{proc.stderr}"
-            )
-        manifest = json.loads((out_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-        if manifest.get("modules") == ["polished"]:
-            # The dependency-free offline entrypoint intentionally saves a delta
-            # only. Exercise its actual merge as well against the schema exported
-            # by the same baseline implementation; chain replay has separate tests.
-            from contextlib import closing
-            from export_policy import export_polished_db
-            from restore import merge_delta_sqlite_db
-            destination = Path(td)
-            main_db = destination / "data/db/polished.db"
-            export_polished_db([], main_db, ALLOWED_GROUPS)
-            for relative in sorted((destination / "data/db/deltas").glob("*.db")):
-                merge_delta_sqlite_db(
-                    relative.relative_to(destination).as_posix(),
-                    destination,
-                    "polished",
-                    db_schema_version=2,
-                )
-            records = [json.loads(line) for line in (out_dir / "CHANGES.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-            with closing(sqlite3.connect(main_db)) as conn:
-                conn.row_factory = sqlite3.Row
-                for record in records:
-                    row = conn.execute("SELECT * FROM polished_documents WHERE source_group=? AND video_id=?",
-                                       (record["group"], record["item_id"])).fetchone()
-                    if row is None or polished_public_row(dict(row)) != polished_public_row(record["polished_row"]):
-                        raise RuntimeError("Polished delta merge smoke verification failed")
+        try:
+            result = restore_single_release(repo=DEFAULT_REPO, tag="latest", work_dir=out_dir, dest_dir=Path(td),
+                                            preset="full", groups=None, modules=None, tiers=None, online=False,
+                                            skip_verify=False, list_only=False, staged=True, check_rows=check_staged_rows)
+            if result.status not in ("applied", "saved_only"):
+                raise ValueError("No matching assets")
+        except Exception as exc:
+            raise RuntimeError(f"Offline restore smoke test FAILED for {out_dir.name}: {exc}") from exc
 
 
 def git_sync_main(repo_root: Path) -> None:
-    status = subprocess.run(
-        ["git", "status", "--porcelain"],
-        cwd=str(repo_root),
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    status = subprocess.check_output(["git", "status", "--porcelain"], cwd=repo_root,
+                                     text=True, stderr=subprocess.PIPE).strip()
     if status:
-        raise RuntimeError(
-            f"Refusing to publish with dirty git working tree in {repo_root}:\n{status}"
-        )
-    run_cmd_with_retry(
-        ["git", "pull", "--ff-only", "origin", "main"],
-        cwd=repo_root,
-        label="git pull --ff-only origin main",
-    )
+        raise RuntimeError(f"Refusing to publish with dirty git working tree in {repo_root}:\n{status}")
+    run_cmd_with_retry(["git", "pull", "--ff-only", "origin", "main"],
+                       cwd=repo_root, label="git pull --ff-only origin main")
+
+
+def bootstrap_changes(folder, descriptor):
+    path = folder / "CHANGES.jsonl"
+    raw = path.read_bytes()
+    # Older Windows checkouts may still contain CRLF despite the repository's eol=lf.
+    pin = descriptor["sha256"]
+    if hashlib.sha256(raw).hexdigest() != pin:
+        uniform = raw.count(b"\r\n") == raw.count(b"\n")
+        raw = raw.replace(b"\r\n", b"\n")
+        if not uniform or hashlib.sha256(raw).hexdigest() != pin:
+            raise ValueError("Bootstrap changes digest mismatch")
+    if descriptor["name"] != path.name:
+        raise ValueError("Bootstrap changes name mismatch")
+    return load_item_index(path, raw=raw)
 
 
 def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -> None:
     """Seed fingerprints from a completed full offline restore matching catalog/releases.json."""
     from archive_common import load_release_index
-    from restore import load_restore_state, require_main_database
+    from restore import asset_owns_path, check_write_target, load_restore_state, require_main_database
+    from entity_index import build_baseline_records
+    from export_policy import validate_file_path
 
     published_root = Path(published_root).resolve()
     state_path = published_root / ".weimingzi-restore.json"
@@ -1784,7 +814,13 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
     state = load_restore_state(state_path)
     release_path = repo_root / "catalog/releases.json"
     index = load_release_index(release_path)
-    heads = {}
+
+    def matches_index(records, index, partial=False):
+        actual = {r["entity_key"]: r for r in records}
+        return ((partial or len(actual) == len(index)) and index.keys() <= actual.keys()
+                and all(not record_changed(actual[k], row) for k, row in index.items()))
+
+    to_write = {}
     for stream in wanted:
         entry = index["streams"][stream]
         chain = [entry["base"]] + entry.get("deltas", [])
@@ -1794,219 +830,143 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
                 raise ValueError(f"Bootstrap restore is missing indexed release {release['tag']} or its manifest pin differs")
             if restored.get("preset") != "full" or not set(ALLOWED_GROUPS).issubset(restored.get("groups", [])):
                 raise ValueError(f"Bootstrap requires full preset and both creator groups for {release['tag']}")
-        require_main_database(published_root, stream)
+        db = require_main_database(published_root, stream, 2 if stream == "polished" else 1)
         chain_tags = {release["tag"] for release in chain}
         extra_tags = {tag for tag in state.get("releases", {}) if tag.startswith(stream + "-")} - chain_tags
         if extra_tags:
             raise ValueError("Bootstrap restore contains releases outside the current indexed chain: " + ", ".join(sorted(extra_tags)))
-        heads[stream] = chain[-1]["tag"]
-    prepared = {}
-    with tempfile.TemporaryDirectory(prefix="wmz_bootstrap_") as temporary:
-        scratch = Path(temporary)
-        shadow = scratch / "index"
-        (shadow / "catalog").mkdir(parents=True)
-        shutil.copy2(release_path, shadow / "catalog/releases.json")
-        for stream in wanted:
-            snap_dir = scratch / stream
-            snap_dir.mkdir()
-            if stream == "asr":
-                db = published_root / "data/db/asr_pipeline.db"
-                if not db.is_file():
-                    raise ValueError("Bootstrap ASR database is missing")
-                result = detect_asr_delta(published_root, shadow, snap_dir, source_db=db, preserve_published_files=True)
-            elif stream == "polished":
-                from entity_index import build_baseline_records
-                db = published_root / "data/db/polished.db"
-                if not db.is_file():
-                    raise ValueError("Bootstrap polished database is missing")
-                from contextlib import closing
-                from restore import validate_sqlite
-                validate_sqlite(db, "polished", 2)
-                with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-                    paths = [r[0] for r in conn.execute("SELECT DISTINCT polished_md_path FROM polished_documents")]
-                files = {path: published_root / path for path in paths}
-                if any(not path.is_file() for path in files.values()):
-                    raise ValueError("Bootstrap polished files are missing")
-                prepared[stream] = build_baseline_records("polished", db, files, heads[stream])
+
+        expected, legacy = {}, None
+        for release in chain:
+            tag = release["tag"]
+            folder = repo_root / "manifests" / tag
+            control = (folder / "MANIFEST.json").read_bytes()
+            if hashlib.sha256(control).hexdigest() != release["manifest_sha256"]:
+                raise ValueError(f"Bootstrap {stream} manifest digest mismatch")
+            manifest = validate_manifest(json.loads(control))
+            if manifest["tag"] != tag:
+                raise ValueError("Bootstrap manifest tag mismatch")
+            if stream != "polished" and not manifest.get("changes"):
+                # Only the latest v1 boundary is known for entities absent from subsequent changes.
+                expected.clear()
+                legacy = tag
                 continue
-            else:
-                db = published_root / "data/db/biliyt.db"
-                if not db.is_file():
-                    raise ValueError("Bootstrap archive database is missing")
-                result = detect_archive_delta(published_root, shadow, snap_dir, source_db=db,
-                                               downloads_root=published_root / "data/archive", preserve_published_files=True)
-            records = []
-            if result:
-                for key in ("items","videos","dynamics","articles","comments"):
-                    for item in result.get(key, []):
-                        record = dict(item["entity_record"])
-                        record["last_release_tag"] = heads[stream]
-                        records.append(record)
-            prepared[stream] = records
-    for stream, records in prepared.items():
-        if stream == "polished":
-            expected = {}
-            entry = index["streams"][stream]
-            for release in [entry["base"]] + entry.get("deltas", []):
-                changes_path = repo_root / "manifests" / release["tag"] / "CHANGES.jsonl"
-                manifest_path = changes_path.with_name("MANIFEST.json")
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                if sha256_file(manifest_path) != release["manifest_sha256"] or sha256_file(changes_path) != manifest["changes"]["sha256"]:
-                    raise ValueError("Bootstrap polished control digest mismatch")
-                for line in changes_path.read_text(encoding="utf-8").splitlines():
-                    if line.strip():
-                        record = json.loads(line)
-                        expected[record["entity_key"]] = dict(record, last_release_tag=release["tag"])
-            if ({r["entity_key"] for r in records} != set(expected)
-                or any(record_changed(r, expected.get(r["entity_key"])) for r in records)
-                or any(expected[r["entity_key"]].get("polished_row") and
-                       polished_public_row(r["polished_row"]) != polished_public_row(expected[r["entity_key"]]["polished_row"])
-                       for r in records)):
-                raise ValueError("Bootstrap polished content differs from published fingerprints")
-            # The last control record identifies each entity's publication;
-            # the chain head only identifies the completed restore as a whole.
-            for record in records:
+            for key, row in bootstrap_changes(folder, manifest["changes"]).items():
+                expected[key] = dict(row, last_release_tag=tag)
+        head = chain[-1]["tag"]
+        if stream == "archive" or legacy:
+            with tempfile.TemporaryDirectory(prefix="wmz_bootstrap_") as td:
+                scratch = Path(td)
+                (scratch / "catalog").mkdir()
+                shutil.copy2(release_path, scratch / "catalog/releases.json")
+                detect = detect_archive_delta if stream == "archive" else detect_asr_delta
+                options = {"downloads_root": published_root / "data/archive"} if stream == "archive" else {}
+                result = detect(published_root, scratch, scratch, source_db=db, preserve_published_files=True, **options)
+                records = [dict(item["entity_record"], last_release_tag=legacy or head) for item in delta_items(result or {})]
+        else:
+            # Rebuild all published rows, including incomplete transcripts excluded by delta detection.
+            def restored_file(group, arc):
+                path = published_root / validate_file_path(arc)
+                owner = dict(module=stream, group=group, kind="text")
+                if not asset_owns_path(owner, arc, False) or not check_write_target(path):
+                    raise ValueError(f"Bootstrap {stream} files are missing or outside their group")
+                if stream == "polished":
+                    return path
+                raw = path.read_bytes()
+                verify_text_file_sanitized(path, raw)
+                return raw
+
+            records = build_baseline_records(stream, db, restored_file, head)
+        if not matches_index(records, expected, partial=legacy is not None):
+            raise ValueError(f"Bootstrap {stream} content differs from published fingerprints")
+        for record in records:
+            if record["entity_key"] in expected:
                 record["last_release_tag"] = expected[record["entity_key"]]["last_release_tag"]
-    to_write = {}
-    for stream, records in prepared.items():
         target = repo_root / "catalog" / f"items_{stream}.jsonl"
         if item_index_initialized(target):
             existing = load_item_index(target)
             if stream != "polished" or all(record.get("polished_row") for record in existing.values()):
                 continue
-            if set(existing) != {r["entity_key"] for r in records} or any(record_changed(r, existing.get(r["entity_key"])) for r in records):
+            if not matches_index(records, existing):
                 raise ValueError("Legacy polished index differs from the verified published restore")
             # Enrich legacy rows only; retain all published v1 fingerprints and
             # per-entity last_release_tag rather than resetting publication state.
             records = [dict(existing[r["entity_key"]], polished_row=r["polished_row"]) for r in records]
-        to_write[stream] = records
-    for stream, records in to_write.items():
-        write_item_index(repo_root / "catalog" / f"items_{stream}.jsonl", records)
-        log(f"Bootstrapped {len(records)} {stream} entity fingerprints from verified offline restore at {heads[stream]}")
+        to_write[stream] = target, records, head
+    for stream, (target, records, head) in to_write.items():
+        write_item_index(target, records)
+        log(f"Bootstrapped {len(records)} {stream} entity fingerprints from verified offline restore at {head}")
 
 
-def prepare_delta_inputs(asr_root: Path, archive_root: Path, wanted: set[str], dest: Path):
-    from source_snapshot import create_snapshot
+def prepare_delta_inputs(asr_root: Path, archive_root: Path, wanted: set[str], dest: Path, on_backup=None, *, parallel=False, on_ready=None):
     from export_policy import ALLOWED_EXTENSIONS
-    databases = {}
-    if "asr" in wanted and (asr_root / "data/pipeline.db").is_file():
-        databases["asr"] = asr_root / "data/pipeline.db"
-    if "archive" in wanted and (archive_root / "state/biliyt.db").is_file():
-        databases["archive"] = archive_root / "state/biliyt.db"
+    sources = {"asr": asr_root / "data/pipeline.db", "archive": archive_root / "state/biliyt.db"}
+    databases = {key: path for key, path in sources.items() if key in wanted and path.is_file()}
+
+    def archive_files(folder, prefix):
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.name.startswith("."):
+                    continue
+                key = prefix + "/" + entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    yield from archive_files(entry.path, key)
+                elif os.path.splitext(entry.name)[1].lower() in ALLOWED_EXTENSIONS and entry.is_file():
+                    yield key, Path(entry.path)
+
     def discover():
         files = {}
-        for stream in databases:
-            if stream == "asr":
-                # ASR transcript files (~2.5 GiB) are verified and frozen on demand
-                # only for changed entities inside detect_asr_delta().
-                continue
+        if "archive" in databases:
             for group in ALLOWED_GROUPS:
-                root = archive_root / "downloads" / GROUP_PLATFORMS[group] / group
-                prefix = f"archive/downloads/{GROUP_PLATFORMS[group]}/{group}"
+                folder = f"downloads/{GROUP_PLATFORMS[group]}/{group}"
+                root = archive_root / folder
                 if root.is_dir():
-                    for fp in root.rglob("*"):
-                        relative = fp.relative_to(root)
-                        if fp.is_file() and fp.suffix.lower() in ALLOWED_EXTENSIONS and not any(part.startswith(".") for part in relative.parts):
-                            files[f"{prefix}/{relative.as_posix()}"] = fp
+                    files.update(archive_files(root, "archive/" + folder))
         return files
-    snapshot = create_snapshot(databases, discover, dest)
-    roots = {"asr": dest / "files/asr", "archive": dest / "files/archive"}
-    for stream, db in snapshot.databases.items():
-        relative = "data/pipeline.db" if stream == "asr" else "state/biliyt.db"
-        target = roots[stream] / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(db, target)
-    metadata = dict(snapshot.metadata)
-    inventory = metadata.pop("files", {})
-    metadata["file_count"] = len(inventory)
-    metadata["file_inventory_sha256"] = content_digest(inventory)
-    return roots["asr"], roots["archive"], metadata
+
+    buffer = {}
+    snapshot = create_snapshot(databases, discover, dest, buffer=buffer, on_backup=on_backup,
+                               overlap_db="archive" if parallel else None, on_ready=on_ready)
+    metadata = snapshot.public_metadata(content_digest)
+    return snapshot.databases, dest / "files/archive", metadata, buffer
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Automatically detect, package, and publish immutable time-range delta releases."
     )
-    parser.add_argument(
-        "--module",
-        "--modules",
-        dest="modules",
-        nargs="+",
-        choices=("all", "asr", "archive", "polished"),
-        default=["all"],
-        help="Streams to check/package (default: all = asr archive polished).",
-    )
-    parser.add_argument(
-        "--asr-root",
-        type=Path,
-        default=DEFAULT_ASR_ROOT,
-        help=f"Upstream qwen3-asr-pipeline root (default: {DEFAULT_ASR_ROOT}).",
-    )
-    parser.add_argument(
-        "--biliyt-root",
-        type=Path,
-        default=DEFAULT_BILIYT_ROOT,
-        help=f"Upstream biliyt-archiver root (default: {DEFAULT_BILIYT_ROOT}).",
-    )
-    parser.add_argument("--polish-root", type=Path, default=Path("/opt/asr-polish"),
-                        help="Upstream polished workspace root.")
-    parser.add_argument(
-        "--repo-root",
-        type=Path,
-        default=REPO_ROOT,
-        help=f"Local weimingzi_archive clone root (default: {REPO_ROOT}).",
-    )
-    parser.add_argument(
-        "--repo",
-        default=DEFAULT_REPO,
-        help=f"GitHub repository slug (default: {DEFAULT_REPO}).",
-    )
-    parser.add_argument(
-        "--dist-root",
-        type=Path,
-        default=None,
-        help="Staging directory for .tar.gz assets (default: <repo-root>/release_dist).",
-    )
-    parser.add_argument(
-        "--max-part-raw-mb",
-        type=int,
-        default=DEFAULT_MAX_PART_RAW_MB,
-        help=f"Split archive parts above this raw MB (default: {DEFAULT_MAX_PART_RAW_MB}).",
-    )
+    parser.add_argument("--module", "--modules", dest="modules", nargs="+", default=["all"],
+                        choices=("all", *KNOWN_MODULES),
+                        help="Streams to check/package (default: all = asr archive polished).")
+    for flag, default, label in (
+        ("--asr-root", DEFAULT_ASR_ROOT, "Upstream qwen3-asr-pipeline"),
+        ("--biliyt-root", DEFAULT_BILIYT_ROOT, "Upstream biliyt-archiver"),
+        ("--polish-root", Path("/opt/asr-polish"), "Upstream polished workspace"),
+        ("--repo-root", REPO_ROOT, "Local weimingzi_archive clone"),
+    ):
+        parser.add_argument(flag, type=Path, default=default, help=f"{label} root (default: {default}).")
+    parser.add_argument("--repo", default=DEFAULT_REPO, help=f"GitHub repository slug (default: {DEFAULT_REPO}).")
+    parser.add_argument("--dist-root", type=Path, help="Staging directory for .tar.gz assets (default: <repo-root>/release_dist).")
+    parser.add_argument("--max-part-raw-mb", type=int, default=DEFAULT_MAX_PART_RAW_MB,
+                        help=f"Split archive parts above this raw MB (default: {DEFAULT_MAX_PART_RAW_MB}).")
     parser.add_argument("--level", type=int, default=6, choices=range(1, 10))
-    parser.add_argument(
-        "--wait-lock-sec",
-        type=int,
-        default=600,
-        help="Max seconds to wait for upstream biliyt/asr locks (default: 600).",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Preview changes without publishing or changing repository metadata; temporary snapshots are created.",
-    )
-    parser.add_argument(
-        "--publish",
-        action="store_true",
-        help="Publish verified assets, then commit isolated metadata through a recoverable transaction.",
-    )
-    parser.add_argument(
-        "--skip-git-pull",
-        action="store_true",
-        help="Skip initial `git pull --ff-only origin main` (useful for local tests).",
-    )
-    parser.add_argument(
-        "--keep-dist",
-        action="store_true",
-        help="Keep release_dist/ staging artifacts after publishing.",
-    )
-
+    parser.add_argument("--wait-lock-sec", type=int, default=600,
+                        help="Max seconds to wait for upstream biliyt/asr locks (default: 600).")
+    parser.add_argument("--parallel", action="store_true",
+                        help="Overlap independent streams during detection, packaging and offline verification.")
+    parser.add_argument("--comment-cache", action="store_true",
+                        help="Reuse verified unchanged SQL comment digests under <repo-root>/.state.")
+    parser.add_argument("--new-only", action="store_true", help="Skip updates to existing ASR and Archive entities.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Preview changes without publishing or changing repository metadata; temporary snapshots are created.")
+    parser.add_argument("--publish", action="store_true",
+                        help="Publish verified assets, then update, commit and push metadata.")
+    parser.add_argument("--skip-git-pull", action="store_true", help="Skip initial git pull --ff-only origin main.")
+    parser.add_argument("--keep-dist", action="store_true", help="Keep staging artifacts after publishing.")
     parser.add_argument("--bootstrap-from", type=Path, metavar="PUBLISHED_RESTORE_ROOT",
         help="Initialize entity indexes from a completed full offline restore matching catalog/releases.json; writes only catalog/items_*.jsonl.")
     parser.add_argument("--allow-uninitialized-index", action="store_true",
         help="Explicitly replay all currently available entities when published fingerprint indexes are not initialized; never assumes live upstream was published.")
-    parser.add_argument("--new-only", action="store_true",
-        help="Only package entities absent from catalog/items_*.jsonl (skip updates to already-published entities, e.g. cross-host baselines).")
     args = parser.parse_args()
     if args.dry_run and (args.publish or args.bootstrap_from):
         parser.error("--dry-run cannot be combined with --publish or --bootstrap-from")
@@ -2014,19 +974,11 @@ def main() -> int:
         parser.error("--bootstrap-from is a separate offline metadata operation")
     repo_root: Path = args.repo_root.resolve()
     dist_root: Path = (args.dist_root or (repo_root / "release_dist")).resolve()
-    wanted = {"asr", "archive", "polished"} if "all" in args.modules else set(args.modules)
+    wanted = set(KNOWN_MODULES) if "all" in args.modules else set(args.modules)
 
-    pub_lock_fh = None
-    if fcntl is not None and (args.publish or args.bootstrap_from):
-        lock_file = Path(tempfile.gettempdir()) / "weimingzi_archive_publish.lock"
-        pub_lock_fh = lock_file.open("w")
-        try:
-            fcntl.flock(pub_lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            log("Another package_delta.py publish process is already running; exiting.")
-            return 0
-
-    try:
+    from publish_state import publication_session, publish_packages
+    session = publication_session(repo_root, args.repo, wanted if args.publish else set())
+    with session if args.publish or args.bootstrap_from else nullcontext() as journal:
         if args.bootstrap_from:
             bootstrap_indexes(args.bootstrap_from, repo_root, wanted)
             return 0
@@ -2048,39 +1000,49 @@ def main() -> int:
                 timeout_sec=args.wait_lock_sec,
             )
 
-        stats = json.loads(
-            (repo_root / "catalog" / "stats.json").read_text(encoding="utf-8")
-        )
-        remote_tags = list_remote_release_tags(args.repo) if args.publish else set()
+        # Fail before creating packages when the local catalog is malformed.
+        json.loads((repo_root / "catalog/stats.json").read_text(encoding="utf-8"))
 
         with tempfile.TemporaryDirectory(prefix="wmz_delta_snap_") as snap_td:
             snap_dir = Path(snap_td)
-            frozen_asr, frozen_archive, snapshot_meta = prepare_delta_inputs(args.asr_root, args.biliyt_root, wanted, snap_dir / "inputs")
-            asr_source_db = frozen_asr / "data/pipeline.db"
-            asr_delta = (
-                detect_asr_delta(
-                    args.asr_root,
-                    repo_root,
-                    snap_dir,
-                    source_db=asr_source_db if asr_source_db.is_file() else None,
-                    new_only=args.new_only,
-                )
-                if "asr" in wanted
-                else None
-            )
-            arc_delta = (
-                detect_archive_delta(
-                    frozen_archive,
-                    repo_root,
-                    snap_dir,
-                    new_only=args.new_only,
-                )
-                if "archive" in wanted
-                else None
-            )
+            from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+            from functools import partial
+            parallel = args.parallel and len(wanted) > 1
+            workers = min(4, max(2, (os.cpu_count() or 1) - 1))
+            with ProcessPoolExecutor(max_workers=workers) if parallel else nullcontext() as pool:
+                def schedule(func, *args, **kwargs):
+                    return pool.submit(func, *args, **kwargs).result if pool else partial(func, *args, **kwargs)
 
-            pol_delta = (detect_polished_delta(args.polish_root, repo_root, snap_dir / "polished")
-                         if "polished" in wanted else None)
+                polished = (schedule(detect_polished_delta, args.polish_root, repo_root, snap_dir / "polished", parallel=parallel)
+                            if "polished" in wanted else None)
+                # Start ASR on the closed backup. Staging still waits for every
+                # observation to pass, even when the worker finishes first.
+                asr = None
+
+                def start_asr(name, db):
+                    nonlocal asr
+                    if name == "asr":
+                        asr = schedule(detect_asr_delta, args.asr_root, repo_root, snap_dir, source_db=db, new_only=args.new_only)
+
+                early = None
+
+                def start_comments(raw, digest, files):
+                    nonlocal early
+                    early = start_archive(raw, digest, files, repo_root, snap_dir, args.comment_cache, pool)
+
+                databases, frozen_archive, snapshot_meta, buffer = prepare_delta_inputs(
+                    args.asr_root, args.biliyt_root, wanted, snap_dir / "inputs", start_asr, parallel=parallel, on_ready=start_comments)
+                if "asr" in wanted and not asr:
+                    start_asr("asr", None)
+                asr_delta = asr() if asr and not parallel else None
+                arc_delta = (detect_archive_delta(frozen_archive, repo_root, snap_dir,
+                                                  source_db=databases.get("archive"), sanitized_snapshot=True,
+                                                  buffer=buffer, new_only=args.new_only, comment_cache=args.comment_cache, pool=pool, early=early,
+                                                  snapshot_digest=snapshot_meta["databases"].get("archive", {}).get("sha256"))
+                             if "archive" in wanted else None)
+                if asr and parallel:
+                    asr_delta = asr()
+                pol_delta = polished() if polished else None
             for delta in (asr_delta, arc_delta):
                 if delta is not None:
                     delta["source_snapshot"] = snapshot_meta
@@ -2088,111 +1050,58 @@ def main() -> int:
                 log("No changed ASR, archive or polished entities detected. Nothing to publish.")
                 return 0
 
-            asr_tag = (
-                pick_unique_delta_tag(
-                    "asr",
-                    asr_delta["date_start"],
-                    asr_delta["date_end"],
-                    repo_root,
-                    remote_tags,
-                )
-                if asr_delta
-                else None
-            )
-            arc_tag = (
-                pick_unique_delta_tag(
-                    "archive",
-                    arc_delta["date_start"],
-                    arc_delta["date_end"],
-                    repo_root,
-                    remote_tags,
-                )
-                if arc_delta
-                else None
-            )
-
-            pol_tag = (pick_unique_delta_tag("polished", pol_delta["date_start"],
-                       pol_delta["date_end"], repo_root, remote_tags) if pol_delta else None)
+            streams = {
+                "asr": (asr_delta, package_asr_delta),
+                "archive": (arc_delta, package_archive_delta),
+                "polished": (pol_delta, package_polished_delta),
+            }
+            remote_tags = list_remote_release_tags(args.repo, repo_root) if args.publish else set()
+            tags = {name: pick_unique_delta_tag(name, delta["date_start"], delta["date_end"],
+                                                repo_root, remote_tags)
+                    for name, (delta, _) in streams.items() if delta}
             if pol_delta:
-                log(f"[polished] Detected {len(pol_delta['items'])} added/updated entity(s) -> tag {pol_tag}")
+                log(f"[polished] Detected {len(pol_delta['items'])} added/updated entity(s) -> tag {tags['polished']}")
             if asr_delta:
-                log(
-                    f"[asr] Detected {len(asr_delta['items'])} new transcript(s) "
-                    f"({asr_delta['date_start']} ~ {asr_delta['date_end']}) -> tag {asr_tag}"
-                )
+                log(f"[asr] Detected {len(asr_delta['items'])} new transcript(s) "
+                    f"({asr_delta['date_start']} ~ {asr_delta['date_end']}) -> tag {tags['asr']}")
             if arc_delta:
-                log(
-                    f"[archive] Detected {len(arc_delta['videos'])} video(s), "
-                    f"{len(arc_delta['dynamics'])} dynamic(s), "
+                log(f"[archive] Detected {len(arc_delta['videos'])} video(s), {len(arc_delta['dynamics'])} dynamic(s), "
                     f"{len(arc_delta['articles'])} article(s) "
-                    f"({arc_delta['date_start']} ~ {arc_delta['date_end']}) -> tag {arc_tag}"
-                )
+                    f"({arc_delta['date_start']} ~ {arc_delta['date_end']}) -> tag {tags['archive']}")
 
             if args.dry_run:
                 log("Dry-run complete; temporary snapshots discarded, repository metadata and publication untouched.")
                 return 0
 
-            asr_pkg = (
-                package_asr_delta(
-                    asr_delta,
-                    tag=asr_tag,
-                    base_tag=asr_delta["dependency"]["base_tag"],
-                    repo=args.repo,
-                    out_dir=dist_root / asr_tag,
-                    max_part_raw_mb=args.max_part_raw_mb,
-                    compresslevel=args.level,
-                )
-                if asr_delta and asr_tag
-                else None
-            )
-            arc_pkg = (
-                package_archive_delta(
-                    arc_delta,
-                    tag=arc_tag,
-                    base_tag=arc_delta["dependency"]["base_tag"],
-                    repo=args.repo,
-                    out_dir=dist_root / arc_tag,
-                    max_part_raw_mb=args.max_part_raw_mb,
-                    compresslevel=args.level,
-                )
-                if arc_delta and arc_tag
-                else None
-            )
+            def build(name):
+                delta, package = streams[name]
+                return package(delta, tag=tags[name], base_tag=delta["dependency"]["base_tag"],
+                               repo=args.repo, out_dir=dist_root / tags[name],
+                               max_part_raw_mb=args.max_part_raw_mb, compresslevel=args.level)
 
-            pol_pkg = (package_polished_delta(pol_delta, tag=pol_tag,
-                base_tag=pol_delta["dependency"]["base_tag"], repo=args.repo,
-                out_dir=dist_root / pol_tag, max_part_raw_mb=args.max_part_raw_mb,
-                compresslevel=args.level) if pol_delta else None)
+            def verify(pkg):
+                log(f"Staged {pkg['tag']} at {pkg['out_dir']}: {len(pkg['manifest']['assets'])} asset(s), "
+                    f"{format_size(pkg['manifest']['total_raw_bytes'])} -> "
+                    f"{format_size(pkg['manifest']['total_archive_bytes'])}")
+                smoke_verify_release(pkg["out_dir"], repo_root)
+                log(f"[OK] Offline restore smoke verification passed for {pkg['tag']}")
 
-        packages = [p for p in (asr_pkg, arc_pkg, pol_pkg) if p is not None]
-        for pkg in packages:
-            log(
-                f"Staged {pkg['tag']} at {pkg['out_dir']}: {len(pkg['manifest']['assets'])} asset(s), "
-                f"{format_size(pkg['manifest']['total_raw_bytes'])} -> "
-                f"{format_size(pkg['manifest']['total_archive_bytes'])}"
-            )
-            smoke_verify_release(pkg["out_dir"], repo_root)
-            log(f"[OK] Offline restore smoke verification passed for {pkg['tag']}")
+            # Preserve manifest order and wait for all workers before cleanup or publication.
+            with ThreadPoolExecutor(len(tags)) if parallel and len(tags) > 1 else nullcontext() as workers:
+                run = workers.map if workers else map
+                packages = list(run(build, tags))
+                list(run(verify, packages))
+                built = dict(zip(tags, packages))
 
         if not args.publish:
             log("Package-only mode complete (pass --publish to commit, push, and publish Releases).")
             return 0
 
-        if not shutil.which("gh"):
-            raise RuntimeError("GitHub CLI `gh` not found in PATH.")
-
-        from publish_state import publish_packages
         publish_packages(packages, repo_root, args.repo,
-                         lambda shadow_root: update_repo_metadata(shadow_root, asr_pkg, arc_pkg, pol_pkg),
-                         keep_dist=args.keep_dist)
+                         lambda root: update_repo_metadata(root, built.get("asr"), built.get("archive"),
+                                                           built.get("polished")),
+                         keep_dist=args.keep_dist, session=journal)
         return 0
-    finally:
-        if pub_lock_fh is not None:
-            try:
-                fcntl.flock(pub_lock_fh.fileno(), fcntl.LOCK_UN)
-                pub_lock_fh.close()
-            except OSError:
-                pass
 
 
 if __name__ == "__main__":

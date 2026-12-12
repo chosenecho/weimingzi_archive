@@ -1,6 +1,6 @@
 # AGENTS.md — weimingzi_archive
 
-Lightweight Git index + GitHub Releases archive for creator **未明子** (`bili_23191782`, `yt_wujixuanshi`). Python 3.9+ stdlib only; `gh` CLI is needed only when publishing Releases.
+Lightweight Git index + GitHub Releases archive for creator **未明子** (`bili_23191782`, `yt_wujixuanshi`). Python 3.10+ stdlib only; `gh` CLI is needed only when publishing Releases.
 
 ## Core Invariants
 1. **Strict creator whitelist**: only `bili_23191782` and `yt_wujixuanshi` may appear in `catalog/`, `manifests/`, SQLite DBs, or Release assets.

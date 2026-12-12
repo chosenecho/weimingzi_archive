@@ -34,7 +34,7 @@
 
 ### 方式二：下载到电脑上阅读或搜索
 
-只要电脑上装了 **Python 3.9 及以上版本**就能用（不需要额外安装任何第三方库）：
+只要电脑上装了 **Python 3.10 及以上版本**就能用（不需要额外安装任何第三方库）：
 
 ```bash
 git clone https://github.com/chosenecho/weimingzi_archive.git
@@ -110,6 +110,7 @@ data/
 - [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md) / [`LICENSE`](LICENSE)：内容权利归属说明与代码开源协议
 - [`docs/LAYOUT.md`](docs/LAYOUT.md)：仓库文件结构与数据库表字段说明
 - [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)：面向维护者的打包与发版流程
+- [重构开发计划](docs/REFACTOR_PLAN.md)涵盖性能基准、历史缺陷属性测试与兼容性验收。
 
 ```bash
 python -m compileall -q scripts tests
@@ -121,5 +122,5 @@ python -m unittest discover -s tests -v
 **weimingzi_archive** collects public video transcripts, subtitles, posts, articles, and selected comments from creator **Weimingzi** (未明子, Bilibili [`UID 23191782`](https://space.bilibili.com/23191782) / YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)).
 
 - **What's inside**: Proofread Markdown transcripts (`polished`, ~24.1M CJK chars), ASR `.txt` / `.srt` / word-level `.json` transcripts (`asr`, ~1,690h), and multi-platform metadata, comments (~217k), images, and a local SQLite FTS5 search database (`archive`). No `.mp4`/`.mkv`/`.m4a` video or audio binaries are hosted.
-- **How to use**: Browse the CSV indexes directly on GitHub under [`catalog/`](catalog/), or run `python scripts/restore.py --preset light` (Python 3.9+ standard library only) to download and verify local copies.
+- **How to use**: Browse the CSV indexes directly on GitHub under [`catalog/`](catalog/), or run `python scripts/restore.py --preset light` (Python 3.10+ standard library only) to download and verify local copies.
 - **Disclaimer**: Scripts and docs are MIT-licensed; archived content belongs to its original rights holders. **Using this project for derivative works grants no authorization from anyone.** See [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md) for details.
