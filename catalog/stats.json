@@ -7,11 +7,12 @@
   "delta_tags": {
     "asr": [],
     "archive": [
-      "archive-delta-2026.11.30-2026.12.06"
+      "archive-delta-2026.11.30-2026.12.06",
+      "archive-delta-2026.12.06-2026.12.13"
     ],
     "polished": []
   },
-  "updated_at_utc": "2026-12-06T01:31:52Z",
+  "updated_at_utc": "2026-12-13T01:31:29Z",
   "creator": {
     "name": "未明子 / wujixuanshi",
     "bilibili": {
@@ -77,13 +78,13 @@
     "archive": {
       "status": "published",
       "latest_tag": "archive-base-2017.12.14-2026.11.27-r2",
-      "content_date_max": "2026-12-06",
+      "content_date_max": "2026-12-13",
       "upstream_tool": "https://github.com/chosenecho/biliyt-archiver",
       "total_videos": 1799,
-      "total_dynamics": 2784,
+      "total_dynamics": 2801,
       "total_articles": 71,
-      "total_comments": 217010,
-      "total_images": 4161,
+      "total_comments": 217076,
+      "total_images": 4165,
       "total_platform_srt_files": 1501,
       "groups": {
         "bili_23191782": {
@@ -103,16 +104,16 @@
             }
           },
           "dynamics": {
-            "count": 2784,
+            "count": 2801,
             "date_min": "2017-12-14",
-            "date_max": "2026-12-06",
+            "date_max": "2026-12-13",
             "comments": {
-              "comments": 125072,
-              "carriers": 2773,
+              "comments": 125138,
+              "carriers": 2783,
               "pinned": 297,
               "up_comments": 1371,
               "date_min": "2017-12-17",
-              "date_max": "2026-12-05"
+              "date_max": "2026-12-13"
             }
           },
           "articles": {
@@ -128,8 +129,8 @@
               "date_max": "2026-11-22"
             }
           },
-          "images_files": 4055,
-          "total_files": 22041
+          "images_files": 4059,
+          "total_files": 22113
         },
         "yt_wujixuanshi": {
           "videos": {
@@ -151,7 +152,8 @@
         }
       },
       "delta_tags": [
-        "archive-delta-2026.11.30-2026.12.06"
+        "archive-delta-2026.11.30-2026.12.06",
+        "archive-delta-2026.12.06-2026.12.13"
       ]
     },
     "polished": {

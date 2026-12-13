@@ -20,6 +20,13 @@
           "base_tag": "archive-base-2017.12.14-2026.11.27-r2",
           "parent_tag": "archive-base-2017.12.14-2026.11.27-r2",
           "sequence": 1
+        },
+        {
+          "tag": "archive-delta-2026.12.06-2026.12.13",
+          "manifest_sha256": "761a425ae0540ad39f686ae3d8cb0d1029120adae22255d99067808c3d60e1b4",
+          "base_tag": "archive-base-2017.12.14-2026.11.27-r2",
+          "parent_tag": "archive-delta-2026.11.30-2026.12.06",
+          "sequence": 2
         }
       ]
     },
