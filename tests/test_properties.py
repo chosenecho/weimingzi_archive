@@ -42,6 +42,36 @@ from test_restore import _make_archive_db
 
 
 class Properties(unittest.TestCase):
+    def test_new_only_skips_existing_transcripts(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "repo"
+            compare.seed(root, ["BV1", "BV2"], [], 0)
+            compare.initialize(repo, root, ["BV1", "BV2"])
+            index = repo / "catalog/items_asr.jsonl"
+            records = list(entity_index.load_item_index(index).values())
+            entity_index.write_item_index(index, records[:1])
+            stat = Path.stat
+
+            def reject_existing(path, *args, **kwargs):
+                if "[BV1]" in path.name:
+                    raise PermissionError("old transcript unavailable")
+                return stat(path, *args, **kwargs)
+
+            with patch.object(entity_index, "file_fingerprint", wraps=entity_index.file_fingerprint) as hashes:
+                with patch.object(Path, "stat", reject_existing):
+                    delta = package_delta.detect_asr_delta(root / "asr", repo, root, new_only=True)
+                self.assertEqual([i["video_id"] for i in delta["items"]], ["BV2"])
+                self.assertEqual({c.args[0].name for c in hashes.call_args_list},
+                                 {Path(name).name for name in records[1]["files"]})
+                entity_index.write_item_index(index, records)
+                hashes.reset_mock()
+                self.assertIsNone(package_delta.detect_asr_delta(root / "asr", repo, root, new_only=True))
+                hashes.assert_not_called()
+            (root / "asr" / next(iter(records[0]["files"]))).write_bytes(b"edit")
+            delta = package_delta.detect_asr_delta(root / "asr", repo, root)
+            self.assertEqual([(i["video_id"], i["operation"]) for i in delta["items"]], [("BV1", "update")])
+
     def test_baseline_date_sources_and_group_order(self):
         groups = list(archive_common.ALLOWED_GROUPS)
         with tempfile.TemporaryDirectory() as td:

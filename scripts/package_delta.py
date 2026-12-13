@@ -55,7 +55,7 @@ from archive_common import (
     sha256_file,
 )
 from entity_index import (ArchivePaths, is_comment, comment_stem, comment_keys, comment_batches, comment_stats, change_operation, choose_changes, content_digest,
-    load_item_index, item_index_initialized, write_item_index, entity_record, record_changed,
+    load_item_index, item_index_initialized, write_item_index, entity_key, entity_record, record_changed,
     polished_public_row)
 from release_metadata import ASR_EXTENSIONS, asr_catalog_row, DEFAULT_REPO, delta_items, detected_delta, update_repo_metadata, write_delta_manifest
 from polished_delta import detect_polished_delta, package_polished_delta
@@ -185,6 +185,8 @@ def detect_asr_delta(
             ORDER BY source_group ASC, video_rel_path ASC, video_id ASC
         """, ALLOWED_GROUPS):
             group, vid = row["source_group"], str(row["video_id"])
+            if new_only and entity_key(group, "asr", vid) in previous:
+                continue
             files = {}
             for ext in ASR_EXTENSIONS:
                 name = Path(str(row[ext + "_path"] or "").replace("\\", "/")).name
@@ -206,7 +208,7 @@ def detect_asr_delta(
             record = entity_record(group, "asr", vid, content, list(files.values()), transcripts_dir,
                                    file_prefix="data/transcripts/", duration_sec=content["duration_sec"])
             operation = change_operation(record, previous)
-            if not operation or (new_only and operation != "add"):
+            if not operation:
                 continue
             frozen = freeze_files(list(files.values()), transcripts_dir, frozen_root, preserve_bytes=True)
             for path in frozen:

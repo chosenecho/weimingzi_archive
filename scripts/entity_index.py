@@ -122,6 +122,10 @@ def write_item_index(path: Path, records) -> None:
     temp.replace(path)
 
 
+def entity_key(group, entity_type, item_id):
+    return f"{group}:{entity_type}:{item_id}"
+
+
 def entity_record(group: str, entity_type: str, item_id: str, content,
                   files: list[Path] | dict[str, Path | bytes], root: Path | None = None, *, digest=None, buffer=None, fingerprints=None, **extra) -> dict:
     prefix = extra.pop("file_prefix", "")
@@ -145,7 +149,7 @@ def entity_record(group: str, entity_type: str, item_id: str, content,
             file_sizes[rel] = len(data)
         else:
             file_hashes[rel], file_sizes[rel] = file_fingerprint(fp)
-    return {"entity_key": f"{group}:{entity_type}:{item_id}", "group": group,
+    return {"entity_key": entity_key(group, entity_type, item_id), "group": group,
             "entity_type": entity_type, "item_id": item_id,
             "fingerprint_version": FINGERPRINT_VERSION,
             "content_sha256": digest or content_digest(content),
