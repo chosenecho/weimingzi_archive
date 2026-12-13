@@ -406,7 +406,23 @@ except ValueError:
         self.check_rows(3)
 
     def test_superseded_shared_transcript_leaves_ancestor_inventory_after_last_reference(self):
+        self.exercise_shared_transcript()
+
+    def test_shared_transcript_retry_after_unlink(self):
+        self.exercise_shared_transcript("unlink")
+
+    def test_shared_transcript_retry_after_commit(self):
+        self.exercise_shared_transcript("commit")
+
+    def test_shared_transcript_retry_after_final_save_failure(self):
+        self.exercise_shared_transcript("final")
+
+    def test_shared_transcript_cleanup_checks_content_and_scope(self):
+        self.exercise_shared_transcript("before_unlink")
+
+    def exercise_shared_transcript(self, interrupt=None):
         old = f"data/transcripts/{GROUP}/shared.txt"
+        old_srt = old.replace(".txt", ".srt")
         for i, keys in enumerate((["p1", "p2"], ["p1"], ["p2"], ["p2"])):
             tag = self.tags[i]
             db = self.root / f"shared-{i}.db"
@@ -414,14 +430,55 @@ except ValueError:
             rel = f"data/transcripts/{GROUP}/{keys[0]}.txt" if i else old
             with closing(sqlite3.connect(db)) as con, con:
                 con.execute("ALTER TABLE media_items ADD COLUMN txt_path TEXT")
-                con.execute("UPDATE media_items SET txt_path=?", (rel,))
+                con.execute("ALTER TABLE media_items ADD COLUMN srt_path TEXT")
+                con.execute("UPDATE media_items SET txt_path=?, srt_path=?", (rel, rel.replace(".txt", ".srt")))
             text = self.root / f"shared-{i}.txt"
             text.write_bytes(str(i).encode())
             _stage_release(self.root / tag, module="asr", tag=tag, release_type="delta" if i else "base",
                            db_file=db, db_arcname=f"data/db/deltas/{tag}.db" if i else "data/db/asr_pipeline.db",
-                           extra_files=[(text, rel)], base_tag=self.tags[0], parent_tag=self.tags[i-1], sequence=i)
+                           extra_files=[(text, rel), (text, rel.replace(".txt", ".srt"))],
+                           base_tag=self.tags[0], parent_tag=self.tags[i-1], sequence=i)
+            if i == 2 and interrupt:
+                save = restore.save_restore_state
+                unlink = Path.unlink
+
+                def fail_save(path, state):
+                    if tag in state["releases"] and (interrupt == "commit" or not state.get("pending_cleanup")):
+                        raise OSError("interrupted after commit")
+                    save(path, state)
+
+                def fail_unlink(path, *args, **kwargs):
+                    if path == self.dest.resolve() / old and interrupt == "before_unlink":
+                        raise OSError("interrupted before unlink")
+                    unlink(path, *args, **kwargs)
+                    if path == self.dest.resolve() / old_srt and interrupt == "unlink":
+                        raise OSError("interrupted after unlink")
+
+                failure = (patch.object(Path, "unlink", fail_unlink) if interrupt.endswith("unlink")
+                           else patch.object(restore, "save_restore_state", fail_save))
+                with failure, self.assertRaisesRegex(OSError, "interrupted"):
+                    self.apply_release(i)
+                self.assertEqual((self.dest / old).exists(), interrupt != "final")
+                self.assertEqual((self.dest / old_srt).exists(), interrupt == "commit")
+                if interrupt == "before_unlink":
+                    path = self.dest / old
+                    path.write_bytes(b"local change")
+                    with self.assertRaisesRegex(RuntimeError, "Modified cleanup target"):
+                        self.apply_release(i)
+                    self.assertEqual(path.read_bytes(), b"local change")
+                    path.write_bytes(b"0")
+                    original = self.state_path.read_bytes()
+                    for name in ("../shared.txt", "data/db/asr_pipeline.db", f"data/polished/{GROUP}/file.md"):
+                        state = json.loads(original)
+                        state["pending_cleanup"]["asr"]["files"] = {name: restore.sha256_file(path)}
+                        restore.save_restore_state(self.state_path, state)
+                        with self.assertRaisesRegex(ValueError, "Invalid pending cleanup"):
+                            self.apply_release(i)
+                    self.state_path.write_bytes(original)
             self.apply_release(i)
+            self.assertNotIn("pending_cleanup", restore.load_restore_state(self.state_path))
             self.assertEqual((self.dest / old).exists(), i < 2)
+            self.assertEqual((self.dest / old_srt).exists(), i < 2)
             if i == 1:
                 (self.dest / old).unlink()
                 with self.assertRaisesRegex(RuntimeError, "Missing restored file"):

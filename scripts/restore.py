@@ -77,6 +77,17 @@ def load_restore_state(path: Path) -> dict:
     version = state.get("schema_version", 1)
     if type(version) is not int or version not in (1, STATE_VERSION):
         raise ValueError(f"Unsupported restore state schema: {version}")
+    plans = state.get("pending_cleanup", {})
+    if not isinstance(plans, dict):
+        raise ValueError("Invalid pending cleanup")
+    for stream, plan in plans.items():
+        if (stream not in ("asr", "polished") or not isinstance(plan, dict)
+                or not isinstance(plan.get("tag"), str) or not plan["tag"].startswith(stream + "-delta-")
+                or not isinstance(plan.get("manifest_sha256"), str)
+                or not isinstance(plan.get("groups"), list) or not set(plan["groups"]).issubset(GROUPS)
+                or not isinstance(plan.get("files"), dict)
+                or not all(cleanup_owned(Path(name), stream, plan["groups"]) for name in plan["files"])):
+            raise ValueError("Invalid pending cleanup plan")
     return state
 
 
@@ -469,6 +480,48 @@ def file_references(db, table, columns, where="", params=()):
                 yield Path(str(value).replace("\\", "/"))
 
 
+def cleanup_owned(relative, stream, groups):
+    folder = {"asr": "transcripts", "polished": "polished"}.get(stream)
+    parts = relative.parts
+    return (folder and len(parts) >= 4 and parts[:2] == ("data", folder)
+            and parts[2] in GROUPS and parts[2] in groups
+            and ".." not in parts and ":" not in str(relative)
+            and relative.suffix.lower() in {".txt", ".srt", ".json", ".md"})
+
+
+def finish_cleanup(state_path, state, stream):
+    """A published restore state no longer requires these files. Deletion is retryable."""
+    pending = state["pending_cleanup"][stream]
+    release = state["releases"][pending["tag"]]
+    if (release["manifest_sha256"] != pending["manifest_sha256"]
+            or release["groups"] != pending["groups"]):
+        raise ValueError("Invalid cleanup release")
+    root = state_path.parent
+    files = pending["files"]
+    targets = {Path(name) for name in files}
+    for parts in state["payloads"].values():
+        for _, _, names in parts:
+            if not targets.isdisjoint(map(Path, names)):
+                raise RuntimeError("Cleanup target still referenced by restore inventory")
+    db_path = require_main_database(root, stream, release.get("db_schema_version", 1))
+    table = next(iter(MERGE_TABLES[stream]))
+    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+        available = _columns(db, table)
+        columns = ",".join(c for c in FILE_COLUMNS[table] if c in available)
+        if columns and not targets.isdisjoint(file_references(db, table, columns)):
+            raise RuntimeError("Cleanup target still referenced by database")
+    for name, expected in files.items():
+        path = root / name
+        if check_write_target(path):
+            if sha256_file(path) != expected:
+                raise RuntimeError(f"Modified cleanup target: {name}")
+            path.unlink(missing_ok=True)
+    del state["pending_cleanup"][stream]
+    if not state["pending_cleanup"]:
+        del state["pending_cleanup"]
+    save_restore_state(state_path, state)
+
+
 def merge_delta_sqlite_db(
     delta_rel: str,
     dest_dir: Path,
@@ -476,7 +529,7 @@ def merge_delta_sqlite_db(
     changes: list[dict] | None = None,
     groups: list[str] | None = None,
     db_schema_version: int = 1,
-    *, removed=None,
+    *, prepare_cleanup=None,
 ) -> str:
     """Apply an entire DB delta in one transaction; errors roll back cleanly."""
     delta_path = dest_dir / delta_rel
@@ -518,9 +571,15 @@ def merge_delta_sqlite_db(
                 obsolete.difference_update(file_references(db, table, paths))
         if ambiguous:
             repair_comment_keys(db, ambiguous)
+        # Once committed, replaying the SQL cannot recover the former paths.
+        if obsolete and prepare_cleanup:
+            prepare_cleanup(obsolete)
         db.commit()  # Closing an uncommitted connection rolls back the complete batch.
 
-    # A stale transcript reference must never delete a database or a different stream.
+    summary = f"Merged delta DB -> {base_path.name} ({', '.join(counts)})"
+    if prepare_cleanup:
+        return summary
+    # Direct SQL callers have no restore inventory or journal.
     root = dest_dir.resolve()
     owned = Path("data", "transcripts" if module == "asr" else "polished")
     for relative in sorted(obsolete):
@@ -529,9 +588,7 @@ def merge_delta_sqlite_db(
         path = root / relative
         if ".." not in relative.parts and path.resolve() == path and path.is_file():
             path.unlink(missing_ok=True)
-            if removed is not None:
-                removed.add(relative)
-    return f"Merged delta DB -> {base_path.name} ({', '.join(counts)})"
+    return summary
 
 
 def restore_to_destination(dest_dir: Path):
@@ -624,6 +681,35 @@ def _restore_single_release_locked(
         requested = set(tiers)
         preset = next((name for name, values in PRESETS.items() if values == requested), "custom")
     stream = actual_tag.split("-", 1)[0]
+    pending = state.get("pending_cleanup", {}).get(stream)
+    selected_groups = sorted(groups or GROUPS)
+    if pending and pending["tag"] in releases:
+        finish_cleanup(state_path, state, stream)
+        pending = None
+    if pending:
+        if not is_delta and any(a["kind"] == "sqlite-db" for a in assets):
+            # A complete base replay replaces the interrupted SQL merge.
+            del state["pending_cleanup"][stream]
+            if not state["pending_cleanup"]:
+                del state["pending_cleanup"]
+        elif (pending["tag"] != actual_tag or pending["manifest_sha256"] != digest
+              or pending["groups"] != selected_groups or not any(a["kind"] == "sqlite-db" for a in assets)):
+            raise RuntimeError(f"Retry interrupted delta {pending['tag']} with its original groups and database")
+
+    def prepare_cleanup(obsolete):
+        inventory_paths = {Path(name) for tag, parts in payloads.items() if tag.startswith(stream + "-")
+                           for group, _, names in parts if group in selected_groups for name in names}
+        files = {}
+        for relative in sorted(obsolete & inventory_paths):
+            if cleanup_owned(relative, stream, selected_groups) and check_write_target(dest_dir / relative):
+                files[relative.as_posix()] = sha256_file(dest_dir / relative)
+        if files:
+            plan = state.setdefault("pending_cleanup", {}).setdefault(stream, dict(
+                tag=actual_tag, manifest_sha256=digest, groups=selected_groups, files={}))
+            for name, fingerprint in files.items():
+                plan["files"].setdefault(name, fingerprint)
+            save_restore_state(state_path, state)
+
     sequence = manifest.get("sequence", entry.get("sequence", 1 if dependency else 0))
     current = dict(manifest_sha256=digest, base_tag=manifest.get("base_tag"),
                    parent_tag=dependency, sequence=sequence, db_schema_version=db_schema_version)
@@ -697,7 +783,7 @@ def _restore_single_release_locked(
                 save_restore_state(state_path, state)
 
         total_files = 0
-        inventory, removed = [], set()
+        inventory = []
         for asset, prepared in zip(assets, archives):
             cnt, paths = safe_extract_tar_gz(work_dir / asset["name"], dest_dir, prepared=prepared)
             total_files += cnt
@@ -705,7 +791,7 @@ def _restore_single_release_locked(
                 for rel in paths:
                     if is_delta and not standalone:
                         print(merge_delta_sqlite_db(rel, dest_dir, asset["module"], changes, groups,
-                                                    db_schema_version=db_schema_version, removed=removed))
+                                                    db_schema_version=db_schema_version, prepare_cleanup=prepare_cleanup))
                     else:
                         validate_sqlite(dest_dir / rel, asset["module"], db_schema_version)
             else:
@@ -714,10 +800,13 @@ def _restore_single_release_locked(
     if staged and standalone and check_rows:
         check_rows(dest_dir, manifest, changes)
     if not standalone:
-        if removed:
-            for prior in payloads.values():
-                for part in prior:
-                    part[2] = [name for name in part[2] if Path(name) not in removed]
+        pending = state.get("pending_cleanup", {}).get(stream)
+        if pending:
+            removed = {Path(name) for name in pending["files"]}
+            for tag, prior in payloads.items():
+                if tag.startswith(stream + "-"):
+                    for part in prior:
+                        part[2] = [name for name in part[2] if Path(name) not in removed]
         payloads[actual_tag] = inventory
         releases[actual_tag] = {
             **current,
@@ -727,6 +816,8 @@ def _restore_single_release_locked(
             "applied_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         save_restore_state(state_path, state)
+        if pending:
+            finish_cleanup(state_path, state, stream)
 
     return RestoreResult(len(assets), total_files, "saved_only" if standalone else "applied")
 
