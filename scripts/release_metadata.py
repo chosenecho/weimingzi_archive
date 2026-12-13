@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 from collections import Counter
 import json
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from archive_common import ALLOWED_GROUPS, IMAGE_EXTENSIONS, format_size, update_release_index
+from archive_common import (ALLOWED_GROUPS, IMAGE_EXTENSIONS, atomic_write_json, format_size, make_source_url,
+                            load_release_index, sha256_file, jsonl_records, updated_release_index, validate_manifest)
+from archive_schema import CATALOG_FIELDS, PARENTS
 from entity_index import load_item_index, write_item_index
-from export_policy import verify_text_file_sanitized
+from export_policy import assert_public, verify_text_file_sanitized
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REPO = "chosenecho/weimingzi_archive"
@@ -18,283 +20,332 @@ README_TABLE_START = "<!-- AUTO_SNAPSHOT_TABLE_START -->"
 README_TABLE_END = "<!-- AUTO_SNAPSHOT_TABLE_END -->"
 
 
-def merge_csv(
-    csv_path: Path,
-    new_rows: list[dict],
-    key_col: str,
-    sort_key,
-    reverse: bool = False,
-) -> list[dict]:
-    if not csv_path.is_file():
-        raise FileNotFoundError(f"Expected existing catalog CSV: {csv_path}")
-    with csv_path.open("r", encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        fieldnames = list(reader.fieldnames or [])
-        existing = list(reader)
+def write_changes(out_dir, records):
+    """Hash LF bytes as stored by Git under manifests/*/*."""
+    path = out_dir / "CHANGES.jsonl"
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        for record in records:
+            handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+    return dict(name=path.name, sha256=sha256_file(path))
 
-    by_key = {r[key_col]: r for r in existing}
-    for r in new_rows:
-        by_key[r[key_col]] = {k: r.get(k, "") for k in fieldnames}
-    merged = sorted(by_key.values(), key=sort_key, reverse=reverse)
-    with csv_path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+
+def write_controls(out_dir, manifest):
+    assert_public(manifest, "manifest")
+    validate_manifest(manifest)
+    path = out_dir / "MANIFEST.json"
+    atomic_write_json(path, manifest)
+    entries = [*manifest["assets"], manifest["changes"], dict(name=path.name, sha256=sha256_file(path))]
+    sums = "".join(f"{entry['sha256']}  {entry['name']}\n" for entry in entries)
+    (out_dir / "SHA256SUMS.txt").write_bytes(sums.encode("utf-8"))
+    return path
+
+
+def delta_items(delta):
+    for key in ("items", *PARENTS, "comments"):
+        yield from delta.get(key, ())
+
+
+def detected_delta(repo_root, stream, dates, **payload):
+    groups = sorted({item["group"] for item in delta_items(payload)})
+    if not groups:
+        return None
+    # A comment-only update can have no parent publication date.
+    if not dates:
+        dates = [datetime.now(timezone.utc).date().isoformat()]
+    return dict(payload, groups=groups, date_start=min(dates), date_end=max(dates),
+                dependency=release_dependency(repo_root, stream))
+
+
+def write_delta_manifest(stream, tag, repo, delta, assets, out_dir):
+    polished = stream == "polished"
+    records = [dict(item["entity_record"], operation=item.get("operation", "add"), last_release_tag=tag)
+               for item in delta_items(delta)]
+    records.sort(key=lambda row: row["entity_key"])
+    assert_public(records, "changes")
+    change_info = write_changes(out_dir, records)
+    dep = delta["dependency"]
+    # Preserve field order for existing publication tools.
+    manifest = dict(schema_version=2)
+    if polished:
+        manifest.update(db_schema_version=2, release_type="delta", **dep)
+    else:
+        manifest.update(release_type="delta", base_tag=dep["base_tag"])
+    manifest.update(date_range=dict(start=delta["date_start"], end=delta["date_end"]), tag=tag, repo=repo,
+                    created_at_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    modules=[stream], groups=delta["groups"])
+    if polished:
+        manifest["assets"] = assets
+    manifest.update(total_archive_bytes=sum(a["archive_bytes"] for a in assets),
+                    total_raw_bytes=sum(a["raw_bytes"] for a in assets))
+    if polished:
+        manifest.update(source_snapshot=delta["source_snapshot"], changes=change_info)
+    else:
+        manifest.update(assets=assets, db_schema_version=1, changes=change_info, parent_tag=dep["parent_tag"],
+                        sequence=dep["sequence"], source_snapshot=delta.get("source_snapshot", {"export_policy_version": 1}))
+    write_controls(out_dir, manifest)
+    return manifest, records
+
+
+def write_csv(path, fields, rows, newline="\r\n"):
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields, lineterminator=newline)
         writer.writeheader()
-        writer.writerows(merged)
-    verify_text_file_sanitized(csv_path)
-    return merged
+        writer.writerows(rows)
+    verify_text_file_sanitized(path)
 
 
-def update_repo_metadata(
-    repo_root: Path,
-    asr_pkg: dict | None,
-    arc_pkg: dict | None,
-    polished_pkg: dict | None = None,
-) -> None:
-    stats_path = repo_root / "catalog" / "stats.json"
-    stats = json.loads(stats_path.read_text(encoding="utf-8"))
+def merge_csv(csv_path, new_rows, key_col, sort_key, reverse=False, newest_first=None,
+              *, create=False, comments=None):
+    if csv_path.is_file():
+        with csv_path.open(encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            fields, rows = list(reader.fieldnames or []), list(reader)
+    elif create and new_rows:
+        fields, rows = list(new_rows[0]), []
+    else:
+        raise FileNotFoundError(f"Expected existing catalog CSV: {csv_path}")
+    if new_rows:
+        by_key = {row[key_col]: row for row in rows}
+        for row in new_rows:
+            by_key[row[key_col]] = {k: row.get(k, "") for k in fields}
+        rows = sorted(by_key.values(), key=sort_key, reverse=reverse)
+        if newest_first:
+            rows.sort(key=lambda row: row.get(newest_first) or "", reverse=True)
+    if comments and "archived_comments" in fields:
+        for row in rows:
+            comments(row)
+    elif not new_rows:
+        return rows
+    write_csv(csv_path, fields, rows)
+    return rows
+
+
+ASR_EXTENSIONS = ("txt", "srt", "json")
+
+
+def asr_catalog_row(group, video_id, date, title, seconds, paths, status, finished):
+    entry = dict(video_id=video_id, upload_date=date, title=title,
+                 duration_sec=round(float(seconds), 2) if seconds is not None else "",
+                 source_url=make_source_url(group, video_id))
+    for ext in ASR_EXTENSIONS:
+        entry[ext + "_rel_path"] = paths[ext + "_path"] or ""
+    entry.update(asr_status=status, asr_finished_at=finished or "")
+    return entry
+
+
+def asr_group_stats(rows, *, duration=None, files=None, raw_bytes=None):
+    """Baseline counts files on disk and uses unrounded durations. Deltas use the merged CSV."""
+    baseline = files is not None
+    paths = Counter(r["txt_rel_path"] for r in rows if r.get("txt_rel_path"))
+    if files is None:
+        files = {"txt": len(paths)}
+        for ext in ("srt", "json"):
+            key = ext + "_rel_path"
+            files[ext] = len({r[key] for r in rows if r.get(key)})
+    if duration is None:
+        duration = sum(float(r["duration_sec"]) for r in rows if r.get("duration_sec"))
+    dates = [r["upload_date"] for r in rows if r.get("upload_date")]
+    result = dict(db_records=len(rows), asr_done_records=sum(r.get("asr_status") == "done" for r in rows),
+                  duration_hours=round(duration / 3600, 2))
+    if baseline or dates:
+        result.update(date_min=min(dates, default=None), date_max=max(dates, default=None))
+    result["files"] = files
+    if baseline:
+        result["raw_bytes"] = raw_bytes
+    result["shared_output_paths"] = sorted(p for p, n in paths.items() if n > 1)
+    return result
+
+
+def asr_totals(groups):
+    result = dict(total_db_records=sum(g["db_records"] for g in groups))
+    for ext in ASR_EXTENSIONS:
+        result[f"total_{ext}_files"] = sum(g["files"][ext] for g in groups)
+    result["total_duration_hours"] = round(sum(g["duration_hours"] for g in groups), 2)
+    return result
+
+
+def archive_counts(groups):
+    return {"total_" + section: sum(g.get(section, {}).get("count", 0) for g in groups)
+            for section in PARENTS}
+
+
+def archive_file_totals(groups):
+    return dict(
+        total_comments=sum(g.get(section, {}).get("comments", {}).get("comments", 0)
+                           for g in groups for section in PARENTS),
+        total_images=sum(g.get("images_files", 0) for g in groups),
+        total_platform_srt_files=sum(g.get("videos", {}).get("platform_srt_files", 0) for g in groups),
+    )
+
+
+def _check_paths(*paths):
+    if any(p.resolve() != p or p.is_symlink() for p in paths):
+        raise ValueError("Linked release metadata path")
+
+
+def _promotion_controls(root, out, manifest, index=None):
+    """Stage the exact bytes checked against the release chain for either promotion."""
+    dest = root / "manifests" / manifest["tag"]
+    changes = manifest.get("changes")
+    files = {}
+    names = ["MANIFEST.json", "SHA256SUMS.txt"] + (["CHANGES.jsonl"] if changes else [])
+    for name in names:
+        _check_paths(out / name, dest / name)
+        files[dest / name] = raw = (out / name).read_bytes()
+        verify_text_file_sanitized(out / name, raw)
+    if changes and (changes["name"] != "CHANGES.jsonl"
+                    or hashlib.sha256(files[dest / "CHANGES.jsonl"]).hexdigest() != changes["sha256"].lower()):
+        raise ValueError("Staged change records differ from manifest")
+    index = updated_release_index(root, manifest, out / "MANIFEST.json", index=index, payload=files[dest / "MANIFEST.json"])
+    return index, files
+
+
+def _write_metadata(files):
+    for target, data in files.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+
+def update_repo_metadata(repo_root, asr_pkg, arc_pkg, polished_pkg=None):
+    """Check the whole batch against one chain and promote the same control bytes."""
+    repo_root = repo_root.resolve()
+    catalog = repo_root / "catalog"
+    stats_path = catalog / "stats.json"
+    stats = json.loads(stats_path.read_bytes())
     delta_tags = dict(stats.get("delta_tags") or {"asr": [], "archive": []})
-
+    index, controls, indexes = None, {}, {}
     for stream, package in (("asr", asr_pkg), ("archive", arc_pkg), ("polished", polished_pkg)):
         if package is None:
             continue
-        if package["tag"] in delta_tags.get(stream, []):
-            # A recovered publication can replay this callback. Never count twice.
-            if stream == "asr":
-                asr_pkg = None
-            elif stream == "archive":
-                arc_pkg = None
-            else:
-                polished_pkg = None
+        out, tag, manifest = package["out_dir"].resolve(), package["tag"], package["manifest"]
+        if (manifest["tag"] != tag or manifest.get("modules") != [stream]
+                or manifest.get("release_type") != "delta"):
+            raise ValueError("Delta package does not match staged manifest")
+        index, files = _promotion_controls(repo_root, out, manifest, index)
+        if tag in delta_tags.get(stream, []):
             continue
-        index_path = repo_root / "catalog" / f"items_{stream}.jsonl"
-        records = load_item_index(index_path)
+        changes = files[repo_root / "manifests" / tag / "CHANGES.jsonl"]
+        if list(jsonl_records(changes)) != package["change_records"]:
+            raise ValueError("Delta change records differ from staged manifest")
+        records = load_item_index(catalog / f"items_{stream}.jsonl")
         for record in package["change_records"]:
-            records[record["entity_key"]] = {k: v for k,v in record.items() if k != "operation"}
-        write_item_index(index_path, records)
-        update_release_index(repo_root, package["manifest"], package["out_dir"] / "MANIFEST.json")
-    if asr_pkg is None and arc_pkg is None and polished_pkg is None:
+            group, key = record["group"], record["entity_key"]
+            if group not in manifest["groups"] or not key.startswith(group + ":"):
+                raise ValueError("Unexpected creator in delta change records")
+            records[key] = {k: v for k, v in record.items() if k != "operation"}
+        indexes[stream] = {key: records[key] for key in sorted(records)}
+        controls.update(files)
+        delta_tags.setdefault(stream, []).append(tag)
+    if not controls:
         return
 
-    if asr_pkg is not None:
-        tag = asr_pkg["tag"]
-        m_dest = repo_root / "manifests" / tag
-        m_dest.mkdir(parents=True, exist_ok=True)
-        for fn in ("MANIFEST.json", "SHA256SUMS.txt", "CHANGES.jsonl"):
-            shutil.copy2(asr_pkg["out_dir"] / fn, m_dest / fn)
-            verify_text_file_sanitized(m_dest / fn)
-
+    if "asr" in indexes:
         asr_mod = stats["modules"]["asr"]
-        asr_index_records = load_item_index(repo_root / "catalog" / "items_asr.jsonl")
         for grp, new_rows in asr_pkg["csv_rows_by_group"].items():
-            csv_path = repo_root / "catalog" / f"asr_{grp}.csv"
-            merged = merge_csv(
-                csv_path,
-                new_rows,
-                key_col="video_id",
-                sort_key=lambda r: (
-                    r.get("upload_date") or "",
-                    r.get("txt_rel_path") or "",
-                    r.get("video_id") or "",
-                ),
-            )
-            gstat = asr_mod["groups"][grp]
-            total_sec = sum(
-                float(r["duration_sec"]) for r in merged if r.get("duration_sec")
-            )
-            dates = [r["upload_date"] for r in merged if r.get("upload_date")]
-            gstat["db_records"] = len(merged)
-            gstat["asr_done_records"] = sum(
-                1 for r in merged if r.get("asr_status") == "done"
-            )
-            gstat["duration_hours"] = round(total_sec / 3600.0, 2)
-            if dates:
-                gstat["date_min"] = min(dates)
-                gstat["date_max"] = max(dates)
-            txt_counts = Counter(r["txt_rel_path"] for r in merged if r.get("txt_rel_path"))
-            gstat["files"] = {
-                "txt": len(txt_counts),
-                "srt": len({r["srt_rel_path"] for r in merged if r.get("srt_rel_path")}),
-                "json": len({r["json_rel_path"] for r in merged if r.get("json_rel_path")}),
-            }
-            gstat["shared_output_paths"] = sorted(p for p, c in txt_counts.items() if c > 1)
-            seen_sizes: dict[str, int] = {}
-            for rec in asr_index_records.values():
-                if rec.get("group") != grp:
-                    continue
-                for rel_p, sz in (rec.get("file_sizes") or {}).items():
-                    seen_sizes[rel_p] = int(sz)
-            if seen_sizes:
-                gstat["raw_bytes"] = {
-                    "txt": sum(sz for p, sz in seen_sizes.items() if p.endswith(".txt")),
-                    "srt": sum(sz for p, sz in seen_sizes.items() if p.endswith(".srt")),
-                    "json": sum(sz for p, sz in seen_sizes.items() if p.endswith(".json")),
-                }
+            csv_path = catalog / f"asr_{grp}.csv"
+            merged = merge_csv(csv_path, new_rows, "video_id", sort_key=lambda r: (
+                r.get("upload_date") or "", r.get("txt_rel_path") or "", r.get("video_id") or ""))
+            asr_mod["groups"][grp].update(asr_group_stats(merged))
 
-        if tag not in delta_tags.setdefault("asr", []):
-            delta_tags["asr"].append(tag)
-        asr_mod["delta_tags"] = list(delta_tags["asr"])
-        all_g = asr_mod["groups"].values()
-        asr_mod["total_db_records"] = sum(g["db_records"] for g in all_g)
-        asr_mod["total_txt_files"] = sum(g["files"]["txt"] for g in all_g)
-        asr_mod["total_srt_files"] = sum(g["files"]["srt"] for g in all_g)
-        asr_mod["total_json_files"] = sum(g["files"]["json"] for g in all_g)
-        asr_mod["total_duration_hours"] = round(
-            sum(g["duration_hours"] for g in all_g), 2
-        )
-        max_dates = [g["date_max"] for g in all_g if g.get("date_max")]
-        if max_dates:
-            asr_mod["content_date_max"] = max(max_dates)
+        groups = asr_mod["groups"].values()
+        asr_mod.update(asr_totals(groups))
+        if dates := [g["date_max"] for g in groups if g.get("date_max")]:
+            asr_mod["content_date_max"] = max(dates)
 
-    if arc_pkg is not None:
-        tag = arc_pkg["tag"]
-        m_dest = repo_root / "manifests" / tag
-        m_dest.mkdir(parents=True, exist_ok=True)
-        for fn in ("MANIFEST.json", "SHA256SUMS.txt", "CHANGES.jsonl"):
-            shutil.copy2(arc_pkg["out_dir"] / fn, m_dest / fn)
-            verify_text_file_sanitized(m_dest / fn)
+    if "polished" in indexes:
+        _update_polished_metadata(catalog, stats, polished_pkg, indexes["polished"])
 
-        arc_mod = stats["modules"]["archive"]
-        for grp, new_rows in arc_pkg["video_csv_by_group"].items():
-            csv_path = repo_root / "catalog" / f"videos_{grp}.csv"
-            merged = merge_csv(
-                csv_path,
-                new_rows,
-                key_col="video_id",
-                sort_key=lambda r: r.get("video_id") or "",
-                reverse=False,
-            )
-            merged.sort(key=lambda r: r.get("upload_date") or "", reverse=True)
-            with csv_path.open("w", encoding="utf-8", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=list(merged[0].keys()))
-                writer.writeheader()
-                writer.writerows(merged)
-            verify_text_file_sanitized(csv_path)
-
-            gv = arc_mod["groups"][grp]["videos"]
-            gv["count"] = len(merged)
-            vdates = [r["upload_date"] for r in merged if len(r.get("upload_date") or "") == 10]
-            if vdates:
-                gv["date_max"] = max(vdates)
-            gv["platform_srt_files"] = sum(str(r.get("has_platform_srt")) == "1" for r in merged)
-
-        for grp, new_rows in arc_pkg["dyn_csv_by_group"].items():
-            csv_path = repo_root / "catalog" / f"dynamics_{grp}.csv"
-            merged = merge_csv(
-                csv_path,
-                new_rows,
-                key_col="dynamic_id",
-                sort_key=lambda r: (r.get("published_at") or "", r.get("dynamic_id") or ""),
-                reverse=True,
-            )
-            gd = arc_mod["groups"][grp]["dynamics"]
-            gd["count"] = len(merged)
-            ddates = [r["published_at"][:10] for r in merged if len(r.get("published_at") or "") >= 10]
-            if ddates:
-                gd["date_max"] = max(ddates)
-
-        for grp, new_rows in arc_pkg["art_csv_by_group"].items():
-            csv_path = repo_root / "catalog" / f"articles_{grp}.csv"
-            merged = merge_csv(
-                csv_path,
-                new_rows,
-                key_col="cv_id",
-                sort_key=lambda r: (r.get("published_at") or "", r.get("cv_id") or ""),
-                reverse=True,
-            )
-            ga = arc_mod["groups"][grp]["articles"]
-            ga["count"] = len(merged)
-            adates = [r["published_at"][:10] for r in merged if len(r.get("published_at") or "") >= 10]
-            if adates:
-                ga["date_max"] = max(adates)
-
-
-        if tag not in delta_tags.setdefault("archive", []):
-            delta_tags["archive"].append(tag)
-        arc_mod["delta_tags"] = list(delta_tags["archive"])
-        all_g = arc_mod["groups"].values()
-        arc_mod["total_videos"] = sum(g["videos"]["count"] for g in all_g)
-        arc_mod["total_dynamics"] = sum(g.get("dynamics", {}).get("count", 0) for g in all_g)
-        arc_mod["total_articles"] = sum(g.get("articles", {}).get("count", 0) for g in all_g)
-        arc_mod["total_comments"] = sum(
-            g["videos"]["comments"].get("comments", 0)
-            + g.get("dynamics", {}).get("comments", {}).get("comments", 0)
-            + g.get("articles", {}).get("comments", {}).get("comments", 0)
-            for g in all_g
-        )
-        arc_mod["total_images"] = sum(g.get("images_files", 0) for g in all_g)
-        arc_mod["total_platform_srt_files"] = sum(
-            g["videos"].get("platform_srt_files", 0) for g in all_g
-        )
-        arc_mod["content_date_max"] = max(
-            str(arc_mod.get("content_date_max") or ""), arc_pkg["date_end"]
-        )
-
-    if polished_pkg is not None:
-        _update_polished_metadata(repo_root, stats, delta_tags, polished_pkg)
-
-    recompute_index_stats(repo_root, stats)
+    if "archive" in indexes:
+        module = stats["modules"]["archive"]
+        module["content_date_max"] = max(module.get("content_date_max") or "", arc_pkg["date_end"])
+    recompute_index_stats(repo_root, stats, indexes, arc_pkg)
+    _write_metadata(controls)
+    for stream, records in indexes.items():
+        stats["modules"][stream]["delta_tags"] = delta_tags[stream]
+        write_item_index(catalog / f"items_{stream}.jsonl", records)
+    atomic_write_json(catalog / "releases.json", index)
     stats["delta_tags"] = delta_tags
     stats["updated_at_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    stats_path.write_text(
-        json.dumps(stats, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    stats_path.write_text(json.dumps(stats, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     verify_text_file_sanitized(stats_path)
     update_readme_snapshot_section(repo_root, stats)
 
 
-def recompute_index_stats(repo_root: Path, stats: dict) -> None:
-    """Count the union of published entity states; shared files count once."""
+def recompute_index_stats(repo_root, stats, indexes=None, archive=None):
+    """An explicit batch never recomputes unrelated streams from incomplete indexes."""
+    catalog = repo_root / "catalog"
     for stream in ("asr", "archive"):
-        records = load_item_index(repo_root / "catalog" / f"items_{stream}.jsonl")
+        records = (load_item_index(catalog / f"items_{stream}.jsonl") if indexes is None else indexes.get(stream))
         if not records:
             continue
         mod = stats["modules"][stream]
+        if stream == "archive":
+            update_archive_catalogs(catalog, mod, records, archive)
         for group, gstat in mod["groups"].items():
             selected = [r for r in records.values() if r["group"] == group]
             if not selected:
                 continue
-            files = {path:size for record in selected for path,size in record.get("file_sizes",{}).items()}
+            files = {p: n for record in selected for p, n in record.get("file_sizes", {}).items()}
             if stream == "asr":
-                gstat["raw_bytes"] = {ext:sum(size for path,size in files.items() if path.endswith("."+ext)) for ext in ("txt","srt","json")}
+                gstat["raw_bytes"] = {ext: sum(n for p, n in files.items() if p.endswith("." + ext))
+                                      for ext in ASR_EXTENSIONS}
                 continue
             gstat["total_files"] = len(files)
             gstat["images_files"] = sum(Path(path).suffix.lower() in IMAGE_EXTENSIONS for path in files)
             videos = gstat["videos"]
             videos["info_json_files"] = sum(path.endswith(".info.json") for path in files)
             videos["platform_srt_files"] = sum(path.endswith(".srt") for path in files)
-            for kind, section in (("video","videos"),("dynamic","dynamics"),("article","articles")):
-                carriers = [r for r in selected if r.get("entity_type") == "comments" and r.get("carrier_kind") == kind]
-                if carriers:
-                    cstat = gstat.setdefault(section, {}).setdefault("comments", {})
-                    for key in ("comments","carriers","pinned","up_comments"):
-                        cstat[key] = sum(r.get("comment_stats",{}).get(key,0) for r in carriers)
-                    cstat["date_max"] = max((r.get("comment_stats",{}).get("date_max","") for r in carriers), default="")
+            for section, (kind, _, _) in PARENTS.items():
+                summaries = [r.get("comment_stats", {}) for r in selected
+                             if r.get("entity_type") == "comments" and r.get("carrier_kind") == kind]
+                if summaries:
+                    totals = gstat.setdefault(section, {}).setdefault("comments", {})
+                    for key in ("comments", "carriers", "pinned", "up_comments"):
+                        totals[key] = sum(entry.get(key, 0) for entry in summaries)
+                    totals["date_max"] = max(entry.get("date_max", "") for entry in summaries)
         if stream == "archive":
-            for kind, catalog_prefix, id_col in (("video","videos","video_id"),("dynamic","dynamics","dynamic_id"),("article","articles","cv_id")):
-                for group in ALLOWED_GROUPS:
-                    path = repo_root / "catalog" / f"{catalog_prefix}_{group}.csv"
-                    if not path.is_file():
-                        continue
-                    with path.open(encoding="utf-8", newline="") as handle:
-                        reader = csv.DictReader(handle)
-                        fields, rows = list(reader.fieldnames or []), list(reader)
-                    if "archived_comments" not in fields:
-                        continue
-                    for row in rows:
-                        parent = records.get(f"{group}:{kind}:{row[id_col]}", {})
-                        oid = str(parent.get("comment_oid") or (row.get("aid") if kind == "video" else row[id_col]) or "")
-                        carrier = records.get(f"{group}:comments:{kind}:{oid}")
-                        if carrier:
-                            row["archived_comments"] = carrier.get("comment_stats",{}).get("comments",0)
-                    with path.open("w", encoding="utf-8", newline="") as handle:
-                        writer = csv.DictWriter(handle, fieldnames=fields)
-                        writer.writeheader()
-                        writer.writerows(rows)
-        if stream == "archive":
-            groups = mod["groups"].values()
-            mod["total_comments"] = sum(g.get(section,{}).get("comments",{}).get("comments",0) for g in groups for section in ("videos","dynamics","articles"))
-            mod["total_images"] = sum(g.get("images_files",0) for g in groups)
-            mod["total_platform_srt_files"] = sum(g.get("videos",{}).get("platform_srt_files",0) for g in groups)
+            mod.update(archive_file_totals(mod["groups"].values()))
+
+
+def update_archive_catalogs(catalog, module, records, package):
+    for section, (kind, key, _) in PARENTS.items():
+        video = kind == "video"
+        updates = package[CATALOG_FIELDS[section]] if package else {}
+        for group in ALLOWED_GROUPS:
+            path = catalog / f"{section}_{group}.csv"
+            changes = updates.get(group)
+            if not changes and not path.is_file():
+                continue
+
+            def refresh(row):
+                parent = records.get(f"{group}:{kind}:{row[key]}", {})
+                oid = parent.get("comment_oid") or (row.get("aid") if video else row[key]) or ""
+                carrier = records.get(f"{group}:comments:{kind}:{oid}")
+                if carrier:
+                    row["archived_comments"] = carrier.get("comment_stats", {}).get("comments", 0)
+
+            summary = module["groups"].get(group, {}).get(section, {})
+            first_posts = not video and not summary.get("count")
+            rows = merge_csv(path, changes, key,
+                             lambda r: ("" if video else r.get("published_at") or "", r.get(key) or ""),
+                             reverse=not video, newest_first="upload_date" if video else None,
+                             create=first_posts, comments=refresh)
+            if not changes:
+                continue
+            module["groups"][group][section] = summary
+            summary["count"] = len(rows)
+            if video:
+                dates = [r["upload_date"] for r in rows if len(r.get("upload_date") or "") == 10]
+                summary["platform_srt_files"] = sum(str(r.get("has_platform_srt")) == "1" for r in rows)
+            else:
+                dates = [r["published_at"][:10] for r in rows if len(r.get("published_at") or "") >= 10]
+            if first_posts:
+                summary["date_min"] = min(dates, default=None)
+                summary.setdefault("comments", {"comments": 0, "carriers": 0})
+            if dates:
+                summary["date_max"] = max(dates)
+    if package:
+        module.update(archive_counts(module["groups"].values()))
 
 
 # Counts retain their own units: database rows and shared output files differ.
@@ -413,65 +464,126 @@ def update_readme_snapshot_section(repo_root: Path, stats: dict) -> None:
     path.write_bytes(content[:start] + updated + content[end:])
 
 
-def promote_baseline_metadata(out_dir: Path, repo_root: Path, stream: str, manifest: dict) -> None:
+def baseline_context(root, stream):
+    path = root / "catalog/releases.json"
+    return {stream: load_release_index(path)["streams"].get(stream) if path.exists() else None}
+
+
+def promote_baseline_metadata(out_dir: Path, repo_root: Path, stream: str, manifest: dict, *, check_only=False) -> None:
     """Promote this stream's staged metadata into repo_root while preserving other streams."""
-    from archive_common import atomic_write_json
-    from export_policy import assert_public
+    out_dir, repo_root = out_dir.resolve(), repo_root.resolve()
+    tag = manifest["tag"]
+    index, files = _promotion_controls(repo_root, out_dir, manifest)
+    if (manifest.get("modules", [tag.split("-")[0]]) != [stream]
+            or manifest.get("release_type", "base") != "base"):
+        raise ValueError("Baseline manifest does not match publication")
+    if index["streams"][stream]["deltas"]:
+        raise ValueError("Cannot replace a live delta chain with its original baseline")
 
-    staged = out_dir / "metadata"
-    if not staged.is_dir():
-        raise FileNotFoundError("Missing staged metadata; repackage before publishing")
+    # Older staging directories have no context. Retrying an identical promotion is safe.
+    context = out_dir / "baseline-context.json"
+    _check_paths(context)
+    if context.exists():
+        live = baseline_context(repo_root, stream)
+        if live != json.loads(context.read_bytes()) and live[stream] != index["streams"][stream]:
+            raise ValueError("Baseline stream changed since staging")
 
-    for source in sorted(staged.rglob("*")):
-        if not source.is_file():
-            continue
-        relative = source.relative_to(staged)
-        if relative.as_posix() not in {"catalog/releases.json", "catalog/stats.json"} and relative.parts[:2] != ("catalog", "baselines"):
-            target = repo_root / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-
+    catalog = out_dir / "metadata/catalog"
+    groups = manifest.get("groups", ALLOWED_GROUPS)
+    kinds = PARENTS if stream == "archive" else (stream,)
+    items = catalog / f"items_{stream}.jsonl"
+    sources = [items] + [p for group in groups for kind in kinds
+                         if (p := catalog / f"{kind}_{group}.csv").is_file()]
+    prepared_path = catalog / "stats.json"
+    baseline_path = repo_root / "catalog/baselines" / f"{tag}.json"
+    index_path = repo_root / "catalog/releases.json"
     stats_path = repo_root / "catalog" / "stats.json"
-    current = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
-    prepared_path = staged / "catalog" / "stats.json"
+    _check_paths(prepared_path, baseline_path, index_path, stats_path, repo_root / "README.md")
+    for source in sources:
+        target = repo_root / "catalog" / source.name
+        _check_paths(source, target)
+        files[target] = raw = source.read_bytes()
+        assert_public(raw.decode("utf-8"), source.name)
+    records = load_item_index(items, raw=files[repo_root / "catalog" / items.name])
+    if any(r["group"] not in groups or not k.startswith(r["group"] + ":") for k, r in records.items()):
+        raise ValueError("Item outside baseline groups")
+    current = json.loads(stats_path.read_bytes()) if stats_path.is_file() else {}
+    baseline = None
     if prepared_path.is_file():
         prepared = json.loads(prepared_path.read_text(encoding="utf-8"))
-        current.setdefault("modules", {})[stream] = prepared["modules"][stream]
-        current["modules"][stream]["delta_tags"] = []
-        current["modules"][stream]["latest_tag"] = manifest["tag"]
-        baseline = {
-            "schema_version": 1,
-            "tag": manifest["tag"],
-            "stream": stream,
-            "statistics": current["modules"][stream],
-        }
-        assert_public(baseline, "baseline statistics")
-        atomic_write_json(repo_root / "catalog" / "baselines" / f"{manifest['tag']}.json", baseline)
-        current.setdefault("latest_tags", {})[stream] = manifest["tag"]
+        module = prepared["modules"][stream]
+        if module["latest_tag"] != tag or not set(module.get("groups", {})).issubset(groups):
+            raise ValueError("Stale baseline statistics")
+        module["delta_tags"] = []
+        current.setdefault("modules", {})[stream] = module
+        baseline = dict(schema_version=1, tag=tag, stream=stream, statistics=module)
+        current.setdefault("latest_tags", {})[stream] = tag
         current.setdefault("delta_tags", {})[stream] = []
         current["updated_at_utc"] = prepared["updated_at_utc"]
         current.setdefault("creator", prepared.get("creator", {}))
         assert_public(current, "promoted stats")
+    if check_only:
+        return
+    _write_metadata(files)
+    if baseline:
+        atomic_write_json(baseline_path, baseline)
         atomic_write_json(stats_path, current)
-    update_release_index(repo_root, manifest, out_dir / "MANIFEST.json")
+    atomic_write_json(index_path, index)
     update_readme_snapshot_section(repo_root, current)
 
 
 
-CSV_FIELDNAMES = [
-    "video_id",
-    "upload_date",
-    "title",
-    "duration_sec",
-    "part_count",
-    "source_url",
-    "polished_md_rel_path",
-    "status",
-    "model_id",
-    "input_chars",
-    "output_chars",
-    "updated_at",
-]
+CSV_FIELDNAMES = ("video_id upload_date title duration_sec part_count source_url polished_md_rel_path "
+                  "status model_id input_chars output_chars updated_at").split()
+
+
+def baseline_stats(root, stream, tag, module):
+    try:
+        previous = json.loads((root / "catalog/stats.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = {}
+    latest = dict(previous.get("latest_tags") or {})
+    if stream == "archive" and "asr" not in latest and previous.get("latest_tag"):
+        latest["asr"] = previous["latest_tag"]
+    latest[stream] = tag
+    modules = dict(previous.get("modules") or {})
+    modules[stream] = module
+    if stream == "asr":
+        modules.setdefault("archive", dict(status="planned", upstream_tool="https://github.com/chosenecho/biliyt-archiver"))
+    creator = dict(name="未明子 / wujixuanshi",
+                   bilibili=dict(uid="23191782", url="https://space.bilibili.com/23191782"),
+                   youtube=dict(handle="@wujixuanshi", url="https://www.youtube.com/@wujixuanshi"))
+    stats = dict(latest_tags=latest)
+    if stream == "polished":
+        stats["delta_tags"] = dict(previous.get("delta_tags") or {}, polished=[])
+        creator = previous.get("creator") or creator
+    stats.update(updated_at_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 creator=creator, modules=modules)
+    return stats
+
+
+def polished_groups(db_rows, groups):
+    grouped = {group: [] for group in groups}
+    for row in db_rows:
+        if row["source_group"] in grouped:
+            grouped[row["source_group"]].append(row)
+    for group, rows in grouped.items():
+        rows.sort(key=lambda r: (r.get("upload_date") or "", r.get("polished_md_path") or "", r.get("video_id") or ""))
+        yield group, rows
+
+
+def polished_catalog(rows):
+    result = []
+    for r in rows:
+        duration = r.get("duration_sec")
+        result.append(dict(
+            video_id=r["video_id"], upload_date=r.get("upload_date") or "", title=r["title"],
+            duration_sec=round(float(duration), 2) if duration not in (None, "") else "",
+            part_count=int(r.get("part_count") or 1), source_url=r.get("source_url") or "",
+            polished_md_rel_path=r["polished_md_path"], status=r["status"], model_id=r.get("model_id") or "",
+            input_chars=int(r["input_chars"]), output_chars=int(r["output_chars"]), updated_at=r.get("updated_at") or "",
+        ))
+    return result
 
 
 def build_stats_and_catalogs(
@@ -481,84 +593,31 @@ def build_stats_and_catalogs(
     tag: str,
     repo_root: Path = REPO_ROOT,
 ) -> tuple[dict[str, list[dict]], dict]:
-    catalogs: dict[str, list[dict]] = {}
-    group_stats: dict[str, dict] = {}
-    all_dates: list[str] = []
+    catalogs, module = _polished_module(db_rows, groups, tag)
+    return catalogs, baseline_stats(repo_root, "polished", tag, module)
 
-    for grp in groups:
-        grp_rows = [r for r in db_rows if r["source_group"] == grp]
-        grp_rows.sort(
-            key=lambda r: (
-                r.get("upload_date") or "",
-                r.get("polished_md_path") or "",
-                r.get("video_id") or "",
-            )
+
+def _polished_module(db_rows, groups, tag):
+    catalogs, group_stats, all_dates = {}, {}, []
+    for group, source in polished_groups(db_rows, groups):
+        rows = catalogs[group] = polished_catalog(source)
+        # Shared Markdown counts once, using the first record in catalog order.
+        by_path = {}
+        for r in source:
+            by_path.setdefault(r["polished_md_path"], r)
+        dates = [r["upload_date"] for r in rows if r["upload_date"]]
+        all_dates.extend(dates)
+        models = Counter(r["model_id"] for r in rows if r["model_id"])
+        completed = sum(r["status"] == "completed" for r in rows)
+        group_stats[group] = dict(
+            videos=len(rows), parts=sum(r["part_count"] for r in rows),
+            multi_part_videos=sum(r["part_count"] > 1 for r in rows), db_records=len(rows),
+            md_files=len(by_path), completed_records=completed, failed_records=len(rows) - completed,
+            input_chars=sum(int(r["input_chars"]) for r in by_path.values()),
+            output_chars=sum(int(r["output_chars"]) for r in by_path.values()),
+            raw_bytes={"md": sum(int(r["output_bytes"]) for r in by_path.values())},
+            models=dict(sorted(models.items())), date_min=min(dates, default=None), date_max=max(dates, default=None),
         )
-        csv_rows: list[dict] = []
-        unique_paths: dict[str, dict] = {}
-        dates: list[str] = []
-        status_counts: Counter[str] = Counter()
-        model_counts: Counter[str] = Counter()
-        total_parts = 0
-        multi_part_videos = 0
-        for r in grp_rows:
-            md_rel = r["polished_md_path"]
-            part_count = int(r.get("part_count") or 1)
-            total_parts += part_count
-            if part_count > 1:
-                multi_part_videos += 1
-            if r.get("upload_date"):
-                dates.append(r["upload_date"])
-                all_dates.append(r["upload_date"])
-            status_counts[r["status"]] += 1
-            if r.get("model_id"):
-                model_counts[r["model_id"]] += 1
-            if md_rel not in unique_paths:
-                unique_paths[md_rel] = {
-                    "input_chars": int(r["input_chars"]),
-                    "output_chars": int(r["output_chars"]),
-                    "output_bytes": int(r["output_bytes"]),
-                }
-            dur = (
-                round(float(r["duration_sec"]), 2)
-                if r.get("duration_sec") not in (None, "")
-                else ""
-            )
-            csv_rows.append(
-                {
-                    "video_id": r["video_id"],
-                    "upload_date": r.get("upload_date") or "",
-                    "title": r["title"],
-                    "duration_sec": dur,
-                    "part_count": part_count,
-                    "source_url": r.get("source_url") or "",
-                    "polished_md_rel_path": md_rel,
-                    "status": r["status"],
-                    "model_id": r.get("model_id") or "",
-                    "input_chars": int(r["input_chars"]),
-                    "output_chars": int(r["output_chars"]),
-                    "updated_at": r.get("updated_at") or "",
-                }
-            )
-        catalogs[grp] = csv_rows
-        completed_count = status_counts.get("completed", 0)
-        group_stats[grp] = {
-            "videos": len(grp_rows),
-            "parts": total_parts,
-            "multi_part_videos": multi_part_videos,
-            "db_records": len(grp_rows),
-            "md_files": len(unique_paths),
-            "completed_records": completed_count,
-            "failed_records": len(grp_rows) - completed_count,
-            "input_chars": sum(v["input_chars"] for v in unique_paths.values()),
-            "output_chars": sum(v["output_chars"] for v in unique_paths.values()),
-            "raw_bytes": {
-                "md": sum(v["output_bytes"] for v in unique_paths.values()),
-            },
-            "models": dict(sorted(model_counts.items())),
-            "date_min": min(dates) if dates else None,
-            "date_max": max(dates) if dates else None,
-        }
 
     polished_module_stats = {
         "status": "published",
@@ -567,108 +626,43 @@ def build_stats_and_catalogs(
         "content_date_min": min(all_dates) if all_dates else None,
         "content_date_max": max(all_dates) if all_dates else None,
         "format": "markdown-video-h1-h2",
-        "total_videos": sum(g["videos"] for g in group_stats.values()),
-        "total_parts": sum(g["parts"] for g in group_stats.values()),
-        "total_multi_part_videos": sum(
-            g["multi_part_videos"] for g in group_stats.values()
-        ),
-        "total_db_records": sum(g["db_records"] for g in group_stats.values()),
-        "total_md_files": sum(g["md_files"] for g in group_stats.values()),
-        "total_completed_records": sum(
-            g["completed_records"] for g in group_stats.values()
-        ),
-        "total_failed_records": sum(
-            g["failed_records"] for g in group_stats.values()
-        ),
-        "total_input_chars": sum(g["input_chars"] for g in group_stats.values()),
-        "total_output_chars": sum(g["output_chars"] for g in group_stats.values()),
+        **{"total_" + field: sum(g[field] for g in group_stats.values())
+           for field in ("videos", "parts", "multi_part_videos", "db_records", "md_files",
+                         "completed_records", "failed_records", "input_chars", "output_chars")},
         "total_raw_md_bytes": sum(g["raw_bytes"]["md"] for g in group_stats.values()),
         "groups": group_stats,
         "delta_tags": [],
     }
 
-    stats_path = repo_root / "catalog" / "stats.json"
-    existing_stats: dict = {}
-    if stats_path.is_file():
-        try:
-            existing_stats = json.loads(stats_path.read_text(encoding="utf-8"))
-        except Exception:
-            existing_stats = {}
-
-    latest_tags = dict(existing_stats.get("latest_tags") or {})
-    latest_tags["polished"] = tag
-    delta_tags = dict(existing_stats.get("delta_tags") or {})
-    delta_tags["polished"] = []
-    modules = dict(existing_stats.get("modules") or {})
-    modules["polished"] = polished_module_stats
-
-    stats = {
-        "latest_tags": latest_tags,
-        "delta_tags": delta_tags,
-        "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "creator": existing_stats.get("creator")
-        or {
-            "name": "未明子 / wujixuanshi",
-            "bilibili": {
-                "uid": "23191782",
-                "url": "https://space.bilibili.com/23191782",
-            },
-            "youtube": {
-                "handle": "@wujixuanshi",
-                "url": "https://www.youtube.com/@wujixuanshi",
-            },
-        },
-        "modules": modules,
-    }
-    return catalogs, stats
+    return catalogs, polished_module_stats
 
 
-
-def _update_polished_metadata(repo_root: Path, stats: dict, delta_tags: dict, package: dict) -> None:
-    """Derive the full published union, preserving the base and other streams."""
-    records = load_item_index(repo_root / "catalog" / "items_polished.jsonl")
-    by_key = {}
+def _update_polished_metadata(catalog, stats, package, records):
+    """Use indexed public rows first. Keep older CSV-only videos in the union."""
+    by_key = {(row["source_group"], row["video_id"]): row for record in records.values()
+              if (row := record.get("polished_row"))}
+    indexed = set(by_key)
     for group in ALLOWED_GROUPS:
-        path = repo_root / "catalog" / f"polished_{group}.csv"
+        path = catalog / f"polished_{group}.csv"
         if path.is_file():
             with path.open(encoding="utf-8", newline="") as handle:
-                for old in csv.DictReader(handle):
-                    row = dict(
-                        old,
-                        source_group=group,
-                        part_count=int(old.get("part_count") or 1),
-                        polished_md_path=old.get("polished_md_rel_path", ""),
-                    )
-                    record = records.get(f"{group}:polished:{row['video_id']}", {})
-                    row["output_bytes"] = record.get("file_sizes", {}).get(row["polished_md_path"], 0)
-                    by_key[(group, row["video_id"])] = row
-    for record in records.values():
-        if record.get("polished_row"):
-            row = record["polished_row"]
-            by_key[(row["source_group"], row["video_id"])] = row
-    rows = list(by_key.values())
-    groups = sorted({row["source_group"] for row in rows} | set(stats.get("modules", {}).get("polished", {}).get("groups", {})))
-    base_tag = stats.get("modules", {}).get("polished", {}).get("latest_tag") or package["manifest"]["base_tag"]
-    catalogs, derived = build_stats_and_catalogs(rows, {}, groups, base_tag, repo_root)
-    tags = delta_tags.setdefault("polished", [])
-    if package["tag"] not in tags:
-        tags.append(package["tag"])
-    module = derived["modules"]["polished"]
-    module["delta_tags"] = list(tags)
-    stats.setdefault("modules", {})["polished"] = module
+                for row in csv.DictReader(handle):
+                    key = group, row["video_id"]
+                    if key in indexed:
+                        continue
+                    md = row.get("polished_md_rel_path", "")
+                    record = records.get(f"{group}:polished:{key[1]}", {})
+                    by_key[key] = dict(row, source_group=group, polished_md_path=md,
+                                       output_bytes=record.get("file_sizes", {}).get(md, 0))
+    modules = stats.setdefault("modules", {})
+    old = modules.get("polished", {})
+    groups = sorted({g for g, _ in by_key} | set(old.get("groups", {})))
+    base_tag = old.get("latest_tag") or package["manifest"]["base_tag"]
+    catalogs, module = _polished_module(by_key.values(), groups, base_tag)
+    modules["polished"] = module
     stats.setdefault("latest_tags", {})["polished"] = base_tag
     for group, entries in catalogs.items():
-        path = repo_root / "catalog" / f"polished_{group}.csv"
-        with path.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDNAMES)
-            writer.writeheader()
-            writer.writerows(entries)
-        verify_text_file_sanitized(path)
-    destination = repo_root / "manifests" / package["tag"]
-    destination.mkdir(parents=True, exist_ok=True)
-    for filename in ("MANIFEST.json", "SHA256SUMS.txt", "CHANGES.jsonl"):
-        shutil.copy2(package["out_dir"] / filename, destination / filename)
-        verify_text_file_sanitized(destination / filename)
+        write_csv(catalog / f"polished_{group}.csv", CSV_FIELDNAMES, entries)
 
 # Explicit stream name for callers that handle several streams.
 build_polished_stats_and_catalogs = build_stats_and_catalogs
@@ -678,9 +672,6 @@ def release_dependency(repo_root: Path, stream: str) -> dict:
     path = repo_root / "catalog" / "releases.json"
     if not path.is_file():
         raise ValueError("catalog/releases.json is required before creating a v2 delta")
-    from archive_common import load_release_index
     entry = load_release_index(path)["streams"][stream]
-    base = entry["base"]["tag"]
-    deltas = entry.get("deltas", [])
-    return {"base_tag": base, "parent_tag": deltas[-1]["tag"] if deltas else base,
-            "sequence": int(deltas[-1]["sequence"]) + 1 if deltas else 1}
+    chain = [entry["base"], *entry.get("deltas", [])]
+    return dict(base_tag=chain[0]["tag"], parent_tag=chain[-1]["tag"], sequence=len(chain))
