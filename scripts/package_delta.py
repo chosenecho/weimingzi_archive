@@ -329,14 +329,34 @@ def export_archive_snapshot(source: Path, destination: Path, *, tables=(*PARENTS
         sanitize_database(db)
 
 
-def archive_video_files(directory: Path, video_ids, buffer=()) -> dict[str, list[Path]]:
-    """Match literal [id] tokens once per directory, retaining multi-ID filenames."""
-    paths = {path.name: path for path in sorted(directory.iterdir())
-             if not path.name.startswith(".") and path.suffix.lower() not in EXCLUDED_EXTENSIONS
-             and path.is_file()} if directory.is_dir() else {}
-    paths.update((p.name, p) for p in buffer if p.parent == directory)
+def archive_video_files(directory: Path, rows, buffer=()) -> dict[str, list[Path]]:
+    """Index one creator's inventory once, using the same ownership rules as the base."""
+    from export_policy import archive_inventory
+
+    paths = dict(archive_inventory(directory))
+    for path in buffer:
+        if path.is_relative_to(directory) and path.name.lower() != "cookies.txt":
+            paths[path.relative_to(directory).as_posix()] = path
     index = ArchivePaths(paths)
-    return {vid: sorted(paths[name] for name in index.tagged("", vid)) for vid in video_ids}
+    return {row["video_id"]: sorted(paths[name] for name in index.video("", row)) for row in rows}
+
+
+def published_video_files(root, group, pinned):
+    """Use the historical file set, even when current discovery would assign more files."""
+    from export_policy import validate_file_path
+    from restore import check_write_target
+
+    prefix = f"data/archive/{GROUP_PLATFORMS[group]}/{group}/"
+    paths = []
+    for name in pinned:
+        validate_file_path(name)
+        if not name.startswith(prefix) or is_comment(name):
+            raise ValueError(f"Bootstrap archive file outside video scope: {name}")
+        path = root / name.removeprefix("data/archive/")
+        if not check_write_target(path):
+            raise ValueError(f"Bootstrap archive content differs: missing {name}")
+        paths.append(path)
+    return paths
 
 
 class CommentCache:
@@ -535,7 +555,8 @@ def start_archive(raw_db, digest, files, repo, tmp, enabled, pool):
 def detect_archive_delta(
     biliyt_root: Path, repo_root: Path, tmp_dir: Path, *,
     source_db: Path | None = None, downloads_root: Path | None = None,
-    preserve_published_files: bool = False, sanitized_snapshot: bool = False, buffer=None, comment_cache=False, snapshot_digest=None, pool=None, early=None, new_only=False
+    preserve_published_files: bool = False, sanitized_snapshot: bool = False, buffer=None, comment_cache=False, snapshot_digest=None, pool=None, early=None, new_only=False,
+    published_records=None,
 ) -> dict | None:
     src_db = source_db or (biliyt_root / "state" / "biliyt.db")
     dl_root = downloads_root or (biliyt_root / "downloads")
@@ -573,8 +594,8 @@ def detect_archive_delta(
                 stamp = row[date] or ""
                 if kind == "video":
                     if group not in by_group:
-                        ids = (r[key] for r in rows if r["target_id"] == group)
-                        by_group[group] = archive_video_files(gdir, ids, buffer)
+                        videos = (dict(r) for r in rows if r["target_id"] == group)
+                        by_group[group] = archive_video_files(gdir, videos, buffer)
                     matched = by_group[group][ident]
                 else:
                     stamp = stamp[:10]
@@ -615,6 +636,13 @@ def detect_archive_delta(
             cfiles = [f for f in files if is_comment(f)]
             carrier_files[(grp, kind, oid)] = cfiles
             item["files"] = [f for f in files if f not in cfiles]
+            # Older deltas may have assigned a different set of files to a video.
+            # Keep comment discovery separate and rehash the pinned files from disk.
+            if published_records and kind == "video":
+                key = entity_key(grp, kind, row[key_col])
+                pinned = published_records.get(key, {}).get("files")
+                if pinned is not None:
+                    item["files"] = published_video_files(frozen_root, grp, pinned)
             item["entity_record"] = entity_record(grp, kind, str(row[key_col]), row,
                 item["files"], frozen_root, file_prefix="data/archive/", buffer=buffer, comment_oid=oid)
         parents[table] = choose_changes(parents[table], previous, new_only=new_only)
@@ -862,7 +890,8 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
                 (scratch / "catalog").mkdir()
                 shutil.copy2(release_path, scratch / "catalog/releases.json")
                 detect = detect_archive_delta if stream == "archive" else detect_asr_delta
-                options = {"downloads_root": published_root / "data/archive"} if stream == "archive" else {}
+                options = dict(downloads_root=published_root / "data/archive",
+                               published_records=expected) if stream == "archive" else {}
                 result = detect(published_root, scratch, scratch, source_db=db, preserve_published_files=True, **options)
                 records = [dict(item["entity_record"], last_release_tag=legacy or head) for item in delta_items(result or {})]
         else:
@@ -880,6 +909,16 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
 
             records = build_baseline_records(stream, db, restored_file, head)
         if not matches_index(records, expected, partial=legacy is not None):
+            if stream == "archive":
+                actual = {r["entity_key"]: r for r in records}
+                for key, pinned in expected.items():
+                    if key not in actual:
+                        raise ValueError(f"Bootstrap archive content differs: missing entity {key}")
+                    for name, digest in pinned.get("files", {}).items():
+                        if actual[key]["files"].get(name) != digest:
+                            raise ValueError(f"Bootstrap archive content differs: file mismatch {name}")
+                    if record_changed(actual[key], pinned):
+                        raise ValueError(f"Bootstrap archive content differs: entity mismatch {key}")
             raise ValueError(f"Bootstrap {stream} content differs from published fingerprints")
         for record in records:
             if record["entity_key"] in expected:

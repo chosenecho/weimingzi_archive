@@ -72,6 +72,38 @@ class Properties(unittest.TestCase):
             delta = package_delta.detect_asr_delta(root / "asr", repo, root)
             self.assertEqual([(i["video_id"], i["operation"]) for i in delta["items"]], [("BV1", "update")])
 
+    def test_archive_bootstrap_non_id_filenames(self):
+        import sequence
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            source, repo, dest = root / "source", root / "repo", root / "restore"
+            ids = sequence.IDS[:1]
+            compare.seed(source, ids, [], 1)
+            folder = source / "archive/downloads/bilibili" / compare.GROUP
+            next(folder.glob("*.info.json")).rename(folder / "x.1.info.json")
+            (folder / "x.1.srt").write_bytes(b"subtitle")
+            (folder / "z.jpg").write_bytes(b"cover")
+            with closing(sqlite3.connect(source / "archive/state/biliyt.db")) as db, db:
+                db.execute("UPDATE videos SET info_json_relpath='x.1.info.json', thumbnail_relpath='z.jpg'")
+            compare.initialize(repo, source, ids)
+            sequence.apply(root / "base/archive", dest)
+            target = repo / "catalog/items_archive.jsonl"
+            expected = entity_index.load_item_index(target)
+            target.unlink()
+            package_delta.bootstrap_indexes(dest, repo, {"archive"})
+            self.assertEqual(entity_index.load_item_index(target), expected)
+            self.assertIsNone(package_delta.detect_archive_delta(source / "archive", repo, root))
+            target.unlink()
+            cover = dest / "data/archive/bilibili" / compare.GROUP / "z.jpg"
+            cover.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "file mismatch .*z.jpg"):
+                package_delta.bootstrap_indexes(dest, repo, {"archive"})
+            cover.unlink()
+            with self.assertRaisesRegex(ValueError, "missing .*z.jpg"):
+                package_delta.bootstrap_indexes(dest, repo, {"archive"})
+            self.assertFalse(target.exists())
+
     def test_baseline_date_sources_and_group_order(self):
         groups = list(archive_common.ALLOWED_GROUPS)
         with tempfile.TemporaryDirectory() as td:
@@ -3872,7 +3904,7 @@ for package, args, kwargs in [
                               if p.is_file() and not p.name.startswith(".")
                               and p.suffix not in package_delta.EXCLUDED_EXTENSIONS
                               and f"[{vid}]" in p.name] for vid in ids}
-            self.assertEqual(package_delta.archive_video_files(folder, ids), expected)
+            self.assertEqual(package_delta.archive_video_files(folder, [{"video_id": v} for v in ids]), expected)
 
     def test_historical_presets(self):
         for path in (ROOT / "manifests").glob("*/MANIFEST.json"):

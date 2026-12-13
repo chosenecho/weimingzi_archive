@@ -11,7 +11,6 @@ stats, and publishes independent `archive-vYYYY.MM.DD` GitHub Releases via `gh`.
 
 from __future__ import annotations
 
-import os
 import re
 import sqlite3
 import time
@@ -21,8 +20,7 @@ from pathlib import Path
 
 from archive_schema import BILIYT_DDL, comment_catalog, copy_archive_tables, rebuild_archive_fts, post_row, video_fields, video_row
 from export_policy import (
-    ALLOWED_EXTENSIONS,
-    validate_file_path,
+    archive_inventory,
     public_database,
     synchronize_comment_files,
 )
@@ -83,22 +81,7 @@ def collect_group_files(
     ]
     merged: dict[str, Path] = {}
     for root in roots:
-        if not root.is_dir():
-            continue
-        for dirpath, _, filenames in os.walk(root):
-            dp = Path(dirpath)
-            for fn in filenames:
-                fp = dp / fn
-                ext = fp.suffix.lower()
-                if ext not in ALLOWED_EXTENSIONS:
-                    continue
-                if fn.startswith(".") or fn.lower() in {"cookies.txt", "config.yaml"}:
-                    continue
-                rel = fp.relative_to(root).as_posix()
-                validate_file_path(rel)
-                if fp.is_symlink():
-                    raise ValueError(f"Symlink export input: {rel}")
-                merged[rel] = fp
+        merged.update(archive_inventory(root))
     return merged
 
 

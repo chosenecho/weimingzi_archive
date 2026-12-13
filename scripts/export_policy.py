@@ -36,6 +36,20 @@ def validate_file_path(relative: str) -> str:
     return value
 
 
+def archive_inventory(root: Path):
+    """Yield public relative names and sources for one creator directory."""
+    for folder, _, names in os.walk(root):
+        for name in names:
+            if (name.startswith(".") or name.lower() == "cookies.txt"
+                    or os.path.splitext(name)[1].lower() not in ALLOWED_EXTENSIONS):
+                continue
+            path = Path(folder) / name
+            relative = validate_file_path(path.relative_to(root).as_posix())
+            if path.is_symlink():
+                raise ValueError(f"Symlink export input: {relative}")
+            yield relative, path
+
+
 def _private_url(value: str) -> bool:
     parsed = urlsplit(value)
     host = (parsed.hostname or "").lower().rstrip(".")
