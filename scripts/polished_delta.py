@@ -10,7 +10,7 @@ from polished_export import prepare_polished
 
 def detect_polished_delta(polish_root: Path, repo_root: Path, tmp_dir: Path, *, parallel=False):
     if not (polish_root / '.data/state.db').is_file():
-        return None
+        raise FileNotFoundError("[polished] UNAVAILABLE: missing .data/state.db")
     previous = load_item_index(repo_root / 'catalog/items_polished.jsonl')
     if any(not record.get('polished_row') for record in previous.values()):
         raise ValueError('Polished index requires complete public rows; use --modules polished --bootstrap-from with a full matching published restore before detecting deltas')

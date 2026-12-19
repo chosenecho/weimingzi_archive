@@ -106,6 +106,12 @@ def package_asr(tag, asr_root, out_dir, groups, include_json=True, include_db=Tr
     transcripts_dir = out_dir / "inputs" / "files" / "data" / "transcripts"
     src_db = out_dir / "inputs/asr_public.db"
     if "asr" in snapshot.databases:
+        from export_policy import completed_transcripts
+        with closing(sqlite3.connect(snapshot.databases["asr"])) as con:
+            con.row_factory = sqlite3.Row
+            for row in con.execute("SELECT * FROM media_items"):
+                if row["source_group"] in groups and row["asr_status"] == "done":
+                    completed_transcripts(dict(row), transcripts_dir, include_json=include_json)
         export_asr_db(snapshot.databases["asr"], src_db, transcripts_dir, groups)
 
     started = time.time()

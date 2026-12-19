@@ -51,6 +51,10 @@ def archive_inventory(root: Path):
 
 
 def _private_url(value: str) -> bool:
+    # Old platform previews truncate the host itself. Match the entire
+    # fragment, never a hostname with credentials, a port, or a path.
+    if re.fullmatch(r"https?://[a-z]{1,3}[.]{3}", value, flags=re.ASCII | re.IGNORECASE):
+        return False
     parsed = urlsplit(value)
     host = (parsed.hostname or "").lower().rstrip(".")
     if not host:
@@ -159,10 +163,22 @@ def sanitize_database(conn: sqlite3.Connection, groups=ALLOWED_GROUPS, *, delta=
         for col in cols:
             if col.endswith("_json"):
                 quoted = col.replace('"', '""')
-                rows = conn.execute(f'SELECT rowid,"{quoted}" FROM "{escaped}" WHERE "{quoted}" IS NOT NULL').fetchall()
-                for rowid, val in rows:
-                    clean = sanitize_value(json.loads(val), f"{table}.{col}")
-                    conn.execute(f'UPDATE "{escaped}" SET "{quoted}"=? WHERE rowid=?', (json.dumps(clean, ensure_ascii=False, sort_keys=True), rowid))
+                # Bound peak memory for large video metadata. Finish each SELECT
+                # before updating its rows and advance by the immutable rowid.
+                last = None
+                while True:
+                    after = "" if last is None else " AND rowid > ?"
+                    rows = conn.execute(
+                        f'SELECT rowid,"{quoted}" FROM "{escaped}" WHERE "{quoted}" IS NOT NULL'
+                        f'{after} ORDER BY rowid LIMIT 16', () if last is None else (last,)
+                    ).fetchall()
+                    if not rows:
+                        break
+                    for rowid, val in rows:
+                        clean = sanitize_value(json.loads(val), f"{table}.{col}")
+                        text = json.dumps(clean, ensure_ascii=False, sort_keys=True)
+                        conn.execute(f'UPDATE "{escaped}" SET "{quoted}"=? WHERE rowid=?', (text, rowid))
+                    last = rows[-1][0]
         validate_text_rows(table, cols, conn.execute(f'SELECT * FROM "{escaped}"'), set(), delta=delta)
 
 
@@ -211,6 +227,28 @@ def insert_sql(table, columns, *, replace=False):
     verb = "INSERT OR REPLACE" if replace else "INSERT"
     names = ",".join(f'"{name}"' for name in columns)
     return f"{verb} INTO {table} ({names}) VALUES ({','.join('?' for _ in columns)})"
+
+
+def completed_transcripts(row, root, *, include_json=True):
+    """Validate declared outputs before either baseline or delta selection."""
+    import json
+    group = row["source_group"]
+    files = {}
+    for ext in ("txt", "srt", "json"):
+        raw = dict(row).get(ext + "_path")
+        if ext == "json" and (not raw or not include_json):
+            continue
+        name = Path(str(raw or "").replace(chr(92), "/")).name
+        path = root / group / name
+        if not name or not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"[asr] INCOMPLETE: {group}/{row['video_id']} missing non-empty .{ext}")
+        if ext == "json":
+            try:
+                json.loads(path.read_bytes())
+            except ValueError as exc:
+                raise ValueError(f"[asr] INCOMPLETE: {group}/{row['video_id']} invalid JSON") from exc
+        files[ext + "_file"] = path
+    return files
 
 
 def export_asr_db(src: Path, dest: Path, transcripts_dir: Path, groups, *, changes=None) -> dict:

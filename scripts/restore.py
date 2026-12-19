@@ -81,8 +81,8 @@ def load_restore_state(path: Path) -> dict:
     if not isinstance(plans, dict):
         raise ValueError("Invalid pending cleanup")
     for stream, plan in plans.items():
-        if (stream not in ("asr", "polished") or not isinstance(plan, dict)
-                or not isinstance(plan.get("tag"), str) or not plan["tag"].startswith(stream + "-delta-")
+        if (stream not in KNOWN_MODULES or not isinstance(plan, dict)
+                or not isinstance(plan.get("tag"), str) or not plan["tag"].startswith(stream + "-")
                 or not isinstance(plan.get("manifest_sha256"), str)
                 or not isinstance(plan.get("groups"), list) or not set(plan["groups"]).issubset(GROUPS)
                 or not isinstance(plan.get("files"), dict)
@@ -365,7 +365,7 @@ def _columns(connection: sqlite3.Connection, table: str, schema="main") -> list[
 
 
 def validate_sqlite(path: Path, module: str, db_schema_version: int = 1) -> None:
-    if db_schema_version not in (1, 2):
+    if db_schema_version not in ((1, 2, 3) if module == "archive" else (1, 2)):
         raise ValueError(f"Unsupported DB schema: {db_schema_version}")
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as con:
         if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -410,7 +410,7 @@ MERGE_TABLES = {
     "asr": {"media_items": "source_group,video_id"},
     "polished": {"polished_documents": "source_group,video_id"},
     "archive": {
-        "profiles": "target_id", "profile_snapshots": None,
+        "profiles": "target_id", "profile_snapshots": "target_id,fetched_at",
         **{table: f"target_id,{key}" for table, (_, key, _) in PARENTS.items()},
         "comments": "target_id,carrier_kind,oid,rpid", "favorites": "target_id,media_id",
         "favorite_items": "target_id,media_id,bvid", "search_fts": None,
@@ -483,10 +483,26 @@ def file_references(db, table, columns, where="", params=()):
 def cleanup_owned(relative, stream, groups):
     folder = {"asr": "transcripts", "polished": "polished"}.get(stream)
     parts = relative.parts
+    if stream == "archive":
+        return (len(parts) >= 5 and parts[:2] == ("data", "archive")
+                and parts[3] in groups and GROUP_PLATFORMS.get(parts[3]) == parts[2]
+                and ".." not in parts and ":" not in str(relative))
     return (folder and len(parts) >= 4 and parts[:2] == ("data", folder)
             and parts[2] in GROUPS and parts[2] in groups
             and ".." not in parts and ":" not in str(relative)
             and relative.suffix.lower() in {".txt", ".srt", ".json", ".md"})
+
+
+def restrict_database(path, module, groups):
+    if not groups or set(groups) == set(GROUPS):
+        return
+    if not set(groups).issubset(GROUPS):
+        raise ValueError("Unknown group")
+    with closing(sqlite3.connect(path)) as db, db:
+        for table in MERGE_TABLES[module]:
+            key = "target_id" if module == "archive" else "source_group"
+            if key in _columns(db, table):
+                db.execute(f'DELETE FROM "{table}" WHERE {key} IS NULL OR {key} NOT IN ({",".join("?" for _ in groups)})', groups)
 
 
 def finish_cleanup(state_path, state, stream):
@@ -503,6 +519,11 @@ def finish_cleanup(state_path, state, stream):
         for _, _, names in parts:
             if not targets.isdisjoint(map(Path, names)):
                 raise RuntimeError("Cleanup target still referenced by restore inventory")
+    if stream == "archive":
+        # Archive attachments can also be referenced in JSON or Markdown.
+        # Only retire files absent from the complete incoming inventory.
+        if not pending.get("rebuild"):
+            raise ValueError("Invalid archive cleanup")
     db_path = require_main_database(root, stream, release.get("db_schema_version", 1))
     table = next(iter(MERGE_TABLES[stream]))
     with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -516,6 +537,7 @@ def finish_cleanup(state_path, state, stream):
             if sha256_file(path) != expected:
                 raise RuntimeError(f"Modified cleanup target: {name}")
             path.unlink(missing_ok=True)
+        state.get("file_digests", {}).pop(name, None)
     del state["pending_cleanup"][stream]
     if not state["pending_cleanup"]:
         del state["pending_cleanup"]
@@ -540,6 +562,32 @@ def merge_delta_sqlite_db(
     with closing(sqlite3.connect(base_path.as_uri() + "?mode=rw", uri=True)) as db:
         db.execute("ATTACH DATABASE ? AS incoming", (delta_path.resolve().as_uri() + "?mode=ro",))
         db.execute("BEGIN IMMEDIATE")
+        preserve_likes = False
+        if module == "archive":
+            columns = set(_columns(db, "comments", "incoming"))
+            if "like_count" in columns and columns == set(_columns(db, "comments")):
+                comparable = columns - {"id", "like_count", "fetched_at"}
+                same = " AND ".join(f'a."{k}" IS b."{k}"' for k in sorted(comparable))
+                db.execute(f"""CREATE TEMP TABLE saved_likes AS
+                    SELECT b.target_id,b.carrier_kind,b.oid,b.rpid,a.like_count
+                    FROM incoming.comments b JOIN main.comments a ON {same}""")
+                db.execute("CREATE INDEX temp.likes_key ON saved_likes(target_id,carrier_kind,oid,rpid)")
+                preserve_likes = True
+            for change in changes or ():
+                if change.get("operation") != "remove":
+                    continue
+                group = change["group"]
+                if groups and group not in groups:
+                    continue
+                if group not in GROUPS or change["entity_type"] not in ("favorite", "favorite_item"):
+                    raise ValueError("Invalid removal")
+                media = change["media_id"]
+                if change["entity_type"] == "favorite":
+                    db.execute("DELETE FROM favorites WHERE target_id=? AND media_id=?", (group, media))
+                    db.execute("DELETE FROM favorite_items WHERE target_id=? AND media_id=?", (group, media))
+                else:
+                    db.execute("DELETE FROM favorite_items WHERE target_id=? AND media_id=? AND bvid=?",
+                               (group, media, change["bvid"]))
         ambiguous = clear_archive_carriers(db, changes, groups) if module == "archive" else None
         for table, identity in MERGE_TABLES[module].items():
             columns = _columns(db, table, "incoming")
@@ -569,6 +617,9 @@ def merge_delta_sqlite_db(
             counts.append(f"{table}={inserted.rowcount}")
             if paths and obsolete:
                 obsolete.difference_update(file_references(db, table, paths))
+        if preserve_likes:
+            db.execute("""UPDATE main.comments AS c SET like_count=s.like_count FROM saved_likes s
+                WHERE (c.target_id,c.carrier_kind,c.oid,c.rpid)=(s.target_id,s.carrier_kind,s.oid,s.rpid)""")
         if ambiguous:
             repair_comment_keys(db, ambiguous)
         # Once committed, replaying the SQL cannot recover the former paths.
@@ -683,10 +734,17 @@ def _restore_single_release_locked(
     stream = actual_tag.split("-", 1)[0]
     pending = state.get("pending_cleanup", {}).get(stream)
     selected_groups = sorted(groups or GROUPS)
+    if not set(selected_groups).issubset(GROUPS):
+        raise ValueError("Unknown restore group")
     if pending and pending["tag"] in releases:
         finish_cleanup(state_path, state, stream)
         pending = None
-    if pending:
+    if pending and pending.get("rebuild"):
+        if sorted(restore_scope(preset, tiers)) != pending.get("scope"):
+            raise RuntimeError("Retry interrupted base with original tiers")
+        if (pending["tag"], pending["manifest_sha256"], pending["groups"]) != (actual_tag, digest, selected_groups):
+            raise RuntimeError("Retry interrupted base with original scope")
+    elif pending:
         if not is_delta and any(a["kind"] == "sqlite-db" for a in assets):
             # A complete base replay replaces the interrupted SQL merge.
             del state["pending_cleanup"][stream]
@@ -702,7 +760,11 @@ def _restore_single_release_locked(
         files = {}
         for relative in sorted(obsolete & inventory_paths):
             if cleanup_owned(relative, stream, selected_groups) and check_write_target(dest_dir / relative):
-                files[relative.as_posix()] = sha256_file(dest_dir / relative)
+                name = relative.as_posix()
+                expected = state.get("file_digests", {}).get(name)
+                if expected and sha256_file(dest_dir / relative) != expected:
+                    raise RuntimeError(f"Modified cleanup target: {name}")
+                files[name] = expected or sha256_file(dest_dir / relative)
         if files:
             plan = state.setdefault("pending_cleanup", {}).setdefault(stream, dict(
                 tag=actual_tag, manifest_sha256=digest, groups=selected_groups, files={}))
@@ -722,6 +784,8 @@ def _restore_single_release_locked(
             raise ValueError("Invalid restore dependency sequence")
         chain.sort(key=lambda r: r.get("sequence", 0))
         validate_release_chain(stream, chain)
+        if any(r.get("sequence", 0) > sequence for r in chain):
+            raise ValueError("Cannot apply older delta. Restore from base in a separate directory.")
         ancestors = chain[:sequence]
         validate_release_chain(stream, [*ancestors, dict(current, tag=actual_tag)])
         scope = restore_scope(preset, tiers)
@@ -776,6 +840,31 @@ def _restore_single_release_locked(
             affected = (stream,) if is_delta else manifest.get("modules", [stream])
             obsolete = [t for t, r in releases.items() if t.split("-", 1)[0] in affected
                         and (not is_delta or r.get("sequence", 0) >= sequence)]
+            if not is_delta and obsolete:
+                if any(set(releases[t].get("groups", ())) - set(selected_groups) for t in obsolete):
+                    raise ValueError("Narrower account scope requires a separate directory")
+                incoming = {Path(name) for _, names in archives for name in names}
+                old = {Path(name): tier for t in obsolete for group, tier, names in payloads.get(t, [])
+                       if group in selected_groups for name in names}
+                digests = state.get("file_digests", {})
+                retired = {}
+                for rel in old.keys() & incoming:
+                    name = rel.as_posix()
+                    if name in digests and check_write_target(dest_dir / rel) and sha256_file(dest_dir / rel) != digests[name]:
+                        raise RuntimeError(f"Modified restore target: {name}. Use a separate directory.")
+                for rel in old.keys() - incoming:
+                    name = rel.as_posix()
+                    if not cleanup_owned(rel, stream, selected_groups) or not check_write_target(dest_dir / rel):
+                        continue
+                    if name not in digests or sha256_file(dest_dir / rel) != digests[name]:
+                        print(f"Preserving modified or unverified file: {name}", file=sys.stderr)
+                    elif (any(a["kind"] == "sqlite-db" for a in assets)
+                          and old[rel] in restore_scope(preset, tiers)):
+                        retired[name] = digests[name]
+                if retired:
+                    state.setdefault("pending_cleanup", {})[stream] = dict(
+                        tag=actual_tag, manifest_sha256=digest, groups=selected_groups, files=retired, rebuild=True,
+                        scope=sorted(restore_scope(preset, tiers)))
             if obsolete:
                 for t in obsolete:
                     del releases[t]
@@ -794,6 +883,8 @@ def _restore_single_release_locked(
                                                     db_schema_version=db_schema_version, prepare_cleanup=prepare_cleanup))
                     else:
                         validate_sqlite(dest_dir / rel, asset["module"], db_schema_version)
+                        if not is_delta and groups:
+                            restrict_database(dest_dir / rel, asset["module"], groups)
             else:
                 inventory.append([asset["group"], asset["tier"], paths])
 
@@ -807,6 +898,9 @@ def _restore_single_release_locked(
                 if tag.startswith(stream + "-"):
                     for part in prior:
                         part[2] = [name for name in part[2] if Path(name) not in removed]
+        if inventory:
+            state.setdefault("file_digests", {}).update(
+                (name, sha256_file(dest_dir / name)) for _, _, names in inventory for name in names)
         payloads[actual_tag] = inventory
         releases[actual_tag] = {
             **current,

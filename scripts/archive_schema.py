@@ -10,6 +10,15 @@ PARENTS = {"videos": ("video", "video_id", "aid"),
            "articles": ("article", "cv_id", None)}
 
 
+# Extra archive tables use the same natural keys during detection and replay.
+SUPPLEMENTAL = {
+    "profiles": ("profile", ("target_id",)),
+    "profile_snapshots": ("profile_snapshot", ("fetched_at",)),
+    "favorites": ("favorite", ("media_id",)),
+    "favorite_items": ("favorite_item", ("media_id", "bvid")),
+}
+
+
 CATALOG_FIELDS = {"videos": "video_csv_by_group", "dynamics": "dyn_csv_by_group", "articles": "art_csv_by_group"}
 
 
@@ -31,9 +40,7 @@ def video_row(group, row, counts, has_srt, *, baseline=False):
     vid = str(row["video_id"])
     url = row.get("webpage_url")
     if not url:
-        # Historic full catalogs use the video ID verbatim, even for multi-part IDs.
-        url = (f"https://www.bilibili.com/video/{vid}" if baseline and group == "bili_23191782"
-               else make_source_url(group, vid))
+        url = make_source_url(group, vid)
     duration = row.get("duration")
     result = dict(video_id=vid, upload_date=row.get("upload_date") or "", title=row.get("title") or "",
                   duration_sec=round(float(duration), 1) if duration is not None else "",
@@ -72,7 +79,7 @@ def post_row(group, kind, row, counts, *, baseline=False):
     text = row.get("text_content" if kind == "dynamic" else "summary")
     preview = " ".join((text or "").split())
     if len(preview) > 120:
-        preview = preview[:119] + "…" if baseline else preview[:120] + "..."
+        preview = preview[:119] + "…"
     if kind == "dynamic":
         result.update(text_preview=preview, source_url=f"https://t.bilibili.com/{key}")
     else:
@@ -274,13 +281,13 @@ COMMENT_FTS = {
 
 
 def rebuild_archive_fts(db, *, baseline=False):
-    """Index the public rows only. Preserve the different base and delta title/URL rules."""
+    """Use one public document projection for baseline and incremental FTS."""
     db.execute("DELETE FROM search_fts")
 
     def documents():
         for row in db.execute("SELECT * FROM videos"):
             group, vid, url = row["target_id"], row["video_id"], row["webpage_url"]
-            if not baseline and not url:
+            if not url:
                 url = make_source_url(group, vid)
             yield group, "video", vid, row["title"], row["description"], row["upload_date"], url
             if row["subtitle_text"]:
@@ -291,8 +298,8 @@ def rebuild_archive_fts(db, *, baseline=False):
         ):
             for row in db.execute(f"SELECT * FROM {table}"):
                 text = row["text_content"] or ""
-                title = row["title"] if kind == "article" else (text[:120] if baseline else row["author_name"])
-                body = text if baseline else text or row["markdown_content"]
+                title = row["title"] if kind == "article" else text[:120]
+                body = text or row["markdown_content"]
                 yield row["target_id"], kind, row[key], title, body, row["published_at"], prefix + str(row[key])
 
     insert = "INSERT INTO search_fts VALUES (?,?,?,?,?,?,?,?)"

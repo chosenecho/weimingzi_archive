@@ -329,8 +329,8 @@ def validate_manifest(manifest: dict) -> dict:
     if version == 2 or manifest.get("changes"):
         check_file(manifest.get("changes"))
     if version == 2:
-        if manifest.get("db_schema_version") not in (1, 2):
-            raise ValueError("Unsupported db_schema_version (expected 1 or 2)")
+        if manifest.get("db_schema_version") not in ((1, 2, 3) if modules == ["archive"] and tag_kind == "delta" else (1, 2)):
+            raise ValueError("Unsupported db_schema_version")
         if tag_kind == "delta":
             if not all(_name(manifest.get(k)) for k in ("base_tag", "parent_tag")):
                 raise ValueError("v2 delta requires base_tag and parent_tag")

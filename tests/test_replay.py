@@ -147,16 +147,38 @@ except ValueError:
         for i in range(len(self.tags)):
             self.assertEqual(self.apply_release(i).status, "applied")
             self.check_rows(i)
-        for start in (3, 2, 1, 0):
-            for i in range(start, len(self.tags)):
-                self.apply_release(i)
-                self.assertEqual(set(self.state()), set(self.tags[:i+1]), "stale descendant completion")
+        for start in (3, 2, 1):
+            before = self.state_path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "older delta"):
+                self.apply_release(start)
+            self.assertEqual(before, self.state_path.read_bytes())
             self.check_rows(-1)
+        self.apply_release(4)
+        self.check_rows(4)
+        extra = self.dest / "data/transcripts" / GROUP / "extra.txt"
+        extra.write_text("external")
+        self.apply_release(0)
+        self.check_rows(0)
+        self.assertFalse(extra.with_name("c.txt").exists())
+        self.assertTrue(extra.exists())
+
+    def test_base_rebuild_preserves_modified_retired_file(self):
+        self.apply_release(0)
+        self.apply_release(1)
+        extra = self.dest / "data/transcripts" / GROUP / "c.txt"
+        extra.write_text("local edit")
+        self.apply_release(0)
+        self.assertEqual(extra.read_text(), "local edit")
+
+    def test_base_group_filter(self):
+        self.apply_release(0, "db", groups=["yt_wujixuanshi"])
+        with closing(sqlite3.connect(self.dest / "data/db/asr_pipeline.db")) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM media_items").fetchone()[0], 0)
 
     def test_interrupted_replay_clears_proof_before_first_write(self):
         for i in range(len(self.tags)):
             self.apply_release(i)
-        for start in (2, 0):
+        for start in (4, 0):
             original = restore.safe_extract_tar_gz
 
             def interrupt(path, dest, **options):
