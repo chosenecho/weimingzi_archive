@@ -146,7 +146,7 @@ class Properties(unittest.TestCase):
                     row = package_delta.post_row(compare.GROUP, kind, {key: "1", field: raw}, {}, baseline=full)
                     expected = text.strip()
                     if len(expected) > 120:
-                        expected = expected[:119] + "…" if full else expected[:120] + "..."
+                        expected = expected[:119] + "…"
                     self.assertEqual(row[output], expected)
 
     def test_asr_inventory_matches_disk_without_rescanning(self):
@@ -3483,7 +3483,11 @@ for package, args, kwargs in [
             with closing(sqlite3.connect(source / "data/pipeline.db")) as db, db:
                 db.execute("UPDATE media_items SET asr_status='pending' WHERE video_id='BVpending'")
                 db.execute("UPDATE media_items SET duration_sec=NULL, title=NULL WHERE video_id='BVnull'")
-            with patch.object(package_asr, "REPO_ROOT", root):
+            with patch.object(package_asr, "REPO_ROOT", root), self.assertRaisesRegex(ValueError, "INCOMPLETE"):
+                package_asr.package_asr("asr-base-2026.01.01-2026.01.05", source, root / "invalid",
+                                        list(archive_common.ALLOWED_GROUPS))
+            # Recreate the pre-validation historical package for the legacy bootstrap test.
+            with patch.object(package_asr, "REPO_ROOT", root), patch("export_policy.completed_transcripts"):
                 package_asr.package_asr("asr-base-2026.01.01-2026.01.05", source, out,
                                         list(archive_common.ALLOWED_GROUPS))
             apply(out, dest)

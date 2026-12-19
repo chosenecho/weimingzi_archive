@@ -19,6 +19,7 @@ class SourceSnapshot:
     databases: dict[str, Path]
     files: dict[str, Path]
     metadata: dict
+    source_hashes: dict | None = None
 
     def public_metadata(self, inventory_digest=None):
         # Keep the v2 manifest independent of local coordination details.
@@ -165,4 +166,4 @@ def create_snapshot(databases: dict[str, Path], files, dest: Path, lock=None, *,
     if buffer is not None:
         buffer.update(pending)
     return SourceSnapshot(frozen_db, frozen_files, dict(policy_version=POLICY_VERSION, databases=db_meta,
-        files=file_meta, consistency="shared-lock" if lock is not None else "verified-observation"))
+        files=file_meta, consistency="shared-lock" if lock is not None else "verified-observation"), observed)

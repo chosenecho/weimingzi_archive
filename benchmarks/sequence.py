@@ -116,7 +116,12 @@ def exercise(root, mixed=False):
     all_ids = [a, b, c]
     groups = {vid: compare.YOUTUBE if vid in youtube else compare.GROUP for vid in all_ids}
     compare.seed(root / "start", [a, b], [], 2, youtube=youtube)
-    compare.initialize(repo, root / "start", [a, b], youtube=youtube)
+    # Compare current baseline and delta behavior; historical readers are exercised separately.
+    def checkout_current(target):
+        shutil.copytree(compare.ROOT / "scripts", target / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        (target / "README.md").write_text(f"# Test\n{compare.README_TABLE_START}\n{compare.README_TABLE_END}\n", encoding="utf8")
+    with patch.object(compare, "checkout", checkout_current):
+        compare.initialize(repo, root / "start", [a, b], youtube=youtube)
     for stream in compare.FLAGS:
         apply(root / "base" / stream, dest)
     steps = [(all_ids, [], 2), (all_ids, [b], 2), ([a], [a], 2), (all_ids, [a, b], 0)]
@@ -155,29 +160,34 @@ def exercise(root, mixed=False):
                     return {key: [r[k] for k in ("content_sha256", "files", "last_release_tag")]
                             for key, r in entity_index.load_item_index(folder / path).items()}
                 compare.compare(fingerprints(repo), fingerprints(rebuilt))
+        # A partial observation does not remove omitted entities. Reconstruct the
+        # independent full input for this step using all previously observed IDs.
+        reference = root / f"reference{i}"
+        complete = reference / "source"
+        updated = [vid for vid, body in expected.items() if body.startswith("更新")]
+        compare.seed(complete, all_ids, updated, comments, youtube=youtube)
+        checkout_current(reference)
+        for stream in compare.FLAGS:
+            out = reference / "fresh" / stream
+            compare.package(reference, complete, stream, out, "-r2")
+            apply(out, reference / "full")
+            compare.compare(inspect(reference / "full", stream), inspect(dest, stream))
+
+        def managed_files(directory):
+            return {path.relative_to(directory).as_posix(): compare.digest(path)
+                    for path in (directory / "data").rglob("*") if path.is_file() and path.suffix != ".db"}
+
+        compare.compare(managed_files(reference / "full"), managed_files(dest))
+        import csv
+        for path in (reference / "catalog").glob("*.csv"):
+            def rows(file):
+                with file.open(encoding="utf-8-sig", newline="") as source_file:
+                    return sorted(csv.reader(source_file))
+            compare.compare({path.name: rows(path)}, {path.name: rows(repo / "catalog" / path.name)})
         print(json.dumps(dict(step=i, tags=[p.name for p in staged], entities=len(expected))), flush=True)
+    print("All versions checked against fresh data, catalog, files and FTS.")
     if generate(repo, source, root / "noop"):
         raise AssertionError("Repeated final source should be a no-op")
-    shutil.copytree(compare.ROOT / "scripts", root / "current/scripts", ignore=shutil.ignore_patterns("__pycache__"))
-    for stream in compare.FLAGS:
-        out = root / "fresh" / stream
-        compare.package(root / "current", source, stream, out, "-r2")
-        apply(out, root / "final")
-        fresh, merged = inspect(root / "final", stream), inspect(dest, stream)
-        # With no upstream URL, the baseline leaves this field blank and
-        # the delta supplies a canonical URL. Verify both contracts explicitly.
-        for row in fresh.get("search_fts", []):
-            if row["kind"] != "video" or row["source_url"] != "":
-                raise AssertionError("Unexpected baseline search result")
-            prefix = "https://www.bilibili.com/video/" if row["target_id"] == compare.GROUP else "https://www.youtube.com/watch?v="
-            row["source_url"] = prefix + row["item_id"]
-        compare.compare(fresh, merged)
-    for path in (root / "final/data").rglob("*"):
-        if path.is_file() and path.suffix != ".db":
-            actual = dest / path.relative_to(root / "final")
-            if compare.digest(path) != compare.digest(actual):
-                raise AssertionError(f"Final content mismatch at {path.name}")
-    print("Final rows and files checked, including stream-specific FTS URL defaults.")
 
 
 if __name__ == "__main__":

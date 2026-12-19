@@ -39,7 +39,7 @@ from pathlib import Path
 from contextlib import closing, nullcontext
 from source_snapshot import backup_sqlite_readonly, create_snapshot
 
-from archive_schema import CATALOG_FIELDS, PARENTS, parent_oid, DELTA_DDL as BILIYT_DDL, comment_catalog, public_columns, post_row, video_row, copy_archive_tables, rebuild_archive_fts
+from archive_schema import SUPPLEMENTAL, CATALOG_FIELDS, PARENTS, parent_oid, DELTA_DDL as BILIYT_DDL, comment_catalog, public_columns, post_row, video_row, copy_archive_tables, rebuild_archive_fts
 from export_policy import encode_comments, render_comments, validate_text_rows, verify_text_file_sanitized
 from archive_common import (
     KNOWN_MODULES,
@@ -162,15 +162,13 @@ def detect_asr_delta(
     src_db = source_db or (asr_root / "data" / "pipeline.db")
     transcripts_dir = asr_root / "data" / "transcripts"
     if not src_db.is_file() or not transcripts_dir.is_dir():
-        log(f"[asr] Upstream data not found under {asr_root}; skipping.")
-        return None
+        raise FileNotFoundError("[asr] UNAVAILABLE: missing upstream database or transcripts")
 
     snap_db = src_db
     if source_db is None or preserve_published_files:
         snap_db = tmp_dir / "asr_snapshot.db"
         backup_sqlite_readonly(src_db, snap_db, timeout=30)
 
-    from stat import S_ISREG
 
     previous = load_item_index(repo_root / "catalog/items_asr.jsonl")
     frozen_root = tmp_dir / "asr_files"
@@ -187,22 +185,13 @@ def detect_asr_delta(
             group, vid = row["source_group"], str(row["video_id"])
             if new_only and entity_key(group, "asr", vid) in previous:
                 continue
-            files = {}
-            for ext in ASR_EXTENSIONS:
-                name = Path(str(row[ext + "_path"] or "").replace("\\", "/")).name
-                if not name:
-                    continue
-                path = transcripts_dir / group / name
-                try:
-                    info = path.stat()
-                except FileNotFoundError:
-                    continue
-                if S_ISREG(info.st_mode) and info.st_size:
-                    files[ext + "_file"] = path
-            if "txt_file" not in files or "srt_file" not in files:
-                log(f"[asr] Skipping incomplete item {group}/{vid}: missing non-empty .txt or .srt")
-                continue
-
+            if preserve_published_files:
+                files = {ext + "_file": path for ext in ASR_EXTENSIONS
+                         if row[ext + "_path"] and
+                         (path := transcripts_dir / group / Path(row[ext + "_path"]).name).is_file()}
+            else:
+                from export_policy import completed_transcripts
+                files = completed_transcripts(row, transcripts_dir)
             content = dict(video_id=vid, title=str(row["title"] or ""), duration_sec=float(row["duration_sec"] or 0),
                            asr_status=row["asr_status"])
             record = entity_record(group, "asr", vid, content, list(files.values()), transcripts_dir,
@@ -538,7 +527,7 @@ def start_archive(raw_db, digest, files, repo, tmp, enabled, pool):
     previous = load_item_index(repo / "catalog/items_archive.jsonl")
     cache = CommentCache(repo, previous, digest, raw_db) if enabled else None
     snap = tmp / "biliyt_snapshot.db"
-    export_archive_snapshot(raw_db, snap, tables=PARENTS)
+    export_archive_snapshot(raw_db, snap, tables=(*PARENTS, *SUPPLEMENTAL))
     pending = None
     if not (cache and cache.repeat):
         with closing(sqlite3.connect(snap.resolve().as_uri() + "?mode=ro", uri=True)) as con:
@@ -552,6 +541,35 @@ def start_archive(raw_db, digest, files, repo, tmp, enabled, pool):
     return previous, cache, pending
 
 
+def explicit_removals(raw_db, previous):
+    """Optional upstream deletion events. Missing rows never imply a deletion."""
+    with closing(sqlite3.connect(raw_db.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+        if not source.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='favorite_removals'").fetchone():
+            return
+        removed = set()
+        for group, media, bvid in source.execute("SELECT target_id,media_id,bvid FROM favorite_removals"):
+            if group not in ALLOWED_GROUPS:
+                continue
+            if not media:
+                raise ValueError("Missing favorite removal key")
+            kind = "favorite_item" if bvid else "favorite"
+            target = entity_key(group, kind, f"{media}:{bvid}" if bvid else media)
+            prefix = entity_key(group, "favorite_item", str(media) + ":")
+            for key in previous:
+                if key in removed or not (key == target or (not bvid and key.startswith(prefix))):
+                    continue
+                removed.add(key)
+                item = previous[key]
+                child = item["entity_type"] == "favorite_item"
+                table = "favorite_items" if child else "favorites"
+                vid = item["item_id"].split(":", 1)[1] if child else None
+                if source.execute(f"SELECT 1 FROM {table} WHERE target_id=? AND media_id=?" +
+                                  (" AND bvid=?" if child else ""), (group, media, vid) if child else (group, media)).fetchone():
+                    raise ValueError("Conflicting favorite removal and active row")
+                yield dict(group=group, table=table, files=[], operation="remove",
+                           entity_record=dict(item, media_id=media, bvid=vid))
+
+
 def detect_archive_delta(
     biliyt_root: Path, repo_root: Path, tmp_dir: Path, *,
     source_db: Path | None = None, downloads_root: Path | None = None,
@@ -561,8 +579,7 @@ def detect_archive_delta(
     src_db = source_db or (biliyt_root / "state" / "biliyt.db")
     dl_root = downloads_root or (biliyt_root / "downloads")
     if not src_db.is_file():
-        log(f"[archive] Upstream database not found under {biliyt_root}; skipping.")
-        return None
+        raise FileNotFoundError("[archive] UNAVAILABLE: missing upstream database")
 
     buffer = buffer or {}
     raw_db = src_db
@@ -575,7 +592,7 @@ def detect_archive_delta(
         previous, cache, pending = early
     else:
         previous = load_item_index(repo_root / "catalog" / "items_archive.jsonl")
-        export_archive_snapshot(raw_db, snap_db, tables=PARENTS)
+        export_archive_snapshot(raw_db, snap_db, tables=(*PARENTS, *SUPPLEMENTAL))
     parents = {table: [] for table in PARENTS}
     parent_dates = {}
 
@@ -609,6 +626,13 @@ def detect_archive_delta(
                                and not p.name.startswith(".")]
                 parents[table].append(dict(row=dict(row), group=group, files=matched, date=stamp if len(stamp) == 10 else ""))
 
+    # Profile resources are not owned by video or post directories.
+    profile_files = {}
+    for group in ALLOWED_GROUPS:
+        folder = dl_root / GROUP_PLATFORMS[group] / group / "profile"
+        for path in folder.rglob("*") if folder.is_dir() else ():
+            if path.is_file() and path.suffix.lower() not in EXCLUDED_EXTENSIONS:
+                profile_files["data/archive/" + path.relative_to(dl_root).as_posix()] = path
     comments = []
     # Only reuse the CLI's private, already sanitized snapshot. Published inputs are read-only.
     attached = any(is_comment(path) for entries in parents.values()
@@ -624,6 +648,18 @@ def detect_archive_delta(
 
     if not reuse:
         materialize(list(buffer))
+    from entity_index import supplemental_items
+    if not reuse:
+        profile_files = dict(zip(profile_files, freeze_files(list(profile_files.values()), dl_root, frozen_root,
+                                                             preserve_bytes=sanitized_snapshot)))
+    with closing(sqlite3.connect(snap_db.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        extras = choose_changes(supplemental_items(connection, profile_files), previous, new_only=new_only)
+    if not new_only and not preserve_published_files:
+        extras.extend(explicit_removals(raw_db, previous))
+    changed_profiles = {i["group"] for i in extras if i["table"] == "profiles"}
+    extras = [i for i in extras if i["table"] != "profile_snapshots"
+              or preserve_published_files or i["group"] in changed_profiles]
     carrier_files = {}
     for table, (kind, key_col, _) in PARENTS.items():
         for item in parents[table]:
@@ -691,7 +727,7 @@ def detect_archive_delta(
             if len(stamp) == 10:
                 dates.append(stamp)
     return detected_delta(repo_root, "archive", dates, snapshot_db=snap_db, dl_root=frozen_root,
-                          comments=comments, **parents)
+                          comments=comments, supplemental=extras, **parents)
 
 
 @staged_package
@@ -728,6 +764,13 @@ def package_archive_delta(delta, *, tag, base_tag, repo, out_dir, max_part_raw_m
                 columns = public_columns(db, table)
                 db.executemany(insert_sql(table, columns, replace=True),
                                ([item["row"].get(c) for c in columns] for item in delta[table]))
+
+            for item in delta.get("supplemental", ()):
+                if item.get("operation") == "remove":
+                    continue
+                table = item["table"]
+                columns = public_columns(db, table)
+                db.execute(insert_sql(table, columns, replace=True), [item["row"][c] for c in columns])
 
             # Copy only selected threads in the original order, without materializing comment rows.
             db.execute("ATTACH DATABASE ? AS source", (delta["snapshot_db"].resolve().as_uri() + "?mode=ro",))
@@ -882,7 +925,10 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
                 legacy = tag
                 continue
             for key, row in bootstrap_changes(folder, manifest["changes"]).items():
-                expected[key] = dict(row, last_release_tag=tag)
+                if row.get("operation") == "remove":
+                    expected.pop(key, None)
+                else:
+                    expected[key] = dict(row, last_release_tag=tag)
         head = chain[-1]["tag"]
         if stream == "archive" or legacy:
             with tempfile.TemporaryDirectory(prefix="wmz_bootstrap_") as td:
@@ -908,6 +954,14 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
                 return raw
 
             records = build_baseline_records(stream, db, restored_file, head)
+        # Old archive manifests did not index account/favorite rows. Bind these
+        # to the restored baseline without weakening checks on existing entities.
+        if stream == "archive":
+            extras = {kind for kind, _ in SUPPLEMENTAL.values()}
+            for r in records:
+                key = r["entity_key"]
+                if r["entity_type"] in extras and key not in expected:
+                    expected[key] = dict(r, last_release_tag=chain[0]["tag"])
         if not matches_index(records, expected, partial=legacy is not None):
             if stream == "archive":
                 actual = {r["entity_key"]: r for r in records}
@@ -926,6 +980,15 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
         target = repo_root / "catalog" / f"items_{stream}.jsonl"
         if item_index_initialized(target):
             existing = load_item_index(target)
+            if stream == "archive":
+                if not matches_index(records, existing, partial=True):
+                    raise ValueError("Archive index differs from verified restore")
+                for record in records:
+                    if old := existing.get(record["entity_key"]):
+                        record["last_release_tag"] = old["last_release_tag"]
+                if {r["entity_key"]: r for r in records} != existing:
+                    to_write[stream] = target, records, head
+                continue
             if stream != "polished" or all(record.get("polished_row") for record in existing.values()):
                 continue
             if not matches_index(records, existing):
@@ -935,6 +998,13 @@ def bootstrap_indexes(published_root: Path, repo_root: Path, wanted: set[str]) -
             records = [dict(existing[r["entity_key"]], polished_row=r["polished_row"]) for r in records]
         to_write[stream] = target, records, head
     for stream, (target, records, head) in to_write.items():
+        if target.is_file():
+            backup = repo_root / ".state/index-backups" / sha256_file(target) / target.name
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            if not backup.exists():
+                shutil.copyfile(target, backup)
+            if sha256_file(backup) != sha256_file(target):
+                raise RuntimeError("Index backup verification failed")
         write_item_index(target, records)
         log(f"Bootstrapped {len(records)} {stream} entity fingerprints from verified offline restore at {head}")
 
@@ -970,6 +1040,21 @@ def prepare_delta_inputs(asr_root: Path, archive_root: Path, wanted: set[str], d
                                overlap_db="archive" if parallel else None, on_ready=on_ready)
     metadata = snapshot.public_metadata(content_digest)
     return snapshot.databases, dest / "files/archive", metadata, buffer
+
+
+def input_counts(database, stream):
+    if not database or not database.is_file():
+        return 0, 0
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if stream == "archive":
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            return sum(db.execute(f"SELECT count(*) FROM {table} WHERE target_id IN (?,?)",
+                                  ALLOWED_GROUPS).fetchone()[0]
+                       for table in (*PARENTS, *SUPPLEMENTAL, "comments") if table in tables), 0
+        table, field, done = (("videos", "status", "completed") if stream == "polished"
+                              else ("media_items", "asr_status", "done"))
+        return db.execute(f"SELECT count(*),count(*) FILTER (WHERE {field} IS NOT ?) FROM {table} "
+                          "WHERE source_group IN (?,?)", (done, *ALLOWED_GROUPS)).fetchone()
 
 
 def main() -> int:
@@ -1084,6 +1169,19 @@ def main() -> int:
                 if asr and parallel:
                     asr_delta = asr()
                 pol_delta = polished() if polished else None
+            # Count against the same frozen databases used by detection.
+            from release_metadata import delta_items
+            for stream, change in (("asr", asr_delta), ("archive", arc_delta), ("polished", pol_delta)):
+                if stream in wanted:
+                    ops = [i.get("operation", "add") for i in delta_items(change or {})]
+                    status = "CHANGED" if ops else "UNCHANGED"
+                    if stream == "polished":
+                        database = snap_dir / "polished/inputs/db/polished_state.db"
+                    else:
+                        database = databases.get(stream)
+                    checked, unfinished = input_counts(database, stream)
+                    log(f"[{stream}] {status} checked={checked} unfinished={unfinished} added={ops.count('add')} "
+                        f"updated={ops.count('update')} removed={ops.count('remove')} errors=0")
             for delta in (asr_delta, arc_delta):
                 if delta is not None:
                     delta["source_snapshot"] = snapshot_meta
@@ -1146,4 +1244,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+        print(f"FAILED errors=1: {exc}", file=sys.stderr)
+        raise SystemExit(1)

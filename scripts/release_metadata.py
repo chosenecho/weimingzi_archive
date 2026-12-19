@@ -41,7 +41,7 @@ def write_controls(out_dir, manifest):
 
 
 def delta_items(delta):
-    for key in ("items", *PARENTS, "comments"):
+    for key in ("items", *PARENTS, "comments", "supplemental"):
         yield from delta.get(key, ())
 
 
@@ -80,7 +80,7 @@ def write_delta_manifest(stream, tag, repo, delta, assets, out_dir):
     if polished:
         manifest.update(source_snapshot=delta["source_snapshot"], changes=change_info)
     else:
-        manifest.update(assets=assets, db_schema_version=1, changes=change_info, parent_tag=dep["parent_tag"],
+        manifest.update(assets=assets, db_schema_version=3 if delta.get("supplemental") else 1, changes=change_info, parent_tag=dep["parent_tag"],
                         sequence=dep["sequence"], source_snapshot=delta.get("source_snapshot", {"export_policy_version": 1}))
     write_controls(out_dir, manifest)
     return manifest, records
@@ -232,7 +232,10 @@ def update_repo_metadata(repo_root, asr_pkg, arc_pkg, polished_pkg=None):
             group, key = record["group"], record["entity_key"]
             if group not in manifest["groups"] or not key.startswith(group + ":"):
                 raise ValueError("Unexpected creator in delta change records")
-            records[key] = {k: v for k, v in record.items() if k != "operation"}
+            if record.get("operation") == "remove":
+                records.pop(key, None)
+            else:
+                records[key] = {k: v for k, v in record.items() if k != "operation"}
         indexes[stream] = {key: records[key] for key in sorted(records)}
         controls.update(files)
         delta_tags.setdefault(stream, []).append(tag)

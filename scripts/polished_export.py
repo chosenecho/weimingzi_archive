@@ -120,15 +120,15 @@ def query_polish_state(
     with closing(sqlite3.connect(uri, uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         for row in conn.execute(sql, groups):
-            if row["status"] == "completed" and row["output_path"]:
+            if row["status"] == "completed" and not row["output_path"]:
+                raise FileNotFoundError(f"Missing output_path: {row['source_group']}/{row['video_id']}")
+            if row["status"] == "completed":
                 rows.append(dict(row))
             elif strict:
-                if row["status"] != "completed":
-                    raise RuntimeError(
-                        f"Unfinished video in polish state.db: group={row['source_group']} "
-                        f"video_id={row['video_id']} status={row['status']}"
-                    )
-                raise RuntimeError(f"Missing output_path in polish state.db for {row['source_group']}/{row['video_id']}")
+                raise RuntimeError(
+                    f"Unfinished video in polish state.db: group={row['source_group']} "
+                    f"video_id={row['video_id']} status={row['status']}"
+                )
     digest = hashlib.sha256(
         json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")
     ).hexdigest()
@@ -176,7 +176,7 @@ def _prepare_polished(polish_root, repo_root, groups, out_dir, strict, previous,
                 mode = 0
             if stat.S_ISREG(mode):
                 files[f"data/polished_raw/{row['source_group']}/{path.name}"] = src
-            elif strict:
+            else:
                 raise FileNotFoundError(f"Missing polished output file for {row['source_group']}/{row['video_id']}: {path}")
         for group in groups:
             for prefix in ("videos", "asr"):
@@ -207,8 +207,10 @@ def _prepare_polished(polish_root, repo_root, groups, out_dir, strict, previous,
         raw_key = f"data/polished_raw/{grp}/{base_name}"
         source_path = snapshot.files.get(raw_key)
         if source_path is None:
-            continue
+            raise FileNotFoundError(f"Missing polished file: {grp}/{vid}")
         raw = buffer[source_path] if source_path in buffer else source_path.read_bytes()
+        if not raw.strip() or snapshot.source_hashes[raw_key] != row["output_sha256"]:
+            raise ValueError(f"[polished] INCOMPLETE: source SHA-256 mismatch or empty file {grp}/{vid}")
         raw_body = raw.decode("utf-8")
 
         meta = video_catalog.get((grp, vid)) or {}

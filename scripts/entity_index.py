@@ -14,7 +14,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from archive_schema import PARENTS, parent_oid
+from archive_schema import SUPPLEMENTAL, PARENTS, parent_oid
 from archive_common import ALLOWED_GROUPS, GROUP_PLATFORMS, PRIVATE_KEYS, file_fingerprint, jsonl_records
 
 FINGERPRINT_VERSION = 1
@@ -129,7 +129,7 @@ def entity_key(group, entity_type, item_id):
 def entity_record(group: str, entity_type: str, item_id: str, content,
                   files: list[Path] | dict[str, Path | bytes], root: Path | None = None, *, digest=None, buffer=None, fingerprints=None, **extra) -> dict:
     prefix = extra.pop("file_prefix", "")
-    file_hashes, file_sizes = {}, {}
+    file_hashes, file_sizes, semantic = {}, {}, {}
 
     def archive_name(fp):
         # Exact path components handle the common case. Retain pathlib's
@@ -142,6 +142,22 @@ def entity_record(group: str, entity_type: str, item_id: str, content,
     entries = files.items() if isinstance(files, dict) else ((archive_name(fp), fp) for fp in files)
     for rel, fp in entries:
         data = fp if isinstance(fp, bytes) else buffer.get(fp) if buffer else None
+        if rel.startswith("data/archive/") and rel.lower().endswith((".json", ".md")) and entity_type != "comments":
+            raw = data if data is not None else fp.read_bytes()
+            if rel.lower().endswith(".json"):
+                try:
+                    parsed = json.loads(raw)
+                except (ValueError, UnicodeError):
+                    pass
+                else:
+                    if stable_content(parsed) != parsed:
+                        semantic[rel] = content_digest({"document": parsed})
+            else:
+                # Strip only standalone exported counters, never inline prose.
+                text = raw.decode("utf-8")
+                filtered = re.sub(r"(?m)^(播放量|点赞数|评论数|转发数|粉丝数|view_count|like_count)[：:] *[0-9,]+ *$", r"\1", text)
+                if filtered != text:
+                    semantic[rel] = hashlib.sha256(filtered.encode()).hexdigest()
         if fingerprints is not None:
             file_hashes[rel], file_sizes[rel] = fingerprints[rel]
         elif data is not None:
@@ -149,6 +165,8 @@ def entity_record(group: str, entity_type: str, item_id: str, content,
             file_sizes[rel] = len(data)
         else:
             file_hashes[rel], file_sizes[rel] = file_fingerprint(fp)
+    if semantic:
+        extra["semantic_files"] = semantic
     return {"entity_key": entity_key(group, entity_type, item_id), "group": group,
             "entity_type": entity_type, "item_id": item_id,
             "fingerprint_version": FINGERPRINT_VERSION,
@@ -168,6 +186,11 @@ def record_changed(record: dict, previous: dict | None) -> bool:
 
 def change_operation(record, previous):
     old = previous.get(record["entity_key"])
+    if old and old.get("semantic_files") and record.get("semantic_files"):
+        if (old["content_sha256"] == record["content_sha256"]
+                and old["fingerprint_version"] == record["fingerprint_version"]
+                and old["files"] | old["semantic_files"] == record["files"] | record["semantic_files"]):
+            return None
     if record_changed(record, old):
         return "update" if old else "add"
 
@@ -247,6 +270,8 @@ def build_baseline_records(stream: str, db: Path | sqlite3.Connection,
                        [row["polished_md_path"]], polished_row=row, status=row["status"],
                        part_count=row["part_count"], output_chars=row["output_chars"])
         else:
+            for item in supplemental_items(conn, files):
+                records.append(dict(item["entity_record"], last_release_tag=tag))
             for (group, kind, oid), arcs, rows in archive_carriers(conn, files, record):
                 record(group, "comments", f"{kind}:{oid}", rows, arcs, carrier_kind=kind,
                        oid=oid, comment_stats=comment_stats(rows))
@@ -326,3 +351,29 @@ def archive_carriers(conn, files, record=None):
     for key, rows, _ in comment_batches(conn, carriers):
         prefix = comment_stem(*key) + "."
         yield key, sorted(set(carriers.get(key, ())).union(inventory.under(prefix))), rows
+
+
+def supplemental_items(conn, files):
+    """Profiles own the profile directory. Numeric interaction snapshots have no trigger of their own."""
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table, (kind, keys) in SUPPLEMENTAL.items():
+        if table not in tables:
+            continue
+        seen = set()
+        for r in conn.execute(f"SELECT * FROM {table} WHERE target_id IN (?,?) ORDER BY target_id,{','.join(keys)}",
+                              ALLOWED_GROUPS):
+            row = dict(r)
+            group = row["target_id"]
+            key = ":".join(str(row[k]) for k in keys)
+            if (group, key) in seen:
+                continue
+            seen.add((group, key))
+            selected = {}
+            if table == "profiles":
+                prefix = f"data/archive/{GROUP_PLATFORMS[group]}/{group}/"
+                refs = {prefix + str(row[k]).replace(chr(92), "/") for k in ("avatar_relpath", "banner_relpath")
+                        if row.get(k)}
+                selected = {name: path for name, path in files.items()
+                            if name.startswith(prefix + "profile/") or name in refs}
+            record = entity_record(group, kind, key, row, selected)
+            yield dict(group=group, table=table, row=row, files=list(selected.values()), entity_record=record)
