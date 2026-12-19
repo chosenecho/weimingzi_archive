@@ -57,6 +57,12 @@ python scripts/package_polished.py publish --tag <tag> --skip-package --clean
 
 ## 4. 每周增量更新
 
+### 自动合并已有归档
+
+定时发布使用 `--published-cache /var/cache/weimingzi/archive`。先搭配 `--dry-run` 看新增、更新和移除数，正式发布时改用 `--publish`。该目录仅缓存已发布的数据库包及清单。首次运行或有新版本时用 `gh` 下载缺少的数据库包，每次在临时目录按 `catalog/releases.json` 恢复并校验完整发布链。校验失败时停止发布，重新获取损坏的缓存包后再试。此选项与 `--new-only`、`--comment-cache`、`--bootstrap-from` 互斥。
+
+采集端按配置定期刷新近期评论，每周在打包前运行 `biliyt sync -t bili_23191782 --only videos,dynamics,articles --refresh-existing`。按标题、正文、简介、字幕和附件判断作品变化。跳过统计、昵称、下载地址和排版变化。缺失旧附件时先检查采集结果。按作品和评论 ID 合并，未抓到的旧评保留，只有较新且非空的正文才替换旧正文。评论文件、数据库和检索索引使用同一组合并结果。增量包仍按整组恢复，同一评论出现在不同载体时保留各自的归属。
+
 每条流报告检查行数、未完成数和各类变更数。指定的来源不可用或已完成成果异常时，本批中止，不更新发布索引。润色稿按上游写入的 UTF-8 原始字节核验，脱敏排版后单独计算发布摘要。
 
 账号资料修订可带入新的历史快照。收藏夹及条目缺失不推断删除。可选来源表 `favorite_removals(target_id, media_id, bvid)` 显式表示移除，空 `bvid` 表示整个收藏夹。有冲突的在库记录会阻止打包。现有上游尚未提供该表。

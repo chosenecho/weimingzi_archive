@@ -112,6 +112,34 @@ def text_bytes(text: str) -> bytes:
     return text.replace("\n", os.linesep).encode("utf-8")
 
 
+def _export_json(value):
+    """Drop operational metadata without treating content objects as counters."""
+    from entity_index import NOISE_FIELDS
+    if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+        try:
+            embedded = json.loads(value)
+        except ValueError:
+            return value
+        # Embedded objects also need credential filtering. Keep prose as text.
+        cleaned = _export_json(sanitize_value(embedded, "embedded JSON"))
+        return value if cleaned == embedded else json.dumps(cleaned, ensure_ascii=False, sort_keys=True)
+    if isinstance(value, list):
+        return [_export_json(item) for item in value]
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            if key.endswith(("_relpath", "_path")):
+                continue
+            if key in NOISE_FIELDS:
+                if key not in {"view", "danmaku", "reply", "play", "like", "share", "favorite", "coin"}:
+                    continue
+                if not isinstance(item, (dict, list)) and not (isinstance(item, str) and not item.isdecimal()):
+                    continue
+            result[key] = _export_json(item)
+        return result
+    return value
+
+
 def sanitized_bytes(src: Path, raw: bytes | None = None) -> bytes:
     if src.is_symlink():
         raise ValueError("Symlinks are excluded from exports")
@@ -121,8 +149,7 @@ def sanitized_bytes(src: Path, raw: bytes | None = None) -> bytes:
         return raw
     text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     if src.suffix.lower() == ".json":
-        from entity_index import stable_content
-        value = stable_content(sanitize_value(json.loads(text), "JSON file"))
+        value = _export_json(sanitize_value(json.loads(text), "JSON file"))
         text = json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
     else:
         assert_public(text, "text file")

@@ -574,7 +574,7 @@ def detect_archive_delta(
     biliyt_root: Path, repo_root: Path, tmp_dir: Path, *,
     source_db: Path | None = None, downloads_root: Path | None = None,
     preserve_published_files: bool = False, sanitized_snapshot: bool = False, buffer=None, comment_cache=False, snapshot_digest=None, pool=None, early=None, new_only=False,
-    published_records=None,
+    published_records=None, published_db=None,
 ) -> dict | None:
     src_db = source_db or (biliyt_root / "state" / "biliyt.db")
     dl_root = downloads_root or (biliyt_root / "downloads")
@@ -682,6 +682,9 @@ def detect_archive_delta(
             item["entity_record"] = entity_record(grp, kind, str(row[key_col]), row,
                 item["files"], frozen_root, file_prefix="data/archive/", buffer=buffer, comment_oid=oid)
         parents[table] = choose_changes(parents[table], previous, new_only=new_only)
+    if published_db:
+        from published import select_parents
+        select_parents(parents, previous, published_db)
     for item in parents["videos"]:
         materialize(item["files"])
     generated_only = not attached and not preserve_published_files
@@ -694,13 +697,22 @@ def detect_archive_delta(
         carriers = changed_carriers(parents) if repeat else None
         if not repeat or carriers:
             export_archive_snapshot(raw_db, snap_db, tables=("comments",), carriers=carriers)
+    if published_db:
+        from incremental import merge_comments
+        if generated_only:
+            export_archive_snapshot(raw_db, snap_db, tables=("comments",))
+        with closing(sqlite3.connect(snap_db)) as db, db:
+            changed = merge_comments(db, published_db, previous)
+            # New posts also own their empty thread. A missing old thread never means deletion.
+            changed.update(key for key in carrier_files
+                           if entity_key(key[0], "comments", f"{key[1]}:{key[2]}") not in previous)
     if attached and not preserve_published_files:
         from export_policy import synchronize_comment_files
         # Keep physical paths parallel to their full archive names for this seam.
         file_map = {"data/archive/" + path.relative_to(frozen_root).as_posix(): path
                     for path in frozen_root.rglob("*") if path.is_file()} if frozen_root.exists() else {}
         synchronize_comment_files(snap_db, file_map, staging_root=frozen_root.parents[1])
-    mode = "rw" if generated_only and not repeat else "ro"
+    mode = "rw" if generated_only and not repeat and not published_db else "ro"
     with closing(sqlite3.connect(snap_db.resolve().as_uri() + "?mode=" + mode, uri=True)) as con, con:
         deferred = False
         if mode == "rw":
@@ -709,7 +721,10 @@ def detect_archive_delta(
             deferred = sanitized_snapshot and project_comments(con, raw_db)
             if not deferred:
                 copy_archive_tables(con, raw_db, ALLOWED_GROUPS, ("comments",))
-        if not repeat:
+        if published_db:
+            comments = thread_changes(con, sorted(changed), frozen_root, previous, None,
+                                      None if generated_only else carrier_files)
+        elif not repeat:
             comments = detect_threads(con, carrier_files, frozen_root, previous, cache, generated_only,
                                       raw_db if deferred and pool else None, pool, pending)
         if deferred:
@@ -727,7 +742,7 @@ def detect_archive_delta(
             if len(stamp) == 10:
                 dates.append(stamp)
     return detected_delta(repo_root, "archive", dates, snapshot_db=snap_db, dl_root=frozen_root,
-                          comments=comments, supplemental=extras, **parents)
+                          comments=comments, supplemental=extras, merged_threads=bool(published_db), **parents)
 
 
 @staged_package
@@ -748,7 +763,9 @@ def package_archive_delta(delta, *, tag, base_tag, repo, out_dir, max_part_raw_m
     assets = list(archive_assets(out_dir, buckets, compresslevel, max_part_raw_mb * 1024**2, tag=tag))
 
     tables = tuple(PARENTS)
-    carriers = changed_carriers(delta, delta.get("comments", ()))
+    # Parent-only edits must not replace comments or their FTS rows.
+    carriers = ({(c["group"], c["carrier_kind"], c["oid"]) for c in delta["comments"]}
+                if delta.get("merged_threads") else changed_carriers(delta, delta.get("comments", ())))
     db_counts = {table: len(delta[table]) for table in tables}
     with tempfile.TemporaryDirectory(prefix="wmz_arc_db_") as td:
         suffix = tag.removeprefix("archive-delta-").replace(".", "-")
@@ -797,11 +814,11 @@ def package_archive_delta(delta, *, tag, base_tag, repo, out_dir, max_part_raw_m
     manifest, change_records = write_delta_manifest("archive", tag, repo, delta, assets, out_dir)
     title = f"[归档 · 增量] {date_start} ~ {date_end}"
     coverage = [
-        "- **内容说明**：覆盖本期新增的视频元信息/封面/平台字幕、动态、专栏、精选评论及脱敏增量 SQLite（含 FTS5 索引行）。",
+        "- **内容说明**：覆盖本期新增或修订的视频元信息/封面/平台字幕、动态、专栏、精选评论及脱敏增量 SQLite（含 FTS5 索引行）。",
         "",
         "### 覆盖统计",
         "",
-        "| 新增视频 | 新增动态 | 新增专栏 | 新增精选评论 | 新增 FTS5 行 |",
+        "| 视频 | 动态 | 专栏 | 包内精选评论 | 包内 FTS5 行 |",
         "| ---: | ---: | ---: | ---: | ---: |",
         f"| {db_counts['videos']:,} | {db_counts['dynamics']:,} | {db_counts['articles']:,} | {db_counts['comments']:,} | {db_counts['search_fts']:,} |",
     ]
@@ -1082,6 +1099,8 @@ def main() -> int:
                         help="Overlap independent streams during detection, packaging and offline verification.")
     parser.add_argument("--comment-cache", action="store_true",
                         help="Reuse verified unchanged SQL comment digests under <repo-root>/.state.")
+    parser.add_argument("--published-cache", type=Path,
+                        help="Merge existing archive comments and compare content with the verified release chain. Cache database assets here.")
     parser.add_argument("--new-only", action="store_true", help="Skip updates to existing ASR and Archive entities.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Preview changes without publishing or changing repository metadata; temporary snapshots are created.")
@@ -1096,6 +1115,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.dry_run and (args.publish or args.bootstrap_from):
         parser.error("--dry-run cannot be combined with --publish or --bootstrap-from")
+    if args.published_cache and (args.bootstrap_from or args.comment_cache or args.new_only):
+        parser.error("--published-cache cannot be used with bootstrap, comment-cache or new-only")
     if args.bootstrap_from and args.publish:
         parser.error("--bootstrap-from is a separate offline metadata operation")
     repo_root: Path = args.repo_root.resolve()
@@ -1131,6 +1152,11 @@ def main() -> int:
 
         with tempfile.TemporaryDirectory(prefix="wmz_delta_snap_") as snap_td:
             snap_dir = Path(snap_td)
+            published_db = None
+            if args.published_cache and "archive" in wanted:
+                from published import restore_published
+                published_db = restore_published(repo_root, args.repo, args.published_cache.resolve(),
+                                                 snap_dir / "published")
             from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
             from functools import partial
             parallel = args.parallel and len(wanted) > 1
@@ -1157,14 +1183,15 @@ def main() -> int:
                     early = start_archive(raw, digest, files, repo_root, snap_dir, args.comment_cache, pool)
 
                 databases, frozen_archive, snapshot_meta, buffer = prepare_delta_inputs(
-                    args.asr_root, args.biliyt_root, wanted, snap_dir / "inputs", start_asr, parallel=parallel, on_ready=start_comments)
+                    args.asr_root, args.biliyt_root, wanted, snap_dir / "inputs", start_asr, parallel=parallel, on_ready=None if published_db else start_comments)
                 if "asr" in wanted and not asr:
                     start_asr("asr", None)
                 asr_delta = asr() if asr and not parallel else None
                 arc_delta = (detect_archive_delta(frozen_archive, repo_root, snap_dir,
                                                   source_db=databases.get("archive"), sanitized_snapshot=True,
                                                   buffer=buffer, new_only=args.new_only, comment_cache=args.comment_cache, pool=pool, early=early,
-                                                  snapshot_digest=snapshot_meta["databases"].get("archive", {}).get("sha256"))
+                                                  snapshot_digest=snapshot_meta["databases"].get("archive", {}).get("sha256"),
+                                                  published_db=published_db)
                              if "archive" in wanted else None)
                 if asr and parallel:
                     asr_delta = asr()
