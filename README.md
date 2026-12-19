@@ -105,17 +105,12 @@ data/
 └── archive/             # 视频、动态、专栏 Markdown 与配图/封面
 ```
 
-## 更多说明（权利、结构与开发者测试）
+## 相关文档
 
 - [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md) / [`LICENSE`](LICENSE)：内容权利归属说明与代码开源协议
-- [`docs/LAYOUT.md`](docs/LAYOUT.md)：仓库文件结构与数据库表字段说明
-- [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)：面向维护者的打包与发版流程
-- [重构开发计划](docs/REFACTOR_PLAN.md)涵盖性能基准、历史缺陷属性测试与兼容性验收。
-
-```bash
-python -m compileall -q scripts tests
-python -m unittest discover -s tests -v
-```
+- [项目职责与验收标准](docs/PRD.md)
+- [归档架构与数据布局](docs/ARCHITECTURE.md)
+- [维护手册与回归验证](docs/MAINTENANCE.md)
 
 ## English Overview
 
