@@ -600,9 +600,6 @@ def _update_polished_metadata(catalog, stats, package, records):
     for group, entries in catalogs.items():
         write_csv(catalog / f"polished_{group}.csv", CSV_FIELDNAMES, entries)
 
-# Explicit stream name for callers that handle several streams.
-build_polished_stats_and_catalogs = build_stats_and_catalogs
-
 
 def release_dependency(repo_root: Path, stream: str) -> dict:
     path = repo_root / "catalog" / "releases.json"

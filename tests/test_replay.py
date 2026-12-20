@@ -216,7 +216,7 @@ except ValueError:
         self.apply_release(0)
         self.assertEqual(set(self.state()), {unrelated, self.tags[0]})
 
-    def test_missing_change_list_cannot_skip_comment_replacement_metadata(self):
+    def test_missing_change_list_blocks_delta(self):
         self.apply_release(0)
         (self.root / self.tags[1] / "CHANGES.jsonl").unlink()
         with self.assertRaises(FileNotFoundError):

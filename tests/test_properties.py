@@ -716,7 +716,7 @@ for package, args, kwargs in [
                 out, manifest = self.staged_base(Path(td), stream)
                 csv = f"catalog/{stream}_{compare.GROUP}.csv"
                 (out / "metadata" / csv).write_bytes(b"current")
-                other = "archive" if stream == "asr" else "asr"
+                other = "polished" if stream == "asr" else "asr"
                 foreign = ["README.md", f"catalog/items_{other}.jsonl", f"catalog/{stream}_yt_wujixuanshi.csv",
                            "manifests/elsewhere/MANIFEST.json", "scripts/restore.py"]
                 for name in foreign:

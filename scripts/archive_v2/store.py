@@ -1031,26 +1031,6 @@ class ArchiveStore:
             (rowid, *values),
         )
 
-    def register_search_rows(self, connection: sqlite3.Connection) -> None:
-        """Attach identities to rows inserted by a batch import."""
-
-        connection.execute(
-            """
-            INSERT OR IGNORE INTO search_keys(
-                target_id,kind,item_key,fts_rowid
-            )
-            SELECT target_id,kind,item_key,rowid
-            FROM search_fts current
-            WHERE NOT EXISTS (
-                SELECT 1 FROM search_keys known
-                WHERE known.target_id=current.target_id
-                  AND known.kind=current.kind
-                  AND known.item_key=current.item_key
-                  AND known.fts_rowid=current.rowid
-            )
-            """
-        )
-
     def rebuild_search(self, connection: sqlite3.Connection) -> None:
         connection.execute("DELETE FROM search_fts")
         connection.execute("DELETE FROM search_keys")

@@ -16,7 +16,6 @@ from .store import ArchiveStore, ArchiveV2Error, canonical_json
 UTC8 = timezone(timedelta(hours=8))
 HTML_TAG = re.compile(r"<[^>]+>")
 ASS_OVERRIDE = re.compile(r"\{[^}]*\}")
-CHINESE_SENTINEL = "\u3000"
 
 
 def _load_json(store: ArchiveStore, row: sqlite3.Row) -> Any | None:

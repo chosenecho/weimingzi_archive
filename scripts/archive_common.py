@@ -21,10 +21,6 @@ KNOWN_MODULES = ("asr", "polished")
 HISTORICAL_MODULES = ("archive",)
 ALLOWED_GROUPS: tuple[str, ...] = ("bili_23191782", "yt_wujixuanshi")
 GROUPS = frozenset(ALLOWED_GROUPS)
-GROUP_PLATFORMS: dict[str, str] = {
-    "bili_23191782": "bilibili",
-    "yt_wujixuanshi": "youtube",
-}
 
 EXCLUDED_EXTENSIONS: frozenset[str] = frozenset(
     {
