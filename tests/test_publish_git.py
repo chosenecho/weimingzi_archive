@@ -128,7 +128,7 @@ class PublishGit(unittest.TestCase):
         (root / "catalog/value").write_text("new")
 
     def test_multistream_retry_resumes_partial_release(self):
-        tags = [self.tag.replace("asr", stream) for stream in ("asr", "archive", "polished")]
+        tags = [self.tag.replace("asr", stream) for stream in ("asr", "polished")]
         packages = []
         for tag in tags:
             out = self.root / tag
@@ -173,7 +173,7 @@ class PublishGit(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
 
         def retry():
-            with ps.publication_session(self.repo, self.backend.repo, {"asr", "archive", "polished"}, self.backend):
+            with ps.publication_session(self.repo, self.backend.repo, {"asr", "polished"}, self.backend):
                 pass
 
         before = events.copy()
@@ -203,7 +203,7 @@ class PublishGit(unittest.TestCase):
         write = ps.atomic_write_json
 
         def lose_confirmation(path, plan):
-            if len(plan["releases"]) == 3:
+            if len(plan["releases"]) == 2:
                 raise OSError("journal interrupted")
             write(path, plan)
 
@@ -213,8 +213,8 @@ class PublishGit(unittest.TestCase):
         retry()
         retry()
         self.assertFalse(journal.exists())
-        self.assertEqual(len(events), 9)
-        self.assertEqual(len(set(events)), 9)
+        self.assertEqual(len(events), 6)
+        self.assertEqual(len(set(events)), 6)
         self.assertEqual(self.git("rev-parse", "HEAD^"), self.base)
         self.assertEqual(self.git("ls-remote", "origin", "refs/heads/main").split()[0],
                          self.git("rev-parse", "HEAD"))
@@ -553,7 +553,7 @@ with ps.publication_session(Path(sys.argv[1]), "fixture/archive", {"asr"}):
         (self.repo / ".gitattributes").write_bytes(attributes.read_bytes())
         self.git("add", ".gitattributes")
         outputs = {}
-        for stream in ("asr", "archive", "polished"):
+        for stream in ("asr", "polished"):
             base = f"{stream}-base-2026.01.01-2026.01.02"
             item = dict(entity_key=f"{group}:video:1", group=group, title="标题")
             for kind in ("base", "delta"):

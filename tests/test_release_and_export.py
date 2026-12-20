@@ -1,4 +1,5 @@
 """Core tests for release contracts, manifest validation, tar packaging, and export sanitization."""
+# ruff: noqa: E402
 from __future__ import annotations
 
 import json
@@ -23,13 +24,15 @@ class ReleaseAndExportTests(unittest.TestCase):
         index_path = REPO / "catalog" / "releases.json"
         index = common.load_release_index(index_path)
         self.assertEqual(set(index["streams"]), {"asr", "archive", "polished"})
-        for stream in index["streams"].values():
+        for module, stream in index["streams"].items():
             for entry in [stream["base"], *stream.get("deltas", [])]:
                 mpath = REPO / "manifests" / entry["tag"] / "MANIFEST.json"
                 self.assertTrue(mpath.is_file(), f"Missing manifest for {entry['tag']}")
-                manifest = common.validate_manifest(json.loads(mpath.read_text(encoding="utf-8")))
-                self.assertEqual(manifest["tag"], entry["tag"])
                 self.assertEqual(common.sha256_file(mpath), entry["manifest_sha256"])
+                if module in common.KNOWN_MODULES:
+                    manifest = common.validate_manifest(json.loads(mpath.read_text(encoding="utf-8")))
+                    self.assertEqual(manifest["tag"], entry["tag"])
+        self.assertTrue((REPO / "catalog" / "archive-v2-releases.json").is_file())
 
     def test_validate_manifest_rejects_bad_schema_and_asset_contract(self):
         good_sha = "a" * 64

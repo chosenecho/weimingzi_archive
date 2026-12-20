@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from test_restore import _make_archive_db, _make_asr_db, _stage_release, restore_mod as restore
+from test_restore import _make_asr_db, _stage_release, restore_mod as restore
 
 GROUP = "bili_23191782"
 
@@ -204,7 +204,7 @@ except ValueError:
         self.check_rows(0)
 
     def test_unrelated_stream_survives_replay_and_missing_parent(self):
-        unrelated = "archive-base-2026.01.01-2026.01.02"
+        unrelated = "polished-base-2026.01.01-2026.01.02"
         restore.save_restore_state(self.state_path, {"releases": {unrelated: {"sequence": 0}}})
         self.apply_release(0)
         before = self.state_path.read_bytes()
@@ -371,7 +371,7 @@ except ValueError:
         self.check_rows(3)
 
     def test_missing_ancestor_payload_blocks_only_matching_scope(self):
-        for module, folder in (("asr", "transcripts"), ("archive", "archive/bilibili"), ("polished", "polished")):
+        for module, folder in (("asr", "transcripts"), ("polished", "polished")):
             for fault in ("missing", "linked"):
                 with self.subTest(module=module, fault=fault), tempfile.TemporaryDirectory() as td:
                     root = Path(td)
@@ -383,8 +383,6 @@ except ValueError:
                         rel = f"data/{folder}/{GROUP}/{i}.md"
                         if module == "asr":
                             _make_asr_db(db, [(GROUP, str(i), "old")])
-                        elif module == "archive":
-                            _make_archive_db(db, [(GROUP, str(i), "old")], [])
                         else:
                             with closing(sqlite3.connect(db)) as con, con:
                                 con.execute("CREATE TABLE polished_documents(source_group,video_id,polished_md_path)")

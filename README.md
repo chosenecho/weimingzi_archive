@@ -17,7 +17,7 @@
 
 - **整理好的阅读版文字稿（`polished`）**：把视频语音自动断句、纠错并排版成了带 `# 标题` 的 Markdown 文章（共 1,797 个视频、2,088 个分P，约 2,411 万字），最适合直接阅读。
 - **原始语音转文字与字幕（`asr`）**：基于 `qwen3-asr` 转出来的纯文本 `.txt` 和带时间轴的 `.srt` 字幕（总计约 1,690 小时音频，另附逐字时间轴 `.json`）。
-- **动态、专栏、视频信息与评论（`archive`）**：B 站与 YouTube 的视频清单、2,784 条动态、71 篇专栏、21.7 万条精选评论，以及配图、封面和本地搜索数据库。
+- **动态、专栏、视频信息与评论（`archive-v2`）**：B 站与 YouTube 的视频清单、2,784 条动态、71 篇专栏、21.7 万条精选评论，以及配图、封面、独立文件和本地搜索目录。
 
 ## 怎么用？
 
@@ -75,7 +75,7 @@ python scripts/restore_archive_v2.py --release-dir ./archive-v2-base --release-d
 
 ## 当前收录进度
 
-旧 `archive` 行保留作历史记录。正式归档入口读取 [`catalog/archive-v2-releases.json`](catalog/archive-v2-releases.json)，按基线、父版本和序号依次下载更新；`asr`、`polished` 仍读取 [`catalog/releases.json`](catalog/releases.json)。
+旧 `archive` 入口与兼容程序已经删除，历史行和 Release 继续保留作查询与取证。正式归档入口读取 [`catalog/archive-v2-releases.json`](catalog/archive-v2-releases.json)，按基线、父版本和序号依次下载更新；`asr`、`polished` 仍读取 [`catalog/releases.json`](catalog/releases.json)。
 
 <!-- AUTO_SNAPSHOT_TABLE_START -->
 | 发布流 | 类型与版本 | 时间跨度 | 覆盖内容 | 在线目录与账本 |
@@ -90,6 +90,8 @@ python scripts/restore_archive_v2.py --release-dir ./archive-v2-base --release-d
 <!-- AUTO_SNAPSHOT_TABLE_END -->
 
 ## 下载选项（`--preset`）与本地文件夹说明
+
+下表适用于 `scripts/restore.py` 管理的 ASR 和 polished。`archive-v2` 使用独立入口和完整版本链。
 
 | `--preset` 选项 | 会下载什么 | 适合谁 |
 | --- | --- | --- |
@@ -120,6 +122,6 @@ data/
 
 **weimingzi_archive** collects public video transcripts, subtitles, posts, articles, and selected comments from creator **Weimingzi** (未明子, Bilibili [`UID 23191782`](https://space.bilibili.com/23191782) / YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)).
 
-- **What's inside**: Proofread Markdown transcripts (`polished`, ~24.1M CJK chars), ASR `.txt` / `.srt` / word-level `.json` transcripts (`asr`, ~1,690h), and multi-platform metadata, comments (~217k), images, and a local SQLite FTS5 search database (`archive`). No `.mp4`/`.mkv`/`.m4a` video or audio binaries are hosted.
-- **How to use**: Browse the CSV indexes directly on GitHub under [`catalog/`](catalog/), or run `python scripts/restore.py --preset light` (Python 3.10+ standard library only) to download and verify local copies.
+- **What's inside**: Proofread Markdown transcripts (`polished`, ~24.1M CJK chars), ASR `.txt` / `.srt` / word-level `.json` transcripts (`asr`, ~1,690h), and multi-platform metadata, comments (~217k), images, independent files, and a local SQLite FTS5 search catalogue (`archive-v2`). No `.mp4`/`.mkv`/`.m4a` video or audio binaries are hosted.
+- **How to use**: Browse the CSV indexes directly on GitHub under [`catalog/`](catalog/). Use `python scripts/restore_archive_v2.py` for `archive-v2`, or `python scripts/restore.py --modules polished asr --preset light` for transcripts (Python 3.10+ standard library only).
 - **Disclaimer**: Scripts and docs are MIT-licensed; archived content belongs to its original rights holders. **Using this project for derivative works grants no authorization from anyone.** See [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md) for details.

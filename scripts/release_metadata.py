@@ -8,9 +8,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from archive_common import (ALLOWED_GROUPS, IMAGE_EXTENSIONS, atomic_write_json, format_size, make_source_url,
+from archive_common import (ALLOWED_GROUPS, KNOWN_MODULES, atomic_write_json, format_size, make_source_url,
                             load_release_index, sha256_file, jsonl_records, updated_release_index, validate_manifest)
-from archive_schema import CATALOG_FIELDS, PARENTS
 from entity_index import load_item_index, write_item_index
 from export_policy import assert_public, verify_text_file_sanitized
 
@@ -41,8 +40,7 @@ def write_controls(out_dir, manifest):
 
 
 def delta_items(delta):
-    for key in ("items", *PARENTS, "comments", "supplemental"):
-        yield from delta.get(key, ())
+    yield from delta.get("items", ())
 
 
 def detected_delta(repo_root, stream, dates, **payload):
@@ -80,7 +78,7 @@ def write_delta_manifest(stream, tag, repo, delta, assets, out_dir):
     if polished:
         manifest.update(source_snapshot=delta["source_snapshot"], changes=change_info)
     else:
-        manifest.update(assets=assets, db_schema_version=3 if delta.get("supplemental") else 1, changes=change_info, parent_tag=dep["parent_tag"],
+        manifest.update(assets=assets, db_schema_version=1, changes=change_info, parent_tag=dep["parent_tag"],
                         sequence=dep["sequence"], source_snapshot=delta.get("source_snapshot", {"export_policy_version": 1}))
     write_controls(out_dir, manifest)
     return manifest, records
@@ -95,7 +93,7 @@ def write_csv(path, fields, rows, newline="\r\n"):
 
 
 def merge_csv(csv_path, new_rows, key_col, sort_key, reverse=False, newest_first=None,
-              *, create=False, comments=None):
+              *, create=False):
     if csv_path.is_file():
         with csv_path.open(encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
@@ -111,10 +109,7 @@ def merge_csv(csv_path, new_rows, key_col, sort_key, reverse=False, newest_first
         rows = sorted(by_key.values(), key=sort_key, reverse=reverse)
         if newest_first:
             rows.sort(key=lambda row: row.get(newest_first) or "", reverse=True)
-    if comments and "archived_comments" in fields:
-        for row in rows:
-            comments(row)
-    elif not new_rows:
+    if not new_rows:
         return rows
     write_csv(csv_path, fields, rows)
     return rows
@@ -164,20 +159,6 @@ def asr_totals(groups):
     return result
 
 
-def archive_counts(groups):
-    return {"total_" + section: sum(g.get(section, {}).get("count", 0) for g in groups)
-            for section in PARENTS}
-
-
-def archive_file_totals(groups):
-    return dict(
-        total_comments=sum(g.get(section, {}).get("comments", {}).get("comments", 0)
-                           for g in groups for section in PARENTS),
-        total_images=sum(g.get("images_files", 0) for g in groups),
-        total_platform_srt_files=sum(g.get("videos", {}).get("platform_srt_files", 0) for g in groups),
-    )
-
-
 def _check_paths(*paths):
     if any(p.resolve() != p or p.is_symlink() for p in paths):
         raise ValueError("Linked release metadata path")
@@ -206,15 +187,15 @@ def _write_metadata(files):
         target.write_bytes(data)
 
 
-def update_repo_metadata(repo_root, asr_pkg, arc_pkg, polished_pkg=None):
+def update_repo_metadata(repo_root, asr_pkg, polished_pkg=None):
     """Check the whole batch against one chain and promote the same control bytes."""
     repo_root = repo_root.resolve()
     catalog = repo_root / "catalog"
     stats_path = catalog / "stats.json"
     stats = json.loads(stats_path.read_bytes())
-    delta_tags = dict(stats.get("delta_tags") or {"asr": [], "archive": []})
+    delta_tags = dict(stats.get("delta_tags") or {})
     index, controls, indexes = None, {}, {}
-    for stream, package in (("asr", asr_pkg), ("archive", arc_pkg), ("polished", polished_pkg)):
+    for stream, package in (("asr", asr_pkg), ("polished", polished_pkg)):
         if package is None:
             continue
         out, tag, manifest = package["out_dir"].resolve(), package["tag"], package["manifest"]
@@ -258,10 +239,7 @@ def update_repo_metadata(repo_root, asr_pkg, arc_pkg, polished_pkg=None):
     if "polished" in indexes:
         _update_polished_metadata(catalog, stats, polished_pkg, indexes["polished"])
 
-    if "archive" in indexes:
-        module = stats["modules"]["archive"]
-        module["content_date_max"] = max(module.get("content_date_max") or "", arc_pkg["date_end"])
-    recompute_index_stats(repo_root, stats, indexes, arc_pkg)
+    recompute_index_stats(repo_root, stats, indexes)
     _write_metadata(controls)
     for stream, records in indexes.items():
         stats["modules"][stream]["delta_tags"] = delta_tags[stream]
@@ -274,81 +252,22 @@ def update_repo_metadata(repo_root, asr_pkg, arc_pkg, polished_pkg=None):
     update_readme_snapshot_section(repo_root, stats)
 
 
-def recompute_index_stats(repo_root, stats, indexes=None, archive=None):
+def recompute_index_stats(repo_root, stats, indexes=None):
     """An explicit batch never recomputes unrelated streams from incomplete indexes."""
     catalog = repo_root / "catalog"
-    for stream in ("asr", "archive"):
-        records = (load_item_index(catalog / f"items_{stream}.jsonl") if indexes is None else indexes.get(stream))
-        if not records:
+    records = (load_item_index(catalog / "items_asr.jsonl") if indexes is None else indexes.get("asr"))
+    if not records:
+        return
+    module = stats["modules"]["asr"]
+    for group, gstat in module["groups"].items():
+        selected = [r for r in records.values() if r["group"] == group]
+        if not selected:
             continue
-        mod = stats["modules"][stream]
-        if stream == "archive":
-            update_archive_catalogs(catalog, mod, records, archive)
-        for group, gstat in mod["groups"].items():
-            selected = [r for r in records.values() if r["group"] == group]
-            if not selected:
-                continue
-            files = {p: n for record in selected for p, n in record.get("file_sizes", {}).items()}
-            if stream == "asr":
-                gstat["raw_bytes"] = {ext: sum(n for p, n in files.items() if p.endswith("." + ext))
-                                      for ext in ASR_EXTENSIONS}
-                continue
-            gstat["total_files"] = len(files)
-            gstat["images_files"] = sum(Path(path).suffix.lower() in IMAGE_EXTENSIONS for path in files)
-            videos = gstat["videos"]
-            videos["info_json_files"] = sum(path.endswith(".info.json") for path in files)
-            videos["platform_srt_files"] = sum(path.endswith(".srt") for path in files)
-            for section, (kind, _, _) in PARENTS.items():
-                summaries = [r.get("comment_stats", {}) for r in selected
-                             if r.get("entity_type") == "comments" and r.get("carrier_kind") == kind]
-                if summaries:
-                    totals = gstat.setdefault(section, {}).setdefault("comments", {})
-                    for key in ("comments", "carriers", "pinned", "up_comments"):
-                        totals[key] = sum(entry.get(key, 0) for entry in summaries)
-                    totals["date_max"] = max(entry.get("date_max", "") for entry in summaries)
-        if stream == "archive":
-            mod.update(archive_file_totals(mod["groups"].values()))
-
-
-def update_archive_catalogs(catalog, module, records, package):
-    for section, (kind, key, _) in PARENTS.items():
-        video = kind == "video"
-        updates = package[CATALOG_FIELDS[section]] if package else {}
-        for group in ALLOWED_GROUPS:
-            path = catalog / f"{section}_{group}.csv"
-            changes = updates.get(group)
-            if not changes and not path.is_file():
-                continue
-
-            def refresh(row):
-                parent = records.get(f"{group}:{kind}:{row[key]}", {})
-                oid = parent.get("comment_oid") or (row.get("aid") if video else row[key]) or ""
-                carrier = records.get(f"{group}:comments:{kind}:{oid}")
-                if carrier:
-                    row["archived_comments"] = carrier.get("comment_stats", {}).get("comments", 0)
-
-            summary = module["groups"].get(group, {}).get(section, {})
-            first_posts = not video and not summary.get("count")
-            rows = merge_csv(path, changes, key,
-                             lambda r: ("" if video else r.get("published_at") or "", r.get(key) or ""),
-                             reverse=not video, newest_first="upload_date" if video else None,
-                             create=first_posts, comments=refresh)
-            if not changes:
-                continue
-            module["groups"][group][section] = summary
-            summary["count"] = len(rows)
-            if video:
-                dates = [r["upload_date"] for r in rows if len(r.get("upload_date") or "") == 10]
-                summary["platform_srt_files"] = sum(str(r.get("has_platform_srt")) == "1" for r in rows)
-            else:
-                dates = [r["published_at"][:10] for r in rows if len(r.get("published_at") or "") >= 10]
-            if first_posts:
-                summary["date_min"] = min(dates, default=None)
-                summary.setdefault("comments", {"comments": 0, "carriers": 0})
-            if dates:
-                summary["date_max"] = max(dates)
-    if package:
-        module.update(archive_counts(module["groups"].values()))
+        files = {p: n for record in selected for p, n in record.get("file_sizes", {}).items()}
+        gstat["raw_bytes"] = {
+            ext: sum(n for p, n in files.items() if p.endswith("." + ext))
+            for ext in ASR_EXTENSIONS
+        }
 
 
 # Counts retain their own units: database rows and shared output files differ.
@@ -356,17 +275,12 @@ _SUMMARY_METRICS = {
     "asr": (("total_db_records", "条记录"), ("total_duration_hours", "h"),
             ("total_txt_files", "份 `.txt`"), ("total_srt_files", "份 `.srt`"),
             ("total_json_files", "份词级 `.json`")),
-    "archive": (("total_videos", "条视频"), ("total_dynamics", "条动态"),
-                ("total_articles", "篇专栏"), ("total_comments", "条精选评论"),
-                ("total_platform_srt_files", "份平台 `.srt`"), ("total_images", "张图片/封面")),
     "polished": (("total_videos", "条视频"), ("total_parts", "个分P"),
                  ("total_output_chars", "字")),
 }
-_STREAM_LABELS = {"asr": "ASR 转录", "archive": "多平台归档", "polished": "润色精校"}
+_STREAM_LABELS = {"asr": "ASR 转录", "polished": "润色精校"}
 _CATALOG_LINKS = {
     "asr": (("asr_bili", "asr_bili_23191782"), ("asr_yt", "asr_yt_wujixuanshi")),
-    "archive": (("videos_bili", "videos_bili_23191782"), ("videos_yt", "videos_yt_wujixuanshi"),
-                ("dynamics", "dynamics_bili_23191782"), ("articles", "articles_bili_23191782")),
     "polished": (("polished_bili", "polished_bili_23191782"), ("polished_yt", "polished_yt_wujixuanshi")),
 }
 
@@ -426,12 +340,17 @@ def _release_summary(repo_root: Path, stream: str, tag: str, baseline: bool) -> 
             "repo": manifest.get("repo") or DEFAULT_REPO}
 
 
-def _render_snapshot_section(streams: list[dict]) -> str:
+def _render_snapshot_section(
+    streams: list[dict],
+    historical_rows: list[str] | tuple[str, ...] = (),
+    historical_total: str = "",
+) -> str:
     """Render resolved baseline, delta and cumulative summaries only."""
     lines = [README_TABLE_START,
              "| 发布流 | 类型与版本 | 时间跨度 | 覆盖内容 | 在线目录与账本 |",
              "| --- | --- | --- | --- | --- |"]
     totals = []
+    historical_added = False
     for entry in streams:
         stream, label = entry["stream"], entry["label"]
         for kind, release in [("基线", entry["baseline"])] + [("增量", delta) for delta in entry["deltas"]]:
@@ -440,6 +359,15 @@ def _render_snapshot_section(streams: list[dict]) -> str:
             links.append(f"[`MANIFEST`](manifests/{tag}/MANIFEST.json)")
             lines.append(f"| **{label}** (`{stream}`) | {kind} [`{tag}`](https://github.com/{release['repo']}/releases/tag/{tag}) | {release['span']} | {release['content']} | " + " · ".join(links) + " |")
         totals.append(f"{label}共 **{entry['total']}**（`{entry['span']}`）")
+        if stream == "asr" and historical_rows:
+            lines.extend(historical_rows)
+            if historical_total:
+                totals.append(historical_total)
+            historical_added = True
+    if historical_rows and not historical_added:
+        lines.extend(historical_rows)
+        if historical_total:
+            totals.append(historical_total)
     lines.extend(["", "> 累计覆盖（基线 + 增量）：" + "；".join(totals) + "。完整统计见 [`catalog/stats.json`](catalog/stats.json)。", README_TABLE_END])
     return "\n".join(lines)
 
@@ -455,15 +383,24 @@ def update_readme_snapshot_section(repo_root: Path, stats: dict) -> None:
         return
     start = content.index(start_marker)
     end = content.index(end_marker, start) + len(end_marker)
+    existing = content[start:end].decode("utf-8")
+    historical_rows = [
+        line for line in existing.splitlines()
+        if "| **多平台归档** (`archive-v2`) |" in line
+    ]
+    historical_total = ""
+    if "多平台归档当前公开视图" in existing:
+        fragment = existing[existing.index("多平台归档当前公开视图"):]
+        historical_total = fragment.split("；", 1)[0].removesuffix("。")
     streams = []
     for stream, module in stats.get("modules", {}).items():
-        if not isinstance(module, dict) or not module.get("latest_tag"):
+        if stream not in KNOWN_MODULES or not isinstance(module, dict) or not module.get("latest_tag"):
             continue
         streams.append({"stream": stream, "label": _STREAM_LABELS.get(stream, stream),
                         "baseline": _release_summary(repo_root, stream, module["latest_tag"], True),
                         "deltas": [_release_summary(repo_root, stream, tag, False) for tag in module.get("delta_tags", [])],
                         "total": _statistics_summary(stream, module), "span": _statistics_range(module)})
-    updated = _render_snapshot_section(streams).encode("utf-8")
+    updated = _render_snapshot_section(streams, historical_rows, historical_total).encode("utf-8")
     path.write_bytes(content[:start] + updated + content[end:])
 
 
@@ -493,7 +430,7 @@ def promote_baseline_metadata(out_dir: Path, repo_root: Path, stream: str, manif
 
     catalog = out_dir / "metadata/catalog"
     groups = manifest.get("groups", ALLOWED_GROUPS)
-    kinds = PARENTS if stream == "archive" else (stream,)
+    kinds = (stream,)
     items = catalog / f"items_{stream}.jsonl"
     sources = [items] + [p for group in groups for kind in kinds
                          if (p := catalog / f"{kind}_{group}.csv").is_file()]
@@ -546,13 +483,9 @@ def baseline_stats(root, stream, tag, module):
     except (OSError, ValueError):
         previous = {}
     latest = dict(previous.get("latest_tags") or {})
-    if stream == "archive" and "asr" not in latest and previous.get("latest_tag"):
-        latest["asr"] = previous["latest_tag"]
     latest[stream] = tag
     modules = dict(previous.get("modules") or {})
     modules[stream] = module
-    if stream == "asr":
-        modules.setdefault("archive", dict(status="planned", upstream_tool="https://github.com/chosenecho/biliyt-archiver"))
     creator = dict(name="未明子 / wujixuanshi",
                    bilibili=dict(uid="23191782", url="https://space.bilibili.com/23191782"),
                    youtube=dict(handle="@wujixuanshi", url="https://www.youtube.com/@wujixuanshi"))

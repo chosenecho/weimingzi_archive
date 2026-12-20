@@ -15,26 +15,18 @@ from entity_index import write_item_index
 from export_policy import assert_public
 from release_metadata import write_controls, write_changes, write_csv, CSV_FIELDNAMES, DEFAULT_REPO, baseline_context, promote_baseline_metadata
 
-LABELS = {"asr": "ASR", "archive": "归档", "polished": "润色"}
+LABELS = {"asr": "ASR", "polished": "润色"}
 ASR_FIELDS = ["video_id", "upload_date", "title", "duration_sec", "source_url", "txt_rel_path",
               "srt_rel_path", "json_rel_path", "asr_status", "asr_finished_at"]
 
 
 def _coverage_cells(stream, platform, row):
-    if stream == "archive":
-        videos = row["videos"]
-        posts = [row.get(kind, {}) for kind in ("dynamics", "articles")] if platform == "Bilibili" else []
-        comments = sum(obj.get("comments", {}).get("comments", 0) for obj in [videos, *posts]) if posts else 0
-        counts = [obj.get("count", 0) for obj in posts] or [0, 0]
-        values = [videos["count"], videos["platform_srt_files"], *counts, comments, row["images_files"]]
-        cells = [f"{v:,}" for v in values]
+    if stream == "asr":
+        cells = [f"{row['db_records']:,}", f"{row['files']['txt']:,}", f"{row['files']['json']:,}",
+                 f"{row['duration_hours']:,.2f}"]
     else:
-        if stream == "asr":
-            cells = [f"{row['db_records']:,}", f"{row['files']['txt']:,}", f"{row['files']['json']:,}",
-                     f"{row['duration_hours']:,.2f}"]
-        else:
-            cells = [f"{row[k]:,}" for k in ("videos", "parts", "multi_part_videos", "completed_records", "output_chars")]
-        cells.append(f"{row['date_min']} ~ {row['date_max']}")
+        cells = [f"{row[k]:,}" for k in ("videos", "parts", "multi_part_videos", "completed_records", "output_chars")]
+    cells.append(f"{row['date_min']} ~ {row['date_max']}")
     return cells
 
 
@@ -48,7 +40,7 @@ def render_baseline_notes(stream, tag, manifest, stats=None):
              "- **类型**：全量基线", f"- **时间跨度**：`{span}`"]
     if stream == "asr":
         description = "- **内容说明**：创作者双平台（Bilibili [`UID 23191782`](https://space.bilibili.com/23191782) 与 YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)）视频的 Qwen3-ASR 语音转录产物（`.txt` / `.srt` / 词级 `.json`）与脱敏状态库 `asr_pipeline.db`（由 [`qwen3-asr-pipeline`](https://github.com/chosenecho/qwen3-asr-pipeline) 生成）。"
-        related = "> 增量转录在 `asr-delta-*` 发布流维护；动态、专栏、视频元数据、评论与图片在 `archive-base-*` / `archive-delta-*` 发布流维护。"
+        related = "> 增量转录在 `asr-delta-*` 发布流维护；动态、专栏、视频元数据、评论与图片在 `archive-v2` 发布流维护。"
         columns = "| 平台分组 | 数据库记录 | `.txt` / `.srt` 组数 | 词级 `.json` | 总时长（小时） | 日期跨度 |"
         separator = "|---|---:|---:|---:|---:|---|"
         intro = "仓库内提供纯 Python 标准库还原脚本（自动下载、校验 SHA-256 并解压至 `data/`）："
@@ -59,29 +51,9 @@ def render_baseline_notes(stream, tag, manifest, stats=None):
              f"python scripts/restore.py --tag {tag} --preset full"),
         ]
         catalog = '完整目录索引'
-    elif stream == "archive":
-        def with_tier(tier):
-            return light_bytes + sum(a["archive_bytes"] for a in manifest["assets"] if a.get("tier") == tier)
-        media_bytes, raw_bytes = with_tier("images"), with_tier("raw")
-        description = "- **内容说明**：创作者双平台（Bilibili [`UID 23191782`](https://space.bilibili.com/23191782) 与 YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)）的 UP 主档案、动态、专栏、视频元数据、精选评论区、平台自带字幕、原图与封面，以及合并脱敏的 `biliyt.db`（含 FTS5 全文检索索引，由 [`biliyt-archiver`](https://github.com/chosenecho/biliyt-archiver) 生成）。"
-        related = "> 增量归档在 `archive-delta-*` 发布流维护；Qwen3-ASR 语音转录在 `asr-base-*` / `asr-delta-*` 发布流维护；原始 `.mp4` 视频不托管于 GitHub。"
-        columns = "| 平台分组 | 视频元数据 | 平台自带 `.srt` | 动态 | 专栏 | 精选评论 | 图片/封面 |"
-        separator = "|---|---:|---:|---:|---:|---:|---:|"
-        intro = None
-        examples = [
-            (f"# 1. 轻量阅读与检索包：Markdown 可读稿 + 档案 + 脱敏 SQLite FTS5 库（约 {format_size(light_bytes)}）",
-             f"python scripts/restore.py --tag {tag} --preset light"),
-            (f"# 2. 图文完整包：在轻量包基础上额外包含动态/专栏原图与视频封面（约 {format_size(media_bytes)}）",
-             f"python scripts/restore.py --tag {tag} --preset media"),
-            (f"# 3. 原始数据与平台字幕包：在轻量包基础上包含原始 .json 与平台自带 .srt（约 {format_size(raw_bytes)}）",
-             f"python scripts/restore.py --tag {tag} --preset raw"),
-            (f"# 4. 全量归档包：含全部文本、数据库、图片、原始 JSON 与平台字幕（约 {format_size(full_bytes)}）",
-             f"python scripts/restore.py --tag {tag} --preset full"),
-        ]
-        catalog = '完整在线目录索引'
     elif stream == "polished":
         description = "- **内容说明**：以视频为单位组织的精校 Markdown 成稿（单 P 视频为 `# 标题`，多 P 合集按分 P 合并为同一份文件并以 `## P01 ...` / `## P02 ...` 分节，按平台分组存放于 `data/polished/`），随附轻量脱敏索引库 `data/db/polished.db`（`db_schema_version = 2`）。"
-        related = "> 原始 ASR 转录（`.txt` / `.srt` / 词级 `.json`）在 `asr-base-*` / `asr-delta-*` 发布流维护；多平台图文与评论在 `archive-base-*` / `archive-delta-*` 发布流维护。"
+        related = "> 原始 ASR 转录（`.txt` / `.srt` / 词级 `.json`）在 `asr-base-*` / `asr-delta-*` 发布流维护；多平台图文与评论在 `archive-v2` 发布流维护。"
         columns = "| 平台分组 | 视频数 (`.md`) | 总分P数 | 多P视频 | 全部通过 (`completed`) | 成稿字数 | 日期跨度 |"
         separator = "|---|---:|---:|---:|---:|---:|---|"
         intro = "仓库内提供纯 Python 标准库还原脚本（默认 `python scripts/restore.py --preset light` 已包含本流，也可单独拉取）："
@@ -123,13 +95,9 @@ def render_baseline_notes(stream, tag, manifest, stats=None):
 
 def write_catalogs(directory, stream, catalogs):
     for key, value in catalogs.items():
-        if stream == "archive":
-            name = key
-            fields, rows = value
-        else:
-            name = f"{stream}_{key}.csv"
-            fields = CSV_FIELDNAMES if stream == "polished" else ASR_FIELDS
-            rows = value
+        name = f"{stream}_{key}.csv"
+        fields = CSV_FIELDNAMES if stream == "polished" else ASR_FIELDS
+        rows = value
         write_csv(directory / name, fields, rows, "\n" if stream == "polished" else "\r\n")
 
 
@@ -227,7 +195,7 @@ def parse_args(stream, **roots):
     parser = argparse.ArgumentParser(description=f"Package and publish {stream} baseline releases.")
     sub = parser.add_subparsers(dest="cmd", required=True)
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--tag", required=stream != "archive", default="auto",
+    common.add_argument("--tag", default="auto",
                         help="Release tag or 'auto' to detect the date range")
     common.add_argument("--allow-custom-tag", action="store_true", help="Bypass stream tag validation")
     for key, root in roots.items():
@@ -237,8 +205,7 @@ def parse_args(stream, **roots):
     common.add_argument("--groups", nargs="+", help=f"Subset of {', '.join(ALLOWED_GROUPS)}")
     if stream == "asr":
         common.add_argument("--no-json", action="store_true", help="Exclude word-level JSON archives")
-    if stream != "archive":
-        common.add_argument("--no-db", action="store_true", help="Exclude the SQLite archive")
+    common.add_argument("--no-db", action="store_true", help="Exclude the SQLite archive")
     common.add_argument("--level", type=int, default=6, choices=range(1, 10))
     common.add_argument("--max-part-raw-mb", type=int, default=DEFAULT_MAX_PART_RAW_MB,
                         help="Raw MB per part (default: 450, 0 disables splitting)")

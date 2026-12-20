@@ -37,40 +37,8 @@ def backup_sqlite_readonly(source: Path, target: Path, timeout=5.0) -> None:
         backup_snapshot(src, target)
 
 
-# SQLite and Python can simultaneously hold multiple copies during serialization.
-MAX_BATCH_BYTES = 32 * 1024**2
-
-
-def _snapshot_image(db):
-    with db, closing(sqlite3.connect(":memory:")) as memory:
-        db.execute("BEGIN")
-        size = db.execute("PRAGMA page_size").fetchone()[0] * db.execute("PRAGMA page_count").fetchone()[0]
-        if 0 < size <= MAX_BATCH_BYTES:
-            db.backup(memory)
-            db.commit()  # Release the source read lock before serializing or writing.
-            image = memoryview(memory.serialize())
-            if len(image) != size:
-                raise RuntimeError("Incomplete SQLite backup")
-            if not image[20]:  # Reserved page trailers may contain extension checksums.
-                return image
-
-
-def backup_snapshot(db, target, *, batch=False):
-    """Batch writes to a fresh disposable snapshot. Never modify the source."""
-    if batch and hasattr(sqlite3.Connection, "serialize"):
-        try:
-            image = _snapshot_image(db)
-        except MemoryError:
-            image = None
-        if image is not None:
-            # A fresh disk backup commits once. SQLite memory backups retain
-            # the old change counter and version-valid-for (file format §1.3).
-            major, minor, patch = sqlite3.sqlite_version_info
-            version = (major * 1000000 + minor * 1000 + patch).to_bytes(4, "big")
-            first = (1).to_bytes(4, "big")
-            with target.open("xb") as out:
-                out.writelines((image[:24], first, image[28:92], first, version, image[100:]))
-            return
+def backup_snapshot(db, target):
+    """Write a disposable snapshot without modifying the source."""
     with closing(sqlite3.connect(target)) as dst:
         db.backup(dst)
 
@@ -131,7 +99,7 @@ def create_snapshot(databases: dict[str, Path], files, dest: Path, lock=None, *,
                 file_job = pool.submit(freeze)
             target = dest / "db" / f"{name}.db"
             target.parent.mkdir(exist_ok=True)
-            backup_snapshot(db, target, batch=name == overlap_db == "archive")
+            backup_snapshot(db, target)
             if on_backup:
                 on_backup(name, target)
             frozen_db[name] = target

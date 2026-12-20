@@ -2,7 +2,7 @@
 """Download, verify, and restore release assets for weimingzi_archive.
 
 Pure Python 3.10+ standard library implementation.
-Supports base + incremental delta releases across `asr`, `archive`, and `polished`,
+Supports base + incremental delta releases across `asr` and `polished`,
 automatic latest-tag chain resolution via `catalog/releases.json` (with Releases API
 fallback), HTTP Range resume with retry/backoff, SHA-256 verification, safe tar
 extraction, transactional SQLite delta merge, and offline `--src-dir` mode.
@@ -30,9 +30,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from archive_schema import COMMENT_FTS, PARENTS
 from archive_common import (
-    checked_schema, exclusive_lock, jsonl_records, GROUPS, GROUP_PLATFORMS, KNOWN_MODULES,
+    checked_schema, exclusive_lock, jsonl_records, GROUPS, KNOWN_MODULES,
     atomic_write_json,
     format_size,
     load_release_index, parse_checksums,
@@ -327,8 +326,8 @@ def asset_owns_path(asset, name, delta):
         return name == main_database_path(Path(), module).as_posix()
     if group not in GROUPS:
         return False
-    folder = {"asr": "transcripts", "polished": "polished", "archive": "archive/" + GROUP_PLATFORMS[group]}
-    return name.startswith(f"data/{folder[module]}/{group}/")
+    folder = {"asr": "transcripts", "polished": "polished"}.get(module)
+    return bool(folder) and name.startswith(f"data/{folder}/{group}/")
 
 
 def checked_members(tf, root, asset=None, delta=False):
@@ -365,7 +364,7 @@ def _columns(connection: sqlite3.Connection, table: str, schema="main") -> list[
 
 
 def validate_sqlite(path: Path, module: str, db_schema_version: int = 1) -> None:
-    if db_schema_version not in ((1, 2, 3) if module == "archive" else (1, 2)):
+    if db_schema_version not in (1, 2):
         raise ValueError(f"Unsupported DB schema: {db_schema_version}")
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as con:
         if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -375,26 +374,15 @@ def validate_sqlite(path: Path, module: str, db_schema_version: int = 1) -> None
         elif module == "polished":
             required = {"polished_documents": {"source_group", "video_id", "polished_md_path"}}
         else:
-            required = {"videos": {"target_id", "video_id"}, "comments": {"target_id", "carrier_kind", "oid", "rpid"}}
+            raise ValueError(f"Unsupported restore module: {module}")
         schema = checked_schema(con)
         for table, columns in required.items():
             if not columns.issubset(schema.get(table, ())):
                 raise ValueError(f"Unsupported database schema: {table}")
 
 
-def _comment_carriers(changes: list[dict] | None) -> set[tuple[str, str, str]]:
-    carriers: set[tuple[str, str, str]] = set()
-    for change in changes or []:
-        key = str(change.get("entity_key", "")).split(":", 3)
-        if len(key) == 4 and key[1] == "comments":
-            carriers.add((key[0], key[2], key[3]))
-        elif change.get("entity_type", change.get("type")) == "comments":
-            carriers.add((change["group"], change["carrier_kind"], str(change.get("oid", change.get("item_id")))))
-    return carriers
-
-
 def main_database_path(dest_dir: Path, module: str) -> Path:
-    names = {"asr": "asr_pipeline.db", "archive": "biliyt.db", "polished": "polished.db"}
+    names = {"asr": "asr_pipeline.db", "polished": "polished.db"}
     return dest_dir / "data/db" / names[module]
 
 
@@ -409,68 +397,9 @@ def require_main_database(dest_dir: Path, module: str, db_schema_version: int = 
 MERGE_TABLES = {
     "asr": {"media_items": "source_group,video_id"},
     "polished": {"polished_documents": "source_group,video_id"},
-    "archive": {
-        "profiles": "target_id", "profile_snapshots": "target_id,fetched_at",
-        **{table: f"target_id,{key}" for table, (_, key, _) in PARENTS.items()},
-        "comments": "target_id,carrier_kind,oid,rpid", "favorites": "target_id,media_id",
-        "favorite_items": "target_id,media_id,bvid", "search_fts": None,
-    },
 }
 FILE_COLUMNS = {"media_items": ("txt_path", "srt_path", "json_path"),
                 "polished_documents": ("polished_md_path",)}
-
-
-def clear_archive_carriers(db, changes, groups):
-    carriers = _comment_carriers(changes) or set(
-        db.execute("SELECT DISTINCT target_id,carrier_kind,oid FROM incoming.comments"))
-    if groups:
-        carriers = {key for key in carriers if key[0] in groups}
-    db.executemany("DELETE FROM main.comments WHERE target_id=? AND carrier_kind=? AND oid=?", carriers)
-    if not _columns(db, "search_fts"):
-        return
-
-    # Include incoming exact keys in the same scan that removes stale subtitles
-    # and emptied comment threads. Identity columns are unindexed in FTS5.
-    documents, ambiguous = set(), set()
-    if _columns(db, "search_fts", "incoming"):
-        documents.update(row for row in db.execute("SELECT target_id,kind,item_id FROM incoming.search_fts")
-                         if not groups or row[0] in groups)
-    for table, (kind, column, _) in PARENTS.items():
-        if _columns(db, table, "incoming"):
-            for group, key in db.execute(f"SELECT target_id,{column} FROM incoming.{table}"):
-                if not groups or group in groups:
-                    documents.add((group, kind, key))
-                    if kind == "video":
-                        documents.add((group, "subtitle", key))
-    prefixes = {(group, f"{kind}:{oid}") for group, kind, oid in carriers}
-
-    def replaced(group, kind, item):
-        exact = (group, kind, item) in documents
-        if kind not in ("comment", "comments") or not isinstance(item, str):
-            return exact
-        if item.count(":") == 2:
-            return exact or (group, item.rpartition(":")[0]) in prefixes
-        if exact or any((group, item[:i]) in prefixes for i, ch in enumerate(item) if ch == ":"):
-            ambiguous.add((group, item))
-            return True
-        return False
-
-    if documents or prefixes:
-        db.create_function("replaced", 3, replaced)
-        db.execute("DELETE FROM main.search_fts WHERE replaced(target_id,kind,item_id)")
-    return ambiguous
-
-
-def repair_comment_keys(db, keys):
-    # Distinct (oid, rpid) pairs can encode the same item_id. Derive every hit
-    # for those keys from the merged rows, including duplicate bodies.
-    db.execute("CREATE TEMP TABLE affected(g TEXT, item TEXT, PRIMARY KEY(g,item)) WITHOUT ROWID")
-    db.executemany("INSERT INTO affected VALUES (?,?)", keys)
-    db.execute("""DELETE FROM main.search_fts WHERE kind IN ('comment','comments')
-                  AND (target_id,item_id) IN (SELECT * FROM affected)""")
-    projection = ",".join(COMMENT_FTS[c] for c in _columns(db, "search_fts"))
-    db.execute(f"""INSERT INTO main.search_fts SELECT {projection} FROM main.comments
-                   WHERE (target_id,{COMMENT_FTS['item_id']}) IN (SELECT * FROM affected)""")
 
 
 def file_references(db, table, columns, where="", params=()):
@@ -483,10 +412,6 @@ def file_references(db, table, columns, where="", params=()):
 def cleanup_owned(relative, stream, groups):
     folder = {"asr": "transcripts", "polished": "polished"}.get(stream)
     parts = relative.parts
-    if stream == "archive":
-        return (len(parts) >= 5 and parts[:2] == ("data", "archive")
-                and parts[3] in groups and GROUP_PLATFORMS.get(parts[3]) == parts[2]
-                and ".." not in parts and ":" not in str(relative))
     return (folder and len(parts) >= 4 and parts[:2] == ("data", folder)
             and parts[2] in GROUPS and parts[2] in groups
             and ".." not in parts and ":" not in str(relative)
@@ -500,7 +425,7 @@ def restrict_database(path, module, groups):
         raise ValueError("Unknown group")
     with closing(sqlite3.connect(path)) as db, db:
         for table in MERGE_TABLES[module]:
-            key = "target_id" if module == "archive" else "source_group"
+            key = "source_group"
             if key in _columns(db, table):
                 db.execute(f'DELETE FROM "{table}" WHERE {key} IS NULL OR {key} NOT IN ({",".join("?" for _ in groups)})', groups)
 
@@ -519,11 +444,6 @@ def finish_cleanup(state_path, state, stream):
         for _, _, names in parts:
             if not targets.isdisjoint(map(Path, names)):
                 raise RuntimeError("Cleanup target still referenced by restore inventory")
-    if stream == "archive":
-        # Archive attachments can also be referenced in JSON or Markdown.
-        # Only retire files absent from the complete incoming inventory.
-        if not pending.get("rebuild"):
-            raise ValueError("Invalid archive cleanup")
     db_path = require_main_database(root, stream, release.get("db_schema_version", 1))
     table = next(iter(MERGE_TABLES[stream]))
     with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -562,33 +482,6 @@ def merge_delta_sqlite_db(
     with closing(sqlite3.connect(base_path.as_uri() + "?mode=rw", uri=True)) as db:
         db.execute("ATTACH DATABASE ? AS incoming", (delta_path.resolve().as_uri() + "?mode=ro",))
         db.execute("BEGIN IMMEDIATE")
-        preserve_likes = False
-        if module == "archive":
-            columns = set(_columns(db, "comments", "incoming"))
-            if "like_count" in columns and columns == set(_columns(db, "comments")):
-                comparable = columns - {"id", "like_count", "fetched_at"}
-                same = " AND ".join(f'a."{k}" IS b."{k}"' for k in sorted(comparable))
-                db.execute(f"""CREATE TEMP TABLE saved_likes AS
-                    SELECT b.target_id,b.carrier_kind,b.oid,b.rpid,a.like_count
-                    FROM incoming.comments b JOIN main.comments a ON {same}""")
-                db.execute("CREATE INDEX temp.likes_key ON saved_likes(target_id,carrier_kind,oid,rpid)")
-                preserve_likes = True
-            for change in changes or ():
-                if change.get("operation") != "remove":
-                    continue
-                group = change["group"]
-                if groups and group not in groups:
-                    continue
-                if group not in GROUPS or change["entity_type"] not in ("favorite", "favorite_item"):
-                    raise ValueError("Invalid removal")
-                media = change["media_id"]
-                if change["entity_type"] == "favorite":
-                    db.execute("DELETE FROM favorites WHERE target_id=? AND media_id=?", (group, media))
-                    db.execute("DELETE FROM favorite_items WHERE target_id=? AND media_id=?", (group, media))
-                else:
-                    db.execute("DELETE FROM favorite_items WHERE target_id=? AND media_id=? AND bvid=?",
-                               (group, media, change["bvid"]))
-        ambiguous = clear_archive_carriers(db, changes, groups) if module == "archive" else None
         for table, identity in MERGE_TABLES[module].items():
             columns = _columns(db, table, "incoming")
             if not columns:
@@ -617,11 +510,6 @@ def merge_delta_sqlite_db(
             counts.append(f"{table}={inserted.rowcount}")
             if paths and obsolete:
                 obsolete.difference_update(file_references(db, table, paths))
-        if preserve_likes:
-            db.execute("""UPDATE main.comments AS c SET like_count=s.like_count FROM saved_likes s
-                WHERE (c.target_id,c.carrier_kind,c.oid,c.rpid)=(s.target_id,s.carrier_kind,s.oid,s.rpid)""")
-        if ambiguous:
-            repair_comment_keys(db, ambiguous)
         # Once committed, replaying the SQL cannot recover the former paths.
         if obsolete and prepare_cleanup:
             prepare_cleanup(obsolete)

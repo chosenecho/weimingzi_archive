@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-from contextlib import closing
 import json
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
 
 from scripts.archive_v2 import ArchiveStore, ArchiveV2Error
-from scripts.archive_v2.legacy import import_legacy_database
 from scripts.archive_v2.snapshot import (
     build_public_store,
     bundle_snapshot,
@@ -426,129 +423,6 @@ class ArchiveV2StoreTests(unittest.TestCase):
         )
         self.assertEqual(repeated["changed_count"], 0)
 
-    def test_legacy_database_fills_missing_without_overriding_raw(self) -> None:
-        self.write(
-            "clip [BV1legacy].info.json",
-            json.dumps({"id": "BV1legacy", "aid": 7, "title": "当前作品"}),
-        )
-        self.write(
-            "clip [BV1legacy].comments.json",
-            json.dumps(
-                {
-                    "type": 1,
-                    "oid": "7",
-                    "top": [
-                        {
-                            "rpid": 1,
-                            "member": {"mid": "2"},
-                            "content": {"message": "原件里的新正文"},
-                        }
-                    ],
-                },
-                ensure_ascii=False,
-            ),
-        )
-        self.ingest("raw", 0)
-        legacy = self.root / "legacy.db"
-        with closing(sqlite3.connect(legacy)) as database:
-            database.executescript(
-                """
-                CREATE TABLE schema_migrations(version INTEGER);
-                INSERT INTO schema_migrations VALUES(1);
-                CREATE TABLE comments(
-                    target_id TEXT,carrier_kind TEXT,oid TEXT,rtype INTEGER,
-                    rpid TEXT,root_rpid TEXT,author_mid TEXT,author_name TEXT,
-                    is_up INTEGER,is_pinned INTEGER,has_up_reply INTEGER,
-                    content TEXT,like_count INTEGER,ctime INTEGER,
-                    published_at TEXT,fetched_at TEXT
-                );
-                CREATE TABLE videos(
-                    target_id TEXT,platform TEXT,video_id TEXT,aid TEXT,title TEXT,
-                    description TEXT,uploader TEXT,upload_date TEXT,duration REAL,
-                    view_count INTEGER,like_count INTEGER,comment_count INTEGER,
-                    webpage_url TEXT,subtitle_text TEXT,video_relpath TEXT,
-                    info_json_relpath TEXT,subtitle_relpath TEXT,
-                    thumbnail_relpath TEXT,raw_json TEXT,archived_at TEXT,
-                    updated_at TEXT
-                );
-                """
-            )
-            database.execute(
-                "INSERT INTO comments VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    "bili_test",
-                    "video",
-                    "7",
-                    1,
-                    "1",
-                    "",
-                    "2",
-                    "旧作者",
-                    0,
-                    0,
-                    0,
-                    "旧数据库正文",
-                    1,
-                    100,
-                    "2020-01-01",
-                    "2020-01-01T00:00:00+00:00",
-                ),
-            )
-            database.execute(
-                "INSERT INTO comments VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    "bili_test",
-                    "video",
-                    "7",
-                    1,
-                    "2",
-                    "",
-                    "3",
-                    "旧作者",
-                    0,
-                    0,
-                    0,
-                    r"只在数据库中 C:\Users\private\cookie.txt",
-                    1,
-                    101,
-                    "2020-01-02",
-                    "2020-01-02T00:00:00+00:00",
-                ),
-            )
-            database.commit()
-        result = import_legacy_database(
-            self.store,
-            legacy,
-            source_key="old",
-            label="旧数据库",
-            observed_at="2020-01-02T00:00:00+00:00",
-            platform="bilibili",
-            target_id="bili_test",
-        )
-        self.assertEqual(result["comment"], 2)
-        with self.store.connection() as connection:
-            hits_1 = connection.execute(
-                "SELECT body FROM search_fts WHERE search_fts MATCH ?", ('"原件里的新正文"',)
-            ).fetchall()
-            hits_old = connection.execute(
-                "SELECT body FROM search_fts WHERE search_fts MATCH ?", ('"旧数据库正文"',)
-            ).fetchall()
-            hits_missing = connection.execute(
-                "SELECT body FROM search_fts WHERE search_fts MATCH ?", ('"只在数据库中"',)
-            ).fetchall()
-        self.assertEqual(len(hits_1), 1)
-        self.assertEqual(hits_old, [])
-        self.assertEqual(len(hits_missing), 1)
-        public_store, _ = build_public_store(self.store, self.root / "public-legacy")
-        with public_store.connection() as connection:
-            public_body = connection.execute(
-                """
-                SELECT body FROM legacy_observations
-                WHERE kind='comment' AND item_key LIKE '%:2'
-                """
-            ).fetchone()["body"]
-        self.assertNotIn(r"C:\Users", public_body)
-        self.assertIn("[private-path]", public_body)
 
 
 if __name__ == "__main__":

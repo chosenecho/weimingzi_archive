@@ -1,4 +1,5 @@
 """Core tests for restore: verification, safe extraction, delta merge, and rollback."""
+# ruff: noqa: E402
 from __future__ import annotations
 
 import io
@@ -38,30 +39,6 @@ def _make_asr_db(path: Path, rows: list[tuple[str, str, str]]) -> None:
         con.commit()
 
 
-def _make_archive_db(path: Path, videos: list[tuple], comments: list[tuple]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path)) as con:
-        con.executescript("""
-            CREATE TABLE profiles (target_id TEXT PRIMARY KEY, name TEXT);
-            CREATE TABLE profile_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, target_id TEXT);
-            CREATE TABLE videos (id INTEGER PRIMARY KEY AUTOINCREMENT, target_id TEXT, video_id TEXT, title TEXT);
-            CREATE TABLE dynamics (id INTEGER PRIMARY KEY AUTOINCREMENT, target_id TEXT, dynamic_id TEXT, text_content TEXT);
-            CREATE TABLE articles (id INTEGER PRIMARY KEY AUTOINCREMENT, target_id TEXT, cv_id TEXT, title TEXT);
-            CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, target_id TEXT, carrier_kind TEXT, oid TEXT, rpid TEXT, content TEXT);
-            CREATE TABLE favorites (id INTEGER PRIMARY KEY AUTOINCREMENT, target_id TEXT, media_id TEXT);
-            CREATE TABLE favorite_items (id INTEGER PRIMARY KEY AUTOINCREMENT, target_id TEXT, media_id TEXT, bvid TEXT);
-            CREATE VIRTUAL TABLE search_fts USING fts5(target_id UNINDEXED, kind UNINDEXED, item_id UNINDEXED, body, tokenize='trigram');
-        """)
-        for grp, vid, title in videos:
-            con.execute("INSERT INTO videos (target_id, video_id, title) VALUES (?, ?, ?)", (grp, vid, title))
-            con.execute("INSERT INTO search_fts VALUES (?, 'video', ?, ?)", (grp, vid, title))
-        for grp, kind, oid, rpid, body in comments:
-            con.execute(
-                "INSERT INTO comments (target_id, carrier_kind, oid, rpid, content) VALUES (?, ?, ?, ?, ?)",
-                (grp, kind, oid, rpid, body),
-            )
-            con.execute("INSERT INTO search_fts VALUES (?, 'comment', ?, ?)", (grp, f"{kind}:{oid}:{rpid}", body))
-        con.commit()
 
 
 def _stage_release(
@@ -218,44 +195,6 @@ class RestoreTests(unittest.TestCase):
                     online=False, skip_verify=False, list_only=False,
                 )
 
-    def test_archive_delta_replaces_empty_comment_carrier_and_fts_and_rolls_back_on_schema_mismatch(self):
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            dest = root / "dest"
-            base_db = dest / "data/db/biliyt.db"
-            delta_db = dest / "data/db/deltas/archive-delta-2026.01.03-2026.01.04.db"
-            _make_archive_db(
-                base_db,
-                videos=[("bili_23191782", "BV1x", "黑格尔旧标题")],
-                comments=[("bili_23191782", "video", "BV1x", "1001", "旧评论黑格尔")],
-            )
-            # Delta updates video title and empties comments for carrier video:BV1x
-            _make_archive_db(
-                delta_db,
-                videos=[("bili_23191782", "BV1x", "黑格尔新标题")],
-                comments=[],
-            )
-            changes = [{"entity_key": "bili_23191782:comments:video:BV1x", "entity_type": "comments"}]
-            restore_mod.merge_delta_sqlite_db(
-                "data/db/deltas/archive-delta-2026.01.03-2026.01.04.db",
-                dest, "archive", changes=changes,
-            )
-            with closing(sqlite3.connect(base_db)) as con:
-                self.assertEqual(con.execute("SELECT title FROM videos WHERE video_id='BV1x'").fetchone()[0], "黑格尔新标题")
-                self.assertEqual(con.execute("SELECT COUNT(*) FROM comments").fetchone()[0], 0)
-                fts_hits = con.execute("SELECT kind, body FROM search_fts WHERE search_fts MATCH '黑格尔'").fetchall()
-                self.assertEqual(fts_hits, [("video", "黑格尔新标题")])
-
-            # Incompatible schema rolls back cleanly without corrupting base_db
-            bad_delta = dest / "data/db/deltas/bad.db"
-            _make_archive_db(bad_delta, videos=[("bili_23191782", "BV1x", "不应写入")], comments=[])
-            with closing(sqlite3.connect(bad_delta)) as con:
-                con.execute("ALTER TABLE videos ADD COLUMN extra_col TEXT")
-                con.commit()
-            with self.assertRaises(ValueError):
-                restore_mod.merge_delta_sqlite_db("data/db/deltas/bad.db", dest, "archive")
-            with closing(sqlite3.connect(base_db)) as con:
-                self.assertEqual(con.execute("SELECT title FROM videos WHERE video_id='BV1x'").fetchone()[0], "黑格尔新标题")
 
     def test_delta_merge_removes_superseded_truncated_files(self):
         with tempfile.TemporaryDirectory() as td:

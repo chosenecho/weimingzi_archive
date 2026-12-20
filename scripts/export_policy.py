@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import closing, contextmanager, nullcontext
-import hashlib
 import ipaddress
 import json
 import os
@@ -13,7 +12,6 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 from archive_common import ALLOWED_GROUPS, IMAGE_EXTENSIONS, PRIVATE_KEYS, checked_schema
-from entity_index import archive_carriers, comment_stem
 
 POLICY_VERSION = 1
 ALLOWED_EXTENSIONS = IMAGE_EXTENSIONS | {".json", ".md", ".txt", ".srt", ".vtt"}
@@ -34,20 +32,6 @@ def validate_file_path(relative: str) -> str:
         raise ValueError(f"Private export file: {relative!r}")
     assert_public(value, "file path")
     return value
-
-
-def archive_inventory(root: Path):
-    """Yield public relative names and sources for one creator directory."""
-    for folder, _, names in os.walk(root):
-        for name in names:
-            if (name.startswith(".") or name.lower() == "cookies.txt"
-                    or os.path.splitext(name)[1].lower() not in ALLOWED_EXTENSIONS):
-                continue
-            path = Path(folder) / name
-            relative = validate_file_path(path.relative_to(root).as_posix())
-            if path.is_symlink():
-                raise ValueError(f"Symlink export input: {relative}")
-            yield relative, path
 
 
 def _private_url(value: str) -> bool:
@@ -372,60 +356,6 @@ def polished_database(rows, dest, groups):
                 raise ValueError(f"Invalid part_count for {grp}/{item.get('video_id')}: {part_count!r}")
             target.execute(insert, [part_count if c == "part_count" else item.get(c) for c in insert_cols])
         yield target
-
-
-def encode_comments(rows):
-    """Produce the compact fingerprint and public JSON from sorted canonical SQL rows."""
-    # JSON escapes literal control characters. These two separators cannot occur in strings.
-    encoded = json.dumps(rows, ensure_ascii=False, separators=("\x1e", "\x1f"))
-    if rows and all(rows) and "\x1f{" not in encoded and "\x1f[" not in encoded:
-        compact = encoded.replace("\x1e", ",").replace("\x1f", ":")
-        body = encoded[2:-2].replace("}\x1e{", "\n  },\n  {\n    ")
-        pretty = "[\n  {\n    " + body.replace("\x1e", ",\n    ").replace("\x1f", ": ") + "\n  }\n]\n"
-    else:
-        compact = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        pretty = json.dumps(rows, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
-    return hashlib.sha256(compact.encode()).hexdigest(), pretty
-
-
-def render_comments(rows, paths, *, json_text=None):
-    """Return exact sanitized file bytes, including empty carriers."""
-    from entity_index import stable_content
-    if json_text is None:
-        rows = [sanitize_value({k: v for k, v in dict(r).items() if k != "id"}) for r in rows]
-        _, json_text = encode_comments(stable_content(rows))
-    result = {}
-    for arc in paths:
-        validate_file_path(arc)
-        if arc.lower().endswith(".json"):
-            text = json_text
-        elif arc.lower().endswith(".md"):
-            text = "\n\n".join(str(r.get("author_name") or "") + ": " + str(r.get("content") or "") for r in rows) + "\n"
-            assert_public(text, "comment markdown")
-        else:
-            continue
-        result[arc] = text_bytes(text)
-    return result
-
-
-def synchronize_comment_files(db: Path, files: dict[str, Path], staging_root: Path | None = None) -> None:
-    """Render carrier files from exported SQL, including emptied carriers.
-
-    This mutates only frozen staging files and the supplied archive-path map.
-    """
-    first_arc = next(iter(files), None)
-    root = staging_root or (files[first_arc].parents[len(first_arc.split('/')) - 1] if first_arc else db.parent / "files")
-    with closing(sqlite3.connect(db)) as conn:
-        conn.row_factory = sqlite3.Row
-        for (group, kind, oid), paths, rows in archive_carriers(conn, files):
-            if not paths:
-                base = comment_stem(group, kind, oid)
-                paths = [base + ".json", base + ".md"]
-            for arc, data in render_comments(rows, paths).items():
-                target = files.get(arc, root / arc)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-                files[arc] = target
 
 
 FORBIDDEN_TOKENS: tuple[str, ...] = (

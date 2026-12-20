@@ -1,4 +1,5 @@
 """Core tests for video-centric polished Markdown packaging, delta detection, and restore roundtrip."""
+# ruff: noqa: E402
 from __future__ import annotations
 
 import csv
@@ -294,13 +295,13 @@ class PolishedTests(unittest.TestCase):
 
             # Replaying promotion cannot count a release twice. Rebuilding from
             # the verified chain must assign each entity its own last release.
-            meta_mod.update_repo_metadata(repo_root, None, None, delta_pkg)
+            meta_mod.update_repo_metadata(repo_root, None, delta_pkg)
             def catalog_snapshot():
                 return {p.name: common.sha256_file(p) for p in (repo_root / "catalog").iterdir()
                         if p.is_file()}
 
             expected = catalog_snapshot()
-            meta_mod.update_repo_metadata(repo_root, None, None, delta_pkg)
+            meta_mod.update_repo_metadata(repo_root, None, delta_pkg)
             self.assertEqual(catalog_snapshot(), expected)
             index = repo_root / "catalog/items_polished.jsonl"
             promoted = entity_index.load_item_index(index)

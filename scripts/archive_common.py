@@ -12,13 +12,13 @@ import sys
 import tarfile
 import tempfile
 import time
-from collections import defaultdict
 from contextlib import contextmanager
 from functools import wraps
 from inspect import signature
 from pathlib import Path, PurePosixPath
 
-KNOWN_MODULES = ("asr", "archive", "polished")
+KNOWN_MODULES = ("asr", "polished")
+HISTORICAL_MODULES = ("archive",)
 ALLOWED_GROUPS: tuple[str, ...] = ("bili_23191782", "yt_wujixuanshi")
 GROUPS = frozenset(ALLOWED_GROUPS)
 GROUP_PLATFORMS: dict[str, str] = {
@@ -329,7 +329,7 @@ def validate_manifest(manifest: dict) -> dict:
     if version == 2 or manifest.get("changes"):
         check_file(manifest.get("changes"))
     if version == 2:
-        if manifest.get("db_schema_version") not in ((1, 2, 3) if modules == ["archive"] and tag_kind == "delta" else (1, 2)):
+        if manifest.get("db_schema_version") not in (1, 2):
             raise ValueError("Unsupported db_schema_version")
         if tag_kind == "delta":
             if not all(_name(manifest.get(k)) for k in ("base_tag", "parent_tag")):
@@ -341,10 +341,6 @@ def validate_manifest(manifest: dict) -> dict:
         raise ValueError("Manifest assets must be a list")
     kinds = {
         "asr": {"text+srt", "word-json", "sqlite-db"},
-        "archive": {
-            "markdown", "markdown+profile", "images", "meta-json",
-            "platform-srt", "comments-json", "meta-json+platform-srt", "raw", "sqlite-db",
-        },
         "polished": {"markdown", "sqlite-db"},
     }
     for asset in assets:
@@ -376,6 +372,12 @@ def load_release_index(path_or_dict) -> dict:
     if not isinstance(index, dict) or index.get("schema_version") != 1 or not isinstance(index.get("streams"), dict):
         raise ValueError("Unsupported release index schema")
     for module, stream in index["streams"].items():
+        if module in HISTORICAL_MODULES:
+            # Historical archive rows stay visible to downstream readers, but
+            # they are not part of current release or restore behavior.
+            if not isinstance(stream, dict):
+                raise ValueError("Invalid historical release stream")
+            continue
         if module not in KNOWN_MODULES or not isinstance(stream, dict):
             raise ValueError("Unknown or invalid release stream")
         base = stream.get("base")
@@ -425,6 +427,8 @@ def _initial_index(root: Path) -> dict:
     stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.exists() else {}
     index = {"schema_version": 1, "streams": {}}
     for module, tag in stats.get("latest_tags", {}).items():
+        if module not in KNOWN_MODULES:
+            continue
         entries = []
         for current in [tag] + stats.get("delta_tags", {}).get(module, []):
             if not isinstance(current, str) or not TAG.fullmatch(current):
@@ -533,17 +537,9 @@ def package_assets(out_dir, stem, entries, module, group, tier, kind, level,
     return assets
 
 
-def classify_group_files(group, files_map, *, baseline=True):
-    prefix = f"data/archive/{GROUP_PLATFORMS[group]}/{group}"
-    buckets = defaultdict(list)
-    for rel, src in sorted(files_map.items()):
-        buckets[classify_archive_file(group, rel, baseline=baseline)].append((src, f"{prefix}/{rel}"))
-    return buckets
-
-
 def database_assets(out_dir, stream, db, level, *, tag=None):
     """Retain the distinct v1 base and delta DB names for every stream."""
-    kind, name = {"asr": ("pipeline", "asr_pipeline"), "archive": ("biliyt", "biliyt"),
+    kind, name = {"asr": ("pipeline", "asr_pipeline"),
                   "polished": ("polished" if tag else "meta", "polished")}[stream]
     if tag:
         name = "deltas/" + (tag + ".db" if stream == "polished" else db.name)
@@ -568,69 +564,6 @@ def asr_assets(out_dir, groups, level, limit, *, tag=None):
             if entries:
                 yield from package_assets(out_dir, f"{tag or 'asr'}-{group}-{key}", entries, "asr",
                                           group, tier, kind, level, limit, verbose=not tag)
-
-
-def archive_assets(out_dir, buckets, level, limit, *, tag=None):
-    """Keep the historical tier order and base-only compression and split settings."""
-    for group, files in buckets.items():
-        md_kind = "markdown" if not tag and group == "yt_wujixuanshi" else "markdown+profile"
-        for key, tier, kind in (
-            ("md", "light", md_kind), ("images", "images", "images"),
-            ("meta-json", "raw", "meta-json"), ("platform-srt", "raw", "platform-srt"),
-            ("comments-json", "raw", "comments-json"), ("raw", "raw", "meta-json+platform-srt"),
-        ):
-            if files.get(key):
-                yield from package_assets(out_dir, f"{tag or 'archive'}-{group}-{key}", files[key],
-                                          "archive", group, tier, kind, 1 if not tag and key == "images" else level,
-                                          0 if not tag and key == "md" else limit, verbose=not tag)
-
-
-_POST_TYPES = {
-    "comments.json": "comments-json", "dynamic.json": "meta-json", "article.json": "meta-json",
-    "dynamic.md": "md", "article.md": "md", "comments.md": "md",
-}
-
-
-def classify_archive_file(group: str, rel: str, *, baseline=False) -> str:
-    parts = rel.split("/")
-    folder, name = parts[0], parts[-1].lower()
-    ext = Path(name).suffix
-    if group == "yt_wujixuanshi":
-        if name.endswith(".md"):
-            return "md"
-        if ext in IMAGE_EXTENSIONS:
-            return "images"
-        if ext == ".srt" or name.endswith((".info.json", ".comments.json")):
-            return "raw"
-        raise RuntimeError(f"Unclassified file in {group}: {rel}")
-    if group != "bili_23191782":
-        raise ValueError(f"Unsupported group: {group}")
-
-    if folder == "profile":
-        return "md"
-    if folder in ("dynamics", "articles"):
-        if "images" in parts[1:-1] or ext in IMAGE_EXTENSIONS:
-            return "images"
-        if name in _POST_TYPES:
-            return _POST_TYPES[name]
-        raise RuntimeError(f"Unclassified file in {group}/{folder}: {rel}")
-
-    if folder == "comments" or len(parts) == 1:
-        # Only incremental comments directories accept arbitrary JSON and Markdown names.
-        suffix = "" if folder == "comments" and not baseline else ".comments"
-        if name.endswith(suffix + ".json"):
-            return "comments-json"
-        if name.endswith(suffix + ".md"):
-            return "md"
-    if len(parts) > 1:
-        raise RuntimeError(f"Unexpected subdirectory in {group}: {rel}")
-    if name.endswith(".info.json"):
-        return "meta-json"
-    if ext == ".srt":
-        return "platform-srt"
-    if ext in IMAGE_EXTENSIONS:
-        return "images"
-    raise RuntimeError(f"Unclassified root file in {group}: {rel}")
 
 
 def release_asset_notes(manifest, catalog_label=None):

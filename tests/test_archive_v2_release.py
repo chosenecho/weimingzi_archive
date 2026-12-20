@@ -4,13 +4,11 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
-import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from scripts.archive_v2 import ArchiveStore, ArchiveV2Error
-from scripts.archive_v2.migrate import migrate_public_releases
 from scripts.archive_v2.release import (
     RELEASE_MANIFEST,
     apply_release,
@@ -136,118 +134,6 @@ class ArchiveV2SafetyTests(unittest.TestCase):
         self.assertEqual(self.store.verify_objects()["failures"], [])
 
 
-class LegacyReleaseAttributionTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
-        self.store = ArchiveStore.initialize(self.root / "store")
-
-    def tearDown(self) -> None:
-        self.temp.cleanup()
-
-    def release(
-        self,
-        tag: str,
-        *,
-        release_type: str,
-        parent_tag: str | None,
-        files: dict[str, bytes],
-    ) -> Path:
-        output = self.root / "releases" / tag
-        output.mkdir(parents=True)
-        content_root = self.root / "content" / tag
-        target = content_root / "data" / "archive" / "bilibili" / "bili_23191782"
-        target.mkdir(parents=True)
-        asset = output / f"{tag}-content.tar.gz"
-        with tarfile.open(asset, "x:gz") as archive:
-            for relpath, raw in files.items():
-                path = target / relpath
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(raw)
-                archive.add(
-                    path,
-                    arcname=(
-                        "data/archive/bilibili/bili_23191782/" + relpath
-                    ),
-                    recursive=False,
-                )
-        manifest = {
-            "tag": tag,
-            "release_type": release_type,
-            "created_at_utc": "2026-12-20T00:00:00+00:00",
-            "assets": [
-                {
-                    "name": asset.name,
-                    "module": "archive",
-                    "kind": "content",
-                    "sha256": digest(asset),
-                }
-            ],
-        }
-        if parent_tag:
-            manifest["parent_tag"] = parent_tag
-        (output / "MANIFEST.json").write_text(
-            json.dumps(manifest, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return output
-
-    def test_a_cumulative_delta_does_not_reclaim_unchanged_files(self) -> None:
-        base_tag = "archive-base-2026.01.01-2026.01.02"
-        delta_tag = "archive-delta-2026.01.01-2026.01.03"
-        first = {
-            "one [BV1one].info.json": json.dumps(
-                {"id": "BV1one", "title": "one"}
-            ).encode(),
-            "two [BV1two].info.json": json.dumps(
-                {"id": "BV1two", "title": "two"}
-            ).encode(),
-        }
-        second = {
-            "one [BV1one].info.json": json.dumps(
-                {"id": "BV1one", "title": "one changed"}
-            ).encode(),
-            "two [BV1two].info.json": first["two [BV1two].info.json"],
-        }
-        base = self.release(
-            base_tag,
-            release_type="base",
-            parent_tag=None,
-            files=first,
-        )
-        delta = self.release(
-            delta_tag,
-            release_type="delta",
-            parent_tag=base_tag,
-            files=second,
-        )
-        report = migrate_public_releases(
-            self.store,
-            [(base, 0), (delta, 10)],
-            self.root / "work",
-            self.root / "report.json",
-        )
-        self.assertEqual(
-            report["releases"][0]["file_status_counts"],
-            {"new": 2, "changed": 0, "unchanged": 0},
-        )
-        self.assertEqual(
-            report["releases"][1]["file_status_counts"],
-            {"new": 0, "changed": 1, "unchanged": 1},
-        )
-        self.assertEqual(report["releases"][1]["imported"][0]["files"], 1)
-        with self.store.connection(read_only=True) as connection:
-            rows = connection.execute(
-                """
-                SELECT fv.relpath,group_concat(d.label) AS labels
-                FROM file_versions fv
-                JOIN file_seen fs ON fs.file_version_id=fv.id
-                JOIN deliveries d ON d.id=fs.delivery_id
-                GROUP BY fv.relpath
-                """
-            ).fetchall()
-        labels = {row["relpath"]: row["labels"] for row in rows}
-        self.assertEqual(labels["two [BV1two].info.json"], base_tag)
 
 
 class ArchiveV2ReleaseTests(unittest.TestCase):

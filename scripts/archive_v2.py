@@ -9,8 +9,6 @@ import json
 import sys
 
 from archive_v2 import ArchiveStore, ArchiveV2Error
-from archive_v2.migrate import migrate_public_releases
-from archive_v2.legacy import import_legacy_database
 from archive_v2.release import (
     apply_release,
     compare_stores,
@@ -174,32 +172,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan_public.add_argument("store")
 
-    migration = commands.add_parser(
-        "migrate-public-releases",
-        help="one-time overlay import of old public archive releases",
-    )
-    migration.add_argument("store")
-    migration.add_argument("--work-directory", required=True)
-    migration.add_argument("--report", required=True)
-    migration.add_argument(
-        "--release",
-        action="append",
-        required=True,
-        metavar="DIR:SEQUENCE",
-        help="release directory and base sequence, in parent-before-child order",
-    )
-
-    legacy = commands.add_parser(
-        "import-legacy-db",
-        help="one-time import of facts present only in an old archive database",
-    )
-    legacy.add_argument("store")
-    legacy.add_argument("database")
-    legacy.add_argument("--source-key", required=True)
-    legacy.add_argument("--label", required=True)
-    legacy.add_argument("--observed-at", required=True)
-    legacy.add_argument("--platform", required=True)
-    legacy.add_argument("--target", required=True)
     return parser
 
 
@@ -325,38 +297,6 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.command == "scan-public":
             _print(scan_public_store(ArchiveStore(args.store)))
-        elif args.command == "migrate-public-releases":
-            releases: list[tuple[Path, int]] = []
-            for item in args.release:
-                directory, separator, sequence = item.rpartition(":")
-                if not separator or not directory:
-                    raise ArchiveV2Error(f"Expected DIR:SEQUENCE, got {item}")
-                releases.append((Path(directory), int(sequence)))
-            report = migrate_public_releases(
-                ArchiveStore(args.store),
-                releases,
-                args.work_directory,
-                args.report,
-            )
-            _print(
-                {
-                    "store": str(Path(args.store).resolve()),
-                    "report": str(Path(args.report).resolve()),
-                    "releases": [item["tag"] for item in report["releases"]],
-                    "store_counts": report["store"],
-                }
-            )
-        elif args.command == "import-legacy-db":
-            result = import_legacy_database(
-                ArchiveStore(args.store),
-                args.database,
-                source_key=args.source_key,
-                label=args.label,
-                observed_at=args.observed_at,
-                platform=args.platform,
-                target_id=args.target,
-            )
-            _print(result)
         else:  # pragma: no cover - argparse enforces the command set.
             raise ArchiveV2Error(f"Unknown command: {args.command}")
     except (ArchiveV2Error, OSError, ValueError, KeyError) as exc:
