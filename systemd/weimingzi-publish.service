@@ -1,5 +1,5 @@
 [Unit]
-Description=Weekly immutable incremental delta publish for weimingzi_archive
+Description=Weekly ASR and archive-v2 incremental publish for weimingzi_archive
 After=network-online.target
 Wants=network-online.target
 
@@ -10,9 +10,9 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=HOME=/root
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=/root/.secrets/weimingzi_archive.env
-# Keep the existing two-stream schedule explicit; add polished with --polish-root after provisioning it.
-ExecStart=/usr/bin/python3 /opt/weimingzi_archive/scripts/package_delta.py --modules asr archive --published-cache /var/cache/weimingzi/archive --publish --asr-root /opt/qwen3-asr-pipeline --biliyt-root /opt/biliyt --repo-root /opt/weimingzi_archive
+ExecStart=/usr/bin/python3 /opt/vmz-ops/vmz_publish.py --publish
+ExecStart=/usr/bin/python3 /opt/weimingzi_archive/scripts/publish_archive_v2.py run --private-store /var/lib/weimingzi/archive-v2/private --public-store /var/lib/weimingzi/archive-v2/public --work-root /var/lib/weimingzi/archive-v2/work --repo-root /opt/weimingzi_archive --repo chosenecho/weimingzi_archive --source bilibili:bili_23191782:/opt/biliyt/downloads/bilibili/bili_23191782 --publish
 StandardOutput=append:/var/log/weimingzi-publish.log
 StandardError=append:/var/log/weimingzi-publish.log
 Nice=10
-TimeoutStartSec=1h
+TimeoutStartSec=2h

@@ -5,7 +5,7 @@
 ## 开发与维护
 
 - 使用 Python 3.10+ 标准库，仅发布 GitHub Releases 时需要 `gh` CLI。
-- 模块职责、数据布局和发布链见[归档架构](docs/ARCHITECTURE.md)。打包、发布、中断恢复和历史回归检查见[维护手册](docs/MAINTENANCE.md)。
+- 模块职责、数据布局和发布链见[归档架构](docs/ARCHITECTURE.md)。打包、发布、中断恢复和历史回归检查见[维护手册](docs/MAINTENANCE.md)。`archive` 格式 2 的迁移边界见[迁移方案](docs/ARCHIVE_MIGRATION.md)和[开发计划](docs/ARCHIVE_MIGRATION_PLAN.md)。
 - 测试使用隔离目录，保护上游原件、本地归档和维护状态。未经授权不得发布、删除或替换正式资产。
 
 ## 数据保护
@@ -18,6 +18,9 @@
 ## 发布与兼容
 
 - `archive`、`asr`、`polished` 各自维护发布链。标签格式为 `<stream>-<base|delta>-YYYY.MM.DD-YYYY.MM.DD[-rN]`。
+- `scripts/archive_v2/` 是正式 `archive` 链。生产入口不得读取旧 `archive` 清单、按旧评论数组重建评论或调用旧恢复与合并器；遇到旧链须在写入前拒绝。旧 Release、标签和备份保持可查，但不进入日常发布与恢复。
+- `scripts/publish_archive_v2.py` 是生产增量入口。先入私有库并从公开工作库打包，再上传 Release、核对远端摘要、更新 `catalog/archive-v2-releases.json` 和 `manifests/<tag>/`，最后提交并推送 Git。中断后复用 `pending.json` 指向的同标签和包继续，不得另开标签重发。
+- 新基线按 450 MiB 原始数据目标分段，单个资产不得超过 2 GiB。大文件按偏移拆分并在恢复后核对整文件摘要。公开分发包不得包含私有路径、凭据、运行记录或私有到公开的哈希映射。
 - `catalog/releases.json` 固定清单 SHA-256、基线、父版本及序号。兼容读取 v1 清单。新发布使用 v2，附 `MANIFEST.json`、`SHA256SUMS.txt` 和 `CHANGES.jsonl`。
 - 大型数据层默认按 450 MB 原始数据量分包，单个发布资产不得超过 2 GiB。
 - 保留 `restore.py` 的 HTTP Range 续传及解压保护。Python 3.12+ 使用 `filter="data"`，旧版本保留路径穿越和符号链接检查。
@@ -32,5 +35,7 @@
 python -m compileall -q scripts tests
 python -m unittest discover -s tests -v
 ```
+
+修改 Archive 格式 2 时还要运行 `python -m unittest tests.test_archive_v2 tests.test_archive_v2_release tests.test_archive_v2_publish -v`。真实资料验证只写入 `.state/`，区分单元测试、真实恢复和正式发布结果。未登记的目录对象只能报告和隔离，不能静默删除。输出或标签需要变更时同步迁移方案、开发计划和验收记录。
 
 按改动范围补验白名单与脱敏、文件关联、发布链、历史兼容、全新恢复及重复合并。交付时区分自动化测试、真实数据验证和正式发布验证，说明未验证项。

@@ -1,5 +1,5 @@
 [Unit]
-Description=Weekly Sunday 09:30 incremental delta publish timer for weimingzi_archive
+Description=Weekly Sunday 09:30 publish timer for weimingzi_archive
 
 [Timer]
 OnCalendar=Sun *-*-* 09:30:00

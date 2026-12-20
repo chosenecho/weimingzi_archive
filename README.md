@@ -40,17 +40,20 @@
 git clone https://github.com/chosenecho/weimingzi_archive.git
 cd weimingzi_archive
 
-# 先看看都有哪些包、分别有多大（这一步不会下载）
-python scripts/restore.py --preset full --list
+# 先看看当前归档基线和增量
+python scripts/restore_archive_v2.py --list
 
-# 一键下载常用轻量版（包含文字稿、字幕、Markdown 和搜索库，自动校验并合并更新）
-python scripts/restore.py --preset light
+# 下载并恢复当前 archive 归档
+python scripts/restore_archive_v2.py
+
+# 文字稿和 ASR 继续使用原入口
+python scripts/restore.py --modules polished asr --preset light
 ```
 
 下载完之后，可以直接用下面这行命令搜某句话出自哪个视频（注意：本地搜词至少要输入 3 个字，比如 `'黑格尔'`）：
 
 ```bash
-python -c "import sqlite3; c=sqlite3.connect('data/db/biliyt.db'); print(c.execute(\"SELECT kind, published_at, display_title FROM search_fts WHERE search_fts MATCH '黑格尔' LIMIT 5\").fetchall())"
+python scripts/archive_v2.py search data/archive-v2 黑格尔 --limit 5
 ```
 
 如果只想下其中一部分，可以按需要挑着下：
@@ -62,17 +65,17 @@ python scripts/restore.py --modules polished --preset light
 # 只下语音转文字（.txt 和 .srt 字幕）
 python scripts/restore.py --modules asr --preset light
 
-# 只下动态/专栏/视频归档，并且把配图和封面也一起下下来
-python scripts/restore.py --modules archive --preset media
+# 只下动态/专栏/视频归档
+python scripts/restore_archive_v2.py
 
-# 只下某一个版本、只下 YouTube 分组，或从已经下载好的本地文件夹恢复
-python scripts/restore.py --tag archive-base-2017.12.14-2026.11.27-r2 --preset media --groups yt_wujixuanshi
-python scripts/restore.py --src-dir ./downloaded_release --preset light
+# 只恢复到某个 archive-v2 版本，或从本地发布目录恢复
+python scripts/restore_archive_v2.py --tag archive-v2-base-2017.12.14-2026.12.20-r2
+python scripts/restore_archive_v2.py --release-dir ./archive-v2-base --release-dir ./archive-v2-delta
 ```
 
 ## 当前收录进度
 
-脚本会自动读取 [`catalog/releases.json`](catalog/releases.json)，把基础包和后续的每周更新包按顺序下载并拼好：
+旧 `archive` 行保留作历史记录。正式归档入口读取 [`catalog/archive-v2-releases.json`](catalog/archive-v2-releases.json)，按基线、父版本和序号依次下载更新；`asr`、`polished` 仍读取 [`catalog/releases.json`](catalog/releases.json)。
 
 <!-- AUTO_SNAPSHOT_TABLE_START -->
 | 发布流 | 类型与版本 | 时间跨度 | 覆盖内容 | 在线目录与账本 |
@@ -105,7 +108,7 @@ data/
 ├── db/                  # 本地搜索与索引数据库
 ├── transcripts/         # 语音转文字 .txt、.srt 字幕、逐字时间轴 .json
 ├── polished/            # 整理排版好的 Markdown 阅读稿
-└── archive/             # 视频、动态、专栏 Markdown 与配图/封面
+└── archive-v2/          # archive-v2 当前内容、历史版本和 SQLite 检索目录
 ```
 
 ## 相关文档

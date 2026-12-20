@@ -163,6 +163,85 @@ python scripts/restore.py --preset full --list
 
 旧重构阶段尚缺部分历史校正包实物、跨进程中断、多轮增量回退及多来源大样本性能证据。原始故障记录、重构计划和测量报告保留在 Git 提交 `e29a1d6` 的 `docs/` 目录中。
 
+## 6. Archive 格式 2 发布与恢复
+
+本章操作正式的 `archive-v2` 链。只读检查、离线打包和独立恢复可在忽略目录中进行；发布、停用任务或替换正式资产前须取得授权。
+
+目录操作使用 `scripts/archive_v2.py`。`state` 目录可以包含没有数据库记录的独立字幕、弹幕、封面、评论和未知扩展名。正常接收按原件保存，不依赖旧 `archive` 包、旧数据库或旧评论数组合并。
+
+```powershell
+# 创建与完整性检查
+python scripts/archive_v2.py init <私有目录>
+python scripts/archive_v2.py ingest <私有目录> --source <稳定目录> --platform <平台> --target <目标> --delivery-key <固定标识> --sequence <序号> --observed-at <带时区时间>
+python scripts/archive_v2.py verify <私有目录>
+python scripts/archive_v2.py stats <私有目录>
+
+# 未登记对象先报告，再隔离
+python scripts/archive_v2.py audit-objects <私有目录>
+python scripts/archive_v2.py quarantine-objects <私有目录> <隔离目录> --report <报告文件>
+
+# 从内部目录生成独立公开目录
+python scripts/archive_v2.py public <私有目录> <公开目录> --observed-at <带时区时间>
+python scripts/archive_v2.py scan-public <公开目录>
+```
+
+新基线的标签必须符合 `archive-v2-base-*`。公开基线由内部公开目录生成，内部基线只在受控位置保存。打包程序按 450 MiB 原始数据目标拆分大文件和普通文件，允许单个不可压缩资产占用更多原始数据，但压缩资产不得超过 2 GiB。
+
+```powershell
+python scripts/archive_v2.py pack-base <公开目录> <基线发布目录> --kind public --tag archive-v2-base-<起>-<止> --created-at <带时区时间>
+python scripts/archive_v2.py record-base <公开目录> <基线发布目录>
+
+# 增量先在目录副本中投影，打包成功后再应用到正在使用的公开目录
+python scripts/archive_v2.py public-delta <私有目录> <公开目录> <增量发布目录> --tag archive-v2-delta-<起>-<止> --base <基线标签> --parent <父标签> --sequence <序号> --created-at <带时区时间>
+```
+
+`public-delta` 发现没有公开字节变化时不生成发布包。打包中断后可以用相同参数重试，已经写完或已经应用到一半的同标签清单会先核对，再补齐剩余步骤。不要换标签重打同一批变化，也不要手改清单、校验表或标签。
+
+```powershell
+# 空目录只凭新基线恢复，再按父版本顺序应用增量
+python scripts/archive_v2.py apply-release <恢复目录> <基线发布目录> --applied-at <带时区时间>
+python scripts/archive_v2.py apply-release <恢复目录> <增量发布目录> --applied-at <带时区时间>
+
+# 与直接公开结果比较公开可观察内容和全部历史表
+python scripts/archive_v2.py compare-stores <直接公开目录> <恢复目录>
+
+# 新恢复器遇到旧 archive 清单会退出，不创建恢复目录
+python scripts/archive_v2.py apply-release <新目录> <旧 archive 发布目录>
+```
+
+恢复后删除并重建检索时，先保存 `search_fts` 的标识、标题、正文、地址和时间摘要，再清空 `search_fts`、`search_keys` 并调用目录的检索重建方法，结果应与删除前一致。检索中的文件行必须指向存在的当前文件，`legacy-db:<来源 ID>` 必须指向存在的旧观察来源。
+
+### 自动增量
+
+生产任务在同一把发布锁内先运行 `asr`，再运行 `archive-v2`。归档任务如下，`--publish` 缺省时只入私有库并在本地打包：
+
+```bash
+python scripts/publish_archive_v2.py run \
+  --private-store /var/lib/weimingzi/archive-v2/private \
+  --public-store /var/lib/weimingzi/archive-v2/public \
+  --work-root /var/lib/weimingzi/archive-v2/work \
+  --repo-root /opt/weimingzi_archive \
+  --repo chosenecho/weimingzi_archive \
+  --source bilibili:bili_23191782:/opt/biliyt/downloads/bilibili/bili_23191782 \
+  --publish
+```
+
+同一批文件再次运行不会生成第二条增量。批次开始前写入 `work-root/pending.json`；上传中断、远端校验失败或 Git 推送中断后，用原命令重试，保留原标签、父版本、序号和包目录。程序复用 GitHub 草稿中摘要相同的资产，补齐缺少资产，确认全部远端摘要后再更新索引和推送。不得手工改标签或删除记录来重发。
+
+`catalog/archive-v2-releases.json` 是普通下载入口使用的链索引。每个 `manifests/<tag>/` 保存与 GitHub 资产逐字节相同的 `ARCHIVE-V2-RELEASE.json` 和 `SHA256SUMS.txt`。只有远端 Release 全部核验成功后才提交这些文件。
+
+### 普通下载
+
+```bash
+python scripts/restore_archive_v2.py --list
+python scripts/restore_archive_v2.py
+python scripts/restore_archive_v2.py --tag <archive-v2 标签>
+```
+
+下载器按索引顺序校验基线、父版本和序号，再写入目标目录。缓存中的包只有通过清单和文件摘要检查后才会用于恢复；中断下载保留 `.part` 并从已有字节继续。`--release-dir` 可从本地包恢复同一新链。
+
+旧标签、Release 和校验文件只作备份，不进入新发布器或新恢复器的日常依赖。`asr`、`polished` 的打包恢复流程保持不变。
+
 ## 归档一致性开发方案
 
 审查基线为 `7e95524`。勾选表示已实现并通过相应的隔离验证，真实资料的验收范围另列。
