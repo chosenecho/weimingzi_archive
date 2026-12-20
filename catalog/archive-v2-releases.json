@@ -1,0 +1,20 @@
+{
+  "format": "weimingzi-archive-v2-releases",
+  "schema_version": 1,
+  "repository": "chosenecho/weimingzi_archive",
+  "base_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
+  "releases": [
+    {
+      "tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
+      "release_type": "base",
+      "base_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
+      "parent_tag": "",
+      "sequence": 0,
+      "manifest_sha256": "0f83eebee3a76a4712ebe4f48cb4359556e87b634011f53f7eb4a4faa8686cc6",
+      "created_at_utc": "2026-12-20T04:00:00+00:00",
+      "assets": 11,
+      "raw_bytes": 4494108588,
+      "archive_bytes": 1481022720
+    }
+  ]
+}
