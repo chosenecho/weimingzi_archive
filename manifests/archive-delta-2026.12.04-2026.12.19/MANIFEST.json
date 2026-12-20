@@ -1,0 +1,108 @@
+{
+  "schema_version": 2,
+  "release_type": "delta",
+  "base_tag": "archive-base-2017.12.14-2026.11.27-r2",
+  "date_range": {
+    "start": "2026-12-04",
+    "end": "2026-12-19"
+  },
+  "tag": "archive-delta-2026.12.04-2026.12.19",
+  "repo": "chosenecho/weimingzi_archive",
+  "created_at_utc": "2026-12-20T01:34:26Z",
+  "modules": [
+    "archive"
+  ],
+  "groups": [
+    "bili_23191782"
+  ],
+  "total_archive_bytes": 2289754,
+  "total_raw_bytes": 7419408,
+  "assets": [
+    {
+      "name": "archive-delta-2026.12.04-2026.12.19-bili_23191782-md.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "light",
+      "kind": "markdown+profile",
+      "files": 735,
+      "raw_bytes": 3530225,
+      "archive_bytes": 732611,
+      "sha256": "4487bd3dc324f92de3faa620c00bbe18c5b4be63ae87c9aeac1b90616a6b6325"
+    },
+    {
+      "name": "archive-delta-2026.12.04-2026.12.19-bili_23191782-images.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "images",
+      "kind": "images",
+      "files": 3,
+      "raw_bytes": 364924,
+      "archive_bytes": 334904,
+      "sha256": "abd2ad1bd0cc84b0100ea49ecd9ee45c5570e1357026f82eb70c9c40c9ddbb0f"
+    },
+    {
+      "name": "archive-delta-2026.12.04-2026.12.19-bili_23191782-meta-json.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "raw",
+      "kind": "meta-json",
+      "files": 8,
+      "raw_bytes": 145413,
+      "archive_bytes": 23005,
+      "sha256": "1d2970f61244fd5939a9fe24ab5f36cfd2278b7281d280bde3967f0130e93c66"
+    },
+    {
+      "name": "archive-delta-2026.12.04-2026.12.19-bili_23191782-platform-srt.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "raw",
+      "kind": "platform-srt",
+      "files": 1,
+      "raw_bytes": 29685,
+      "archive_bytes": 11422,
+      "sha256": "9dfaffae37a122d95c94da30f7823cdedc7221ff660a36abcbe84df32f41da63"
+    },
+    {
+      "name": "archive-delta-2026.12.04-2026.12.19-bili_23191782-comments-json.tar.gz",
+      "module": "archive",
+      "group": "bili_23191782",
+      "tier": "raw",
+      "kind": "comments-json",
+      "files": 52,
+      "raw_bytes": 1034921,
+      "archive_bytes": 206360,
+      "sha256": "3b10d758b1596b50b0620b9a1f1c8aedef3b4e72561aaa7e8360df0fbccac1cc"
+    },
+    {
+      "name": "archive-delta-2026.12.04-2026.12.19-biliyt-db.tar.gz",
+      "module": "archive",
+      "group": "_meta",
+      "tier": "light",
+      "kind": "sqlite-db",
+      "files": 1,
+      "raw_bytes": 2314240,
+      "archive_bytes": 981452,
+      "sha256": "55605e56803c1021530c088f6ad56e897948c08d777171872fb7e005ba3aeb7c"
+    }
+  ],
+  "db_schema_version": 3,
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "418df58bf62293f0d404fcc5700e70b99b27f03038a33170361c1e3e3c7ac2f8"
+  },
+  "parent_tag": "archive-delta-2026.12.06-2026.12.13",
+  "sequence": 3,
+  "source_snapshot": {
+    "policy_version": 1,
+    "databases": {
+      "asr": {
+        "sha256": "f2dd647334d0d0cb97fa739425cd1df1f1bb415f72b4aa73b5c71e5b92bc0078"
+      },
+      "archive": {
+        "sha256": "5f7e897a8d6042ffa939ad72b7dcd55f35dc34bedc419d846837406731111b10"
+      }
+    },
+    "file_count": 1457,
+    "file_inventory_sha256": "5a7b87b76e0da2587c67737169ec1e56453a61401bee60c2c437c22270f6d937"
+  }
+}

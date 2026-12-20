@@ -6,7 +6,15 @@
         "tag": "asr-base-2017.12.14-2026.11.26",
         "manifest_sha256": "c5d5da10a7a7350ccebdc4f3381a558f7ab10f2698e33176f30f9dd4786f2a3d"
       },
-      "deltas": []
+      "deltas": [
+        {
+          "tag": "asr-delta-2026.12.13-2026.12.13",
+          "manifest_sha256": "6c2c22c0310129cc32fa1442b82d09795f7aa8d8498866889a663e8e9a607ef3",
+          "base_tag": "asr-base-2017.12.14-2026.11.26",
+          "parent_tag": "asr-base-2017.12.14-2026.11.26",
+          "sequence": 1
+        }
+      ]
     },
     "archive": {
       "base": {
@@ -27,6 +35,13 @@
           "base_tag": "archive-base-2017.12.14-2026.11.27-r2",
           "parent_tag": "archive-delta-2026.11.30-2026.12.06",
           "sequence": 2
+        },
+        {
+          "tag": "archive-delta-2026.12.04-2026.12.19",
+          "manifest_sha256": "609829726a9f837b3da25f2e8c53edd8c26249ccd7e3c76d432f3d0b5003ce96",
+          "base_tag": "archive-base-2017.12.14-2026.11.27-r2",
+          "parent_tag": "archive-delta-2026.12.06-2026.12.13",
+          "sequence": 3
         }
       ]
     },

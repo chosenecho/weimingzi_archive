@@ -1,0 +1,75 @@
+{
+  "schema_version": 2,
+  "release_type": "delta",
+  "base_tag": "asr-base-2017.12.14-2026.11.26",
+  "date_range": {
+    "start": "2026-12-13",
+    "end": "2026-12-13"
+  },
+  "tag": "asr-delta-2026.12.13-2026.12.13",
+  "repo": "chosenecho/weimingzi_archive",
+  "created_at_utc": "2026-12-20T01:34:25Z",
+  "modules": [
+    "asr"
+  ],
+  "groups": [
+    "bili_23191782"
+  ],
+  "total_archive_bytes": 114280,
+  "total_raw_bytes": 577812,
+  "assets": [
+    {
+      "name": "asr-delta-2026.12.13-2026.12.13-bili_23191782-text.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "tier": "light",
+      "kind": "text+srt",
+      "files": 2,
+      "raw_bytes": 40530,
+      "archive_bytes": 10549,
+      "sha256": "1b71e41c9b34e99c0819fa10473c1d53345294e1b350cf1dc901fe7dda76cbcb"
+    },
+    {
+      "name": "asr-delta-2026.12.13-2026.12.13-bili_23191782-json.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "tier": "full",
+      "kind": "word-json",
+      "files": 1,
+      "raw_bytes": 520898,
+      "archive_bytes": 102819,
+      "sha256": "e53e62ecadb661eec2651c7a32b1d4237274ea128c6e0eff82c36f40ab42be60"
+    },
+    {
+      "name": "asr-delta-2026.12.13-2026.12.13-pipeline-db.tar.gz",
+      "module": "asr",
+      "group": "_meta",
+      "tier": "light",
+      "kind": "sqlite-db",
+      "files": 1,
+      "raw_bytes": 16384,
+      "archive_bytes": 912,
+      "sha256": "8619bc2eb4da51296f14f913480e9c129b7addb7f303a77db4d8dc5ff7a7479a"
+    }
+  ],
+  "db_schema_version": 1,
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "c79eb0f41924aac71b28de5b40013e264aff519b903b6124ec916ad461c65372"
+  },
+  "parent_tag": "asr-base-2017.12.14-2026.11.26",
+  "sequence": 1,
+  "source_snapshot": {
+    "policy_version": 1,
+    "databases": {
+      "asr": {
+        "sha256": "f2dd647334d0d0cb97fa739425cd1df1f1bb415f72b4aa73b5c71e5b92bc0078"
+      },
+      "archive": {
+        "sha256": "5f7e897a8d6042ffa939ad72b7dcd55f35dc34bedc419d846837406731111b10"
+      }
+    },
+    "file_count": 1457,
+    "file_inventory_sha256": "5a7b87b76e0da2587c67737169ec1e56453a61401bee60c2c437c22270f6d937"
+  }
+}

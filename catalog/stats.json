@@ -5,14 +5,17 @@
     "polished": "polished-base-2017.12.14-2026.11.26-r4"
   },
   "delta_tags": {
-    "asr": [],
+    "asr": [
+      "asr-delta-2026.12.13-2026.12.13"
+    ],
     "archive": [
       "archive-delta-2026.11.30-2026.12.06",
-      "archive-delta-2026.12.06-2026.12.13"
+      "archive-delta-2026.12.06-2026.12.13",
+      "archive-delta-2026.12.04-2026.12.19"
     ],
     "polished": []
   },
-  "updated_at_utc": "2026-12-13T01:31:29Z",
+  "updated_at_utc": "2026-12-20T01:34:28Z",
   "creator": {
     "name": "未明子 / wujixuanshi",
     "bilibili": {
@@ -28,29 +31,29 @@
     "asr": {
       "status": "published",
       "latest_tag": "asr-base-2017.12.14-2026.11.26",
-      "content_date_max": "2026-11-26",
+      "content_date_max": "2026-12-13",
       "upstream_tool": "https://github.com/chosenecho/qwen3-asr-pipeline",
-      "total_db_records": 2088,
-      "total_txt_files": 2088,
-      "total_srt_files": 2088,
-      "total_json_files": 1983,
-      "total_duration_hours": 1690.18,
+      "total_db_records": 2089,
+      "total_txt_files": 2089,
+      "total_srt_files": 2089,
+      "total_json_files": 1984,
+      "total_duration_hours": 1690.58,
       "groups": {
         "bili_23191782": {
-          "db_records": 1983,
-          "asr_done_records": 1983,
-          "duration_hours": 1535.89,
+          "db_records": 1984,
+          "asr_done_records": 1984,
+          "duration_hours": 1536.29,
           "date_min": "2017-12-14",
-          "date_max": "2026-11-26",
+          "date_max": "2026-12-13",
           "files": {
-            "txt": 1983,
-            "srt": 1983,
-            "json": 1983
+            "txt": 1984,
+            "srt": 1984,
+            "json": 1984
           },
           "raw_bytes": {
-            "txt": 74779470,
-            "srt": 109229815,
-            "json": 2250935650
+            "txt": 74796496,
+            "srt": 109253319,
+            "json": 2251456548
           },
           "shared_output_paths": []
         },
@@ -73,47 +76,49 @@
           "shared_output_paths": []
         }
       },
-      "delta_tags": []
+      "delta_tags": [
+        "asr-delta-2026.12.13-2026.12.13"
+      ]
     },
     "archive": {
       "status": "published",
       "latest_tag": "archive-base-2017.12.14-2026.11.27-r2",
-      "content_date_max": "2026-12-13",
+      "content_date_max": "2026-12-19",
       "upstream_tool": "https://github.com/chosenecho/biliyt-archiver",
-      "total_videos": 1799,
-      "total_dynamics": 2801,
+      "total_videos": 1800,
+      "total_dynamics": 2806,
       "total_articles": 71,
-      "total_comments": 217076,
-      "total_images": 4165,
-      "total_platform_srt_files": 1501,
+      "total_comments": 217394,
+      "total_images": 4171,
+      "total_platform_srt_files": 1502,
       "groups": {
         "bili_23191782": {
           "videos": {
-            "count": 1693,
+            "count": 1694,
             "date_min": "2017-12-14",
-            "date_max": "2026-11-26",
-            "info_json_files": 1693,
-            "platform_srt_files": 1499,
+            "date_max": "2026-12-13",
+            "info_json_files": 1694,
+            "platform_srt_files": 1500,
             "comments": {
-              "comments": 89868,
-              "carriers": 1692,
+              "comments": 90006,
+              "carriers": 1693,
               "pinned": 212,
-              "up_comments": 999,
+              "up_comments": 1000,
               "date_min": "2017-12-17",
-              "date_max": "2026-11-28"
+              "date_max": "2026-12-19"
             }
           },
           "dynamics": {
-            "count": 2801,
+            "count": 2806,
             "date_min": "2017-12-14",
-            "date_max": "2026-12-13",
+            "date_max": "2026-12-19",
             "comments": {
-              "comments": 125138,
-              "carriers": 2783,
-              "pinned": 297,
-              "up_comments": 1371,
+              "comments": 125249,
+              "carriers": 2787,
+              "pinned": 298,
+              "up_comments": 1375,
               "date_min": "2017-12-17",
-              "date_max": "2026-12-13"
+              "date_max": "2026-12-19"
             }
           },
           "articles": {
@@ -121,16 +126,16 @@
             "date_min": "2021-02-08",
             "date_max": "2026-06-18",
             "comments": {
-              "comments": 2070,
+              "comments": 2139,
               "carriers": 71,
               "pinned": 10,
-              "up_comments": 21,
+              "up_comments": 23,
               "date_min": "2021-02-08",
               "date_max": "2026-11-22"
             }
           },
-          "images_files": 4059,
-          "total_files": 22113
+          "images_files": 4065,
+          "total_files": 22816
         },
         "yt_wujixuanshi": {
           "videos": {
@@ -153,7 +158,8 @@
       },
       "delta_tags": [
         "archive-delta-2026.11.30-2026.12.06",
-        "archive-delta-2026.12.06-2026.12.13"
+        "archive-delta-2026.12.06-2026.12.13",
+        "archive-delta-2026.12.04-2026.12.19"
       ]
     },
     "polished": {
