@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import argparse
 from hashlib import sha256
+import http.client
 import json
 from pathlib import Path
 import sys
+import time
 from typing import Any
 import urllib.error
 import urllib.parse
@@ -41,12 +43,36 @@ def _open(url: str, headers: dict[str, str] | None = None):
     request = urllib.request.Request(
         url, headers={"User-Agent": USER_AGENT, **(headers or {})}
     )
-    return urllib.request.urlopen(request, timeout=120)
+    failures = (urllib.error.URLError, TimeoutError, ConnectionError)
+    for attempt in range(5):
+        try:
+            return urllib.request.urlopen(request, timeout=120)
+        except urllib.error.HTTPError as exc:
+            if exc.code < 500 or attempt == 4:
+                raise
+        except failures:
+            if attempt == 4:
+                raise
+        time.sleep(2**attempt)
+    raise AssertionError("unreachable")
 
 
 def _fetch_json(url: str) -> dict[str, Any]:
-    with _open(url) as response:
-        value = json.load(response)
+    for attempt in range(5):
+        try:
+            with _open(url) as response:
+                value = json.load(response)
+            break
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.HTTPException,
+            json.JSONDecodeError,
+        ):
+            if attempt == 4:
+                raise
+            time.sleep(2**attempt)
     if not isinstance(value, dict):
         raise ArchiveV2Error("Expected a JSON object from release index")
     return value
@@ -65,32 +91,69 @@ def _download(url: str, destination: Path, expected: str) -> None:
         return
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_name(destination.name + ".part")
-    offset = partial.stat().st_size if partial.is_file() else 0
-    headers = {"Range": f"bytes={offset}-"} if offset else {}
-    try:
-        response = _open(url, headers)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 416 and partial.is_file():
-            if _digest(partial) != expected:
+    for attempt in range(5):
+        offset = partial.stat().st_size if partial.is_file() else 0
+        headers = {"Range": f"bytes={offset}-"} if offset else {}
+        try:
+            response = _open(url, headers)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 416 and partial.is_file():
+                if _digest(partial) == expected:
+                    partial.replace(destination)
+                    return
                 partial.unlink()
-            else:
-                partial.replace(destination)
-                return
-        raise
-    with response:
-        mode = "ab" if response.status == 206 and partial.is_file() else "wb"
-        with partial.open(mode) as handle:
-            while block := response.read(1024 * 1024):
-                handle.write(block)
-    if _digest(partial) != expected:
-        partial.unlink(missing_ok=True)
-        raise ArchiveV2Error(f"Downloaded file failed SHA-256 verification: {destination.name}")
-    partial.replace(destination)
+                continue
+            if exc.code >= 500 and attempt < 4:
+                time.sleep(2**attempt)
+                continue
+            raise
+        try:
+            with response:
+                mode = "ab" if response.status == 206 and partial.is_file() else "wb"
+                with partial.open(mode) as handle:
+                    while block := response.read(1024 * 1024):
+                        handle.write(block)
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.HTTPException,
+            OSError,
+        ):
+            if attempt == 4:
+                raise
+            time.sleep(2**attempt)
+            continue
+        if _digest(partial) == expected:
+            partial.replace(destination)
+            return
+        if attempt < 4:
+            partial.unlink(missing_ok=True)
+            time.sleep(2**attempt)
+            continue
+        if _digest(partial) != expected:
+            partial.unlink(missing_ok=True)
+            raise ArchiveV2Error(
+                f"Downloaded file failed SHA-256 verification: {destination.name}"
+            )
+    raise ArchiveV2Error(f"Could not download: {destination.name}")
 
 
 def _download_bytes(url: str, expected: str) -> bytes:
-    with _open(url) as response:
-        raw = response.read()
+    for attempt in range(5):
+        try:
+            with _open(url) as response:
+                raw = response.read()
+            break
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.HTTPException,
+        ):
+            if attempt == 4:
+                raise
+            time.sleep(2**attempt)
     if sha256(raw).hexdigest() != expected:
         raise ArchiveV2Error("Release index manifest digest mismatch")
     return raw
