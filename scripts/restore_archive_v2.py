@@ -258,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         result = store.stats()
         print(
             f"Restored {len(directories)} archive-v2 release(s) to {store.root}: "
-            f"{result.get('objects', 0)} objects"
+            f"{result.get('blobs', 0)} objects"
         )
         return 0
     except (ArchiveV2Error, OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
