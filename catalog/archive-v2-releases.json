@@ -28,6 +28,19 @@
       "raw_bytes": 36224697,
       "archive_bytes": 5245673,
       "files": 913
+    },
+    {
+      "tag": "archive-v2-delta-2026.12.21-2026.12.21",
+      "release_type": "delta",
+      "base_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
+      "parent_tag": "archive-v2-delta-2026.12.20-2026.12.20",
+      "sequence": 2,
+      "manifest_sha256": "2a93ad7ca007c224532348bd85437481bb65dc455a19052e64b771dbb9fe52f8",
+      "created_at_utc": "2026-12-21T16:29:59+00:00",
+      "assets": 1,
+      "raw_bytes": 5180770,
+      "archive_bytes": 3693178,
+      "files": 41
     }
   ]
 }

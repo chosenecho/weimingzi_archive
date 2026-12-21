@@ -1,0 +1,896 @@
+{
+  "format": "weimingzi-archive-v2-release",
+  "schema_version": 1,
+  "tag": "archive-v2-delta-2026.12.21-2026.12.21",
+  "release_type": "delta",
+  "base_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
+  "parent_tag": "archive-v2-delta-2026.12.20-2026.12.20",
+  "sequence": 2,
+  "created_at_utc": "2026-12-21T16:29:59+00:00",
+  "distribution_kind": "public",
+  "assets": [
+    {
+      "name": "archive-v2-delta-2026.12.21-2026.12.21-part-0001.tar.gz",
+      "kind": "delta-part",
+      "sha256": "d5847077a83ed03d5b7141737cef7d57bfe1efa356a361a7d1f2de0a5d72c634",
+      "archive_bytes": 3693178,
+      "raw_bytes": 5180770,
+      "files": [
+        {
+          "member": "bilibili/bili_23191782/2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].comments.json",
+          "path": "bilibili/bili_23191782/2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].comments.json",
+          "offset": 0,
+          "size": 346571,
+          "sha256": "081420f15992ed07f1a3209014028deda83149acc7d4fd5731b71cd77a2107b3",
+          "file_size": 346571,
+          "file_sha256": "081420f15992ed07f1a3209014028deda83149acc7d4fd5731b71cd77a2107b3"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].comments.md",
+          "path": "bilibili/bili_23191782/2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].comments.md",
+          "offset": 0,
+          "size": 9960,
+          "sha256": "bcb0366081cb1c6835f8da39f745eb755eda4f0c4b1bc87861d213c4faff5367",
+          "file_size": 9960,
+          "file_sha256": "bcb0366081cb1c6835f8da39f745eb755eda4f0c4b1bc87861d213c4faff5367"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-11-26 - 香蕉猫隐藏功能（对战），尽量少宣传。 [BV11AyUzrEjr].comments.json",
+          "path": "bilibili/bili_23191782/2026-11-26 - 香蕉猫隐藏功能（对战），尽量少宣传。 [BV11AyUzrEjr].comments.json",
+          "offset": 0,
+          "size": 399180,
+          "sha256": "f18796a876de16867ad10c69cb1caf0b820ad98c1a59c97bc84e6976e4268793",
+          "file_size": 399180,
+          "file_sha256": "f18796a876de16867ad10c69cb1caf0b820ad98c1a59c97bc84e6976e4268793"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-11-26 - 香蕉猫隐藏功能（对战），尽量少宣传。 [BV11AyUzrEjr].comments.md",
+          "path": "bilibili/bili_23191782/2026-11-26 - 香蕉猫隐藏功能（对战），尽量少宣传。 [BV11AyUzrEjr].comments.md",
+          "offset": 0,
+          "size": 7856,
+          "sha256": "39f4d3e35e7babfd3e4b99188fa739d11e573f30cb7e0468d0794c7f56d4b1d1",
+          "file_size": 7856,
+          "file_sha256": "39f4d3e35e7babfd3e4b99188fa739d11e573f30cb7e0468d0794c7f56d4b1d1"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].comments.json",
+          "path": "bilibili/bili_23191782/2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].comments.json",
+          "offset": 0,
+          "size": 293613,
+          "sha256": "5527ef746cea2e0835275ba685c7f6c46eb36fd4a3c439cba104501b6d73fa44",
+          "file_size": 293613,
+          "file_sha256": "5527ef746cea2e0835275ba685c7f6c46eb36fd4a3c439cba104501b6d73fa44"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].comments.md",
+          "path": "bilibili/bili_23191782/2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].comments.md",
+          "offset": 0,
+          "size": 6610,
+          "sha256": "91fc79273525b19d85a855e05b348561411c18a3227f95b988b72bf54f21c8b4",
+          "file_size": 6610,
+          "file_sha256": "91fc79273525b19d85a855e05b348561411c18a3227f95b988b72bf54f21c8b4"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-20 - 1283918174653251589/comments.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-20 - 1283918174653251589/comments.json",
+          "offset": 0,
+          "size": 461,
+          "sha256": "31180bddac07b99e2e225ba51fb94c80879355f8a53b340faf24517ddfa9c2d8",
+          "file_size": 461,
+          "file_sha256": "31180bddac07b99e2e225ba51fb94c80879355f8a53b340faf24517ddfa9c2d8"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-20 - 1283918174653251589/comments.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-20 - 1283918174653251589/comments.md",
+          "offset": 0,
+          "size": 316,
+          "sha256": "3bcc1b6a56ef19c30cb248fe7ea06acfb611bf6e1c1840e2ff33b5c95e6b0551",
+          "file_size": 316,
+          "file_sha256": "3bcc1b6a56ef19c30cb248fe7ea06acfb611bf6e1c1840e2ff33b5c95e6b0551"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-20 - 1283918174653251589/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-20 - 1283918174653251589/dynamic.json",
+          "offset": 0,
+          "size": 8997,
+          "sha256": "8419f14e11f9a301dc03294298787ab247c578fb8677c77dc3b8ad038eccebed",
+          "file_size": 8997,
+          "file_sha256": "8419f14e11f9a301dc03294298787ab247c578fb8677c77dc3b8ad038eccebed"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-20 - 1283918174653251589/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-20 - 1283918174653251589/dynamic.md",
+          "offset": 0,
+          "size": 243,
+          "sha256": "3b649b63b0d4c556b02072f405573a6421e1df77952172f1f74db725f11f818c",
+          "file_size": 243,
+          "file_sha256": "3b649b63b0d4c556b02072f405573a6421e1df77952172f1f74db725f11f818c"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/comments.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/comments.json",
+          "offset": 0,
+          "size": 34712,
+          "sha256": "0de1febd55e920f04ab904841a439bd007bab18cfa3957c9abfe00e9f976a28b",
+          "file_size": 34712,
+          "file_sha256": "0de1febd55e920f04ab904841a439bd007bab18cfa3957c9abfe00e9f976a28b"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/comments.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/comments.md",
+          "offset": 0,
+          "size": 930,
+          "sha256": "069c16a852b4a303374d236586e08d3c23289f9baabd546f311a9bf8b281abd3",
+          "file_size": 930,
+          "file_sha256": "069c16a852b4a303374d236586e08d3c23289f9baabd546f311a9bf8b281abd3"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/dynamic.json",
+          "offset": 0,
+          "size": 8848,
+          "sha256": "2de26070f5d20b181eebece43e1178ef657aa8e55e3cf0181ca818db56daba6b",
+          "file_size": 8848,
+          "file_sha256": "2de26070f5d20b181eebece43e1178ef657aa8e55e3cf0181ca818db56daba6b"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/dynamic.md",
+          "offset": 0,
+          "size": 322,
+          "sha256": "855d25cf9899ed14b1de068fd27c55622d6e5762aabb8044ed8313516cf68b57",
+          "file_size": 322,
+          "file_sha256": "855d25cf9899ed14b1de068fd27c55622d6e5762aabb8044ed8313516cf68b57"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/comments.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/comments.json",
+          "offset": 0,
+          "size": 6357,
+          "sha256": "8c215bc62531643855bed884343ad8085588ed212a9870e60f760f6d56500e72",
+          "file_size": 6357,
+          "file_sha256": "8c215bc62531643855bed884343ad8085588ed212a9870e60f760f6d56500e72"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/comments.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/comments.md",
+          "offset": 0,
+          "size": 369,
+          "sha256": "ebb2b1d19643c114b8ed46b6f76e1964da33d36ac87abc1378798f0c6ca985b5",
+          "file_size": 369,
+          "file_sha256": "ebb2b1d19643c114b8ed46b6f76e1964da33d36ac87abc1378798f0c6ca985b5"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/dynamic.json",
+          "offset": 0,
+          "size": 15383,
+          "sha256": "61e3bd69693a951213044bb91325741ac158eb15a5b71d8d45ee786f9b14f894",
+          "file_size": 15383,
+          "file_sha256": "61e3bd69693a951213044bb91325741ac158eb15a5b71d8d45ee786f9b14f894"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/dynamic.md",
+          "offset": 0,
+          "size": 583,
+          "sha256": "6034dbc6b589da9f479a97b975e5c375a759a581228890809d9b4fd4ca804c6a",
+          "file_size": 583,
+          "file_sha256": "6034dbc6b589da9f479a97b975e5c375a759a581228890809d9b4fd4ca804c6a"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/images/01_5a37c70aee.jpg",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/images/01_5a37c70aee.jpg",
+          "offset": 0,
+          "size": 283651,
+          "sha256": "5a1ac95eed407156a44f0456c2ca99280f850b3b1644dcd2e7d77e5c4d7eaf87",
+          "file_size": 283651,
+          "file_sha256": "5a1ac95eed407156a44f0456c2ca99280f850b3b1644dcd2e7d77e5c4d7eaf87"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/comments.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/comments.json",
+          "offset": 0,
+          "size": 12333,
+          "sha256": "af352f216d588e4b6dc48c3f8735f6ab98bdc622ee5ba1129b2ff5c1f78c060a",
+          "file_size": 12333,
+          "file_sha256": "af352f216d588e4b6dc48c3f8735f6ab98bdc622ee5ba1129b2ff5c1f78c060a"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/comments.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/comments.md",
+          "offset": 0,
+          "size": 578,
+          "sha256": "405faa2dfdc4d00ed4ee1893ab0a27e85a17fc16542ca381a5c7c8e3a647a765",
+          "file_size": 578,
+          "file_sha256": "405faa2dfdc4d00ed4ee1893ab0a27e85a17fc16542ca381a5c7c8e3a647a765"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/dynamic.json",
+          "offset": 0,
+          "size": 15645,
+          "sha256": "c8b7b67c027d5aab349bc1c0235aa77695c2b0ffafe70513ec210851a22c574f",
+          "file_size": 15645,
+          "file_sha256": "c8b7b67c027d5aab349bc1c0235aa77695c2b0ffafe70513ec210851a22c574f"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/dynamic.md",
+          "offset": 0,
+          "size": 715,
+          "sha256": "417e9b3d81a82985588bbfb5c6540c6526c1e1512880ef4b47908b983c345b69",
+          "file_size": 715,
+          "file_sha256": "417e9b3d81a82985588bbfb5c6540c6526c1e1512880ef4b47908b983c345b69"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/images/01_2557ae97cf.jpg",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/images/01_2557ae97cf.jpg",
+          "offset": 0,
+          "size": 333535,
+          "sha256": "8407021b0bc8586d364c0b6a79e5e213b8240584641c767c443cd734c04c4ca8",
+          "file_size": 333535,
+          "file_sha256": "8407021b0bc8586d364c0b6a79e5e213b8240584641c767c443cd734c04c4ca8"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/comments.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/comments.json",
+          "offset": 0,
+          "size": 163022,
+          "sha256": "b6389ef0983058dfa4295656ae9f736ecd579ea3c3f44e01792e664cd53f038f",
+          "file_size": 163022,
+          "file_sha256": "b6389ef0983058dfa4295656ae9f736ecd579ea3c3f44e01792e664cd53f038f"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/comments.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/comments.md",
+          "offset": 0,
+          "size": 2569,
+          "sha256": "2a5dee7cc26e1dcb739a10a12da5cb649b68608e6c23b2565d0d9e36074c9878",
+          "file_size": 2569,
+          "file_sha256": "2a5dee7cc26e1dcb739a10a12da5cb649b68608e6c23b2565d0d9e36074c9878"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/dynamic.json",
+          "offset": 0,
+          "size": 9681,
+          "sha256": "c26151ddc19fddfe15e73eed5114458fa49d5d772b5ff56318038a03ee59d243",
+          "file_size": 9681,
+          "file_sha256": "c26151ddc19fddfe15e73eed5114458fa49d5d772b5ff56318038a03ee59d243"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/dynamic.md",
+          "offset": 0,
+          "size": 427,
+          "sha256": "8fa7623c40b63513175a722a4ea3251fe61bd6dd579a79b4463768ae533f62ba",
+          "file_size": 427,
+          "file_sha256": "8fa7623c40b63513175a722a4ea3251fe61bd6dd579a79b4463768ae533f62ba"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/images/01_6300b9b831.jpg",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/images/01_6300b9b831.jpg",
+          "offset": 0,
+          "size": 57310,
+          "sha256": "f337a032b4aba42d4be7f4058983cd8cf45f1481fd4f8d3ed01a580280817418",
+          "file_size": 57310,
+          "file_sha256": "f337a032b4aba42d4be7f4058983cd8cf45f1481fd4f8d3ed01a580280817418"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/comments.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/comments.json",
+          "offset": 0,
+          "size": 18288,
+          "sha256": "200d256a6258fbf5eb7312128e42d3127c0a81e098aff1175d842e13d13ee7bc",
+          "file_size": 18288,
+          "file_sha256": "200d256a6258fbf5eb7312128e42d3127c0a81e098aff1175d842e13d13ee7bc"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/comments.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/comments.md",
+          "offset": 0,
+          "size": 595,
+          "sha256": "eb5bf3b31608dc79d0cd37c2014ecf77943200aa6633bcf2d2de3f71c1e2c45f",
+          "file_size": 595,
+          "file_sha256": "eb5bf3b31608dc79d0cd37c2014ecf77943200aa6633bcf2d2de3f71c1e2c45f"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/dynamic.json",
+          "offset": 0,
+          "size": 31821,
+          "sha256": "8a05f43d44b9a6efbc4e9049f514a013bd226dbb2cc6514875d53bb978169116",
+          "file_size": 31821,
+          "file_sha256": "8a05f43d44b9a6efbc4e9049f514a013bd226dbb2cc6514875d53bb978169116"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/dynamic.md",
+          "offset": 0,
+          "size": 715,
+          "sha256": "f8a6cf9cec2caeade69293e199b1b998adea180c9be213f653cfc4683e25d27a",
+          "file_size": 715,
+          "file_sha256": "f8a6cf9cec2caeade69293e199b1b998adea180c9be213f653cfc4683e25d27a"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/comments.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/comments.json",
+          "offset": 0,
+          "size": 161499,
+          "sha256": "24869bcaeb7617340ecff46392663c98fba530a6cc2556829cc3f3fb21724282",
+          "file_size": 161499,
+          "file_sha256": "24869bcaeb7617340ecff46392663c98fba530a6cc2556829cc3f3fb21724282"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/comments.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/comments.md",
+          "offset": 0,
+          "size": 3380,
+          "sha256": "f810e066804bd724a9e62490e2696bcf451e392b76bbe6e9a2639a909278463e",
+          "file_size": 3380,
+          "file_sha256": "f810e066804bd724a9e62490e2696bcf451e392b76bbe6e9a2639a909278463e"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/dynamic.json",
+          "offset": 0,
+          "size": 9286,
+          "sha256": "0172415082087a3e489259b04add6cfb9d137ef6a2b6e7f788136ad8040f1ec6",
+          "file_size": 9286,
+          "file_sha256": "0172415082087a3e489259b04add6cfb9d137ef6a2b6e7f788136ad8040f1ec6"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/dynamic.md",
+          "offset": 0,
+          "size": 543,
+          "sha256": "677c7aac7ac9db56cf0fc6fa4d0e472466e8427e1260743f7de2e166b18dc649",
+          "file_size": 543,
+          "file_sha256": "677c7aac7ac9db56cf0fc6fa4d0e472466e8427e1260743f7de2e166b18dc649"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/images/01_5e2d782321.jpg",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/images/01_5e2d782321.jpg",
+          "offset": 0,
+          "size": 2800040,
+          "sha256": "dac1524523f20b2d35921f5d58f9635922e75963edad78b61b5be80c171f02b9",
+          "file_size": 2800040,
+          "file_sha256": "dac1524523f20b2d35921f5d58f9635922e75963edad78b61b5be80c171f02b9"
+        },
+        {
+          "member": "bilibili/bili_23191782/profile/history/observations.json",
+          "path": "bilibili/bili_23191782/profile/history/observations.json",
+          "offset": 0,
+          "size": 123707,
+          "sha256": "97e9fa04cf9f467a86279d8a97716c8d5cff2646dc61ff946184173b860b87f2",
+          "file_size": 123707,
+          "file_sha256": "97e9fa04cf9f467a86279d8a97716c8d5cff2646dc61ff946184173b860b87f2"
+        },
+        {
+          "member": "bilibili/bili_23191782/profile/profile.json",
+          "path": "bilibili/bili_23191782/profile/profile.json",
+          "offset": 0,
+          "size": 9548,
+          "sha256": "497e2a53e5088fe5cb59327458553fa4f3ba9794204f16e5939214beb8063507",
+          "file_size": 9548,
+          "file_sha256": "497e2a53e5088fe5cb59327458553fa4f3ba9794204f16e5939214beb8063507"
+        },
+        {
+          "member": "bilibili/bili_23191782/profile/profile.md",
+          "path": "bilibili/bili_23191782/profile/profile.md",
+          "offset": 0,
+          "size": 571,
+          "sha256": "bff8a3a20b0a944efdd1a0a5ed6e2d2433302c0b7e2e6cc8655a80a4c70b3f6a",
+          "file_size": 571,
+          "file_sha256": "bff8a3a20b0a944efdd1a0a5ed6e2d2433302c0b7e2e6cc8655a80a4c70b3f6a"
+        }
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "target_uid": "23191782",
+      "delivery_key": "archive-v2-release:archive-v2-delta-2026.12.21-2026.12.21:bilibili:bili_23191782",
+      "sequence": 20000,
+      "files": [
+        {
+          "relpath": "2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].comments.json",
+          "size": 346571,
+          "sha256": "081420f15992ed07f1a3209014028deda83149acc7d4fd5731b71cd77a2107b3"
+        },
+        {
+          "relpath": "2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].comments.md",
+          "size": 9960,
+          "sha256": "bcb0366081cb1c6835f8da39f745eb755eda4f0c4b1bc87861d213c4faff5367"
+        },
+        {
+          "relpath": "2026-11-26 - 香蕉猫隐藏功能（对战），尽量少宣传。 [BV11AyUzrEjr].comments.json",
+          "size": 399180,
+          "sha256": "f18796a876de16867ad10c69cb1caf0b820ad98c1a59c97bc84e6976e4268793"
+        },
+        {
+          "relpath": "2026-11-26 - 香蕉猫隐藏功能（对战），尽量少宣传。 [BV11AyUzrEjr].comments.md",
+          "size": 7856,
+          "sha256": "39f4d3e35e7babfd3e4b99188fa739d11e573f30cb7e0468d0794c7f56d4b1d1"
+        },
+        {
+          "relpath": "2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].comments.json",
+          "size": 293613,
+          "sha256": "5527ef746cea2e0835275ba685c7f6c46eb36fd4a3c439cba104501b6d73fa44"
+        },
+        {
+          "relpath": "2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].comments.md",
+          "size": 6610,
+          "sha256": "91fc79273525b19d85a855e05b348561411c18a3227f95b988b72bf54f21c8b4"
+        },
+        {
+          "relpath": "dynamics/2026-12-20 - 1283918174653251589/comments.json",
+          "size": 461,
+          "sha256": "31180bddac07b99e2e225ba51fb94c80879355f8a53b340faf24517ddfa9c2d8"
+        },
+        {
+          "relpath": "dynamics/2026-12-20 - 1283918174653251589/comments.md",
+          "size": 316,
+          "sha256": "3bcc1b6a56ef19c30cb248fe7ea06acfb611bf6e1c1840e2ff33b5c95e6b0551"
+        },
+        {
+          "relpath": "dynamics/2026-12-20 - 1283918174653251589/dynamic.json",
+          "size": 8997,
+          "sha256": "8419f14e11f9a301dc03294298787ab247c578fb8677c77dc3b8ad038eccebed"
+        },
+        {
+          "relpath": "dynamics/2026-12-20 - 1283918174653251589/dynamic.md",
+          "size": 243,
+          "sha256": "3b649b63b0d4c556b02072f405573a6421e1df77952172f1f74db725f11f818c"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1283996849893539846/comments.json",
+          "size": 34712,
+          "sha256": "0de1febd55e920f04ab904841a439bd007bab18cfa3957c9abfe00e9f976a28b"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1283996849893539846/comments.md",
+          "size": 930,
+          "sha256": "069c16a852b4a303374d236586e08d3c23289f9baabd546f311a9bf8b281abd3"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1283996849893539846/dynamic.json",
+          "size": 8848,
+          "sha256": "2de26070f5d20b181eebece43e1178ef657aa8e55e3cf0181ca818db56daba6b"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1283996849893539846/dynamic.md",
+          "size": 322,
+          "sha256": "855d25cf9899ed14b1de068fd27c55622d6e5762aabb8044ed8313516cf68b57"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284143978310008869/comments.json",
+          "size": 6357,
+          "sha256": "8c215bc62531643855bed884343ad8085588ed212a9870e60f760f6d56500e72"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284143978310008869/comments.md",
+          "size": 369,
+          "sha256": "ebb2b1d19643c114b8ed46b6f76e1964da33d36ac87abc1378798f0c6ca985b5"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284143978310008869/dynamic.json",
+          "size": 15383,
+          "sha256": "61e3bd69693a951213044bb91325741ac158eb15a5b71d8d45ee786f9b14f894"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284143978310008869/dynamic.md",
+          "size": 583,
+          "sha256": "6034dbc6b589da9f479a97b975e5c375a759a581228890809d9b4fd4ca804c6a"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284143978310008869/images/01_5a37c70aee.jpg",
+          "size": 283651,
+          "sha256": "5a1ac95eed407156a44f0456c2ca99280f850b3b1644dcd2e7d77e5c4d7eaf87"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284168489643278343/comments.json",
+          "size": 12333,
+          "sha256": "af352f216d588e4b6dc48c3f8735f6ab98bdc622ee5ba1129b2ff5c1f78c060a"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284168489643278343/comments.md",
+          "size": 578,
+          "sha256": "405faa2dfdc4d00ed4ee1893ab0a27e85a17fc16542ca381a5c7c8e3a647a765"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284168489643278343/dynamic.json",
+          "size": 15645,
+          "sha256": "c8b7b67c027d5aab349bc1c0235aa77695c2b0ffafe70513ec210851a22c574f"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284168489643278343/dynamic.md",
+          "size": 715,
+          "sha256": "417e9b3d81a82985588bbfb5c6540c6526c1e1512880ef4b47908b983c345b69"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284168489643278343/images/01_2557ae97cf.jpg",
+          "size": 333535,
+          "sha256": "8407021b0bc8586d364c0b6a79e5e213b8240584641c767c443cd734c04c4ca8"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284170121780133893/comments.json",
+          "size": 163022,
+          "sha256": "b6389ef0983058dfa4295656ae9f736ecd579ea3c3f44e01792e664cd53f038f"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284170121780133893/comments.md",
+          "size": 2569,
+          "sha256": "2a5dee7cc26e1dcb739a10a12da5cb649b68608e6c23b2565d0d9e36074c9878"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284170121780133893/dynamic.json",
+          "size": 9681,
+          "sha256": "c26151ddc19fddfe15e73eed5114458fa49d5d772b5ff56318038a03ee59d243"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284170121780133893/dynamic.md",
+          "size": 427,
+          "sha256": "8fa7623c40b63513175a722a4ea3251fe61bd6dd579a79b4463768ae533f62ba"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284170121780133893/images/01_6300b9b831.jpg",
+          "size": 57310,
+          "sha256": "f337a032b4aba42d4be7f4058983cd8cf45f1481fd4f8d3ed01a580280817418"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284260552271462405/comments.json",
+          "size": 18288,
+          "sha256": "200d256a6258fbf5eb7312128e42d3127c0a81e098aff1175d842e13d13ee7bc"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284260552271462405/comments.md",
+          "size": 595,
+          "sha256": "eb5bf3b31608dc79d0cd37c2014ecf77943200aa6633bcf2d2de3f71c1e2c45f"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284260552271462405/dynamic.json",
+          "size": 31821,
+          "sha256": "8a05f43d44b9a6efbc4e9049f514a013bd226dbb2cc6514875d53bb978169116"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284260552271462405/dynamic.md",
+          "size": 715,
+          "sha256": "f8a6cf9cec2caeade69293e199b1b998adea180c9be213f653cfc4683e25d27a"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284305280108068884/comments.json",
+          "size": 161499,
+          "sha256": "24869bcaeb7617340ecff46392663c98fba530a6cc2556829cc3f3fb21724282"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284305280108068884/comments.md",
+          "size": 3380,
+          "sha256": "f810e066804bd724a9e62490e2696bcf451e392b76bbe6e9a2639a909278463e"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284305280108068884/dynamic.json",
+          "size": 9286,
+          "sha256": "0172415082087a3e489259b04add6cfb9d137ef6a2b6e7f788136ad8040f1ec6"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284305280108068884/dynamic.md",
+          "size": 543,
+          "sha256": "677c7aac7ac9db56cf0fc6fa4d0e472466e8427e1260743f7de2e166b18dc649"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284305280108068884/images/01_5e2d782321.jpg",
+          "size": 2800040,
+          "sha256": "dac1524523f20b2d35921f5d58f9635922e75963edad78b61b5be80c171f02b9"
+        },
+        {
+          "relpath": "profile/history/observations.json",
+          "size": 123707,
+          "sha256": "97e9fa04cf9f467a86279d8a97716c8d5cff2646dc61ff946184173b860b87f2"
+        },
+        {
+          "relpath": "profile/profile.json",
+          "size": 9548,
+          "sha256": "497e2a53e5088fe5cb59327458553fa4f3ba9794204f16e5939214beb8063507"
+        },
+        {
+          "relpath": "profile/profile.md",
+          "size": 571,
+          "sha256": "bff8a3a20b0a944efdd1a0a5ed6e2d2433302c0b7e2e6cc8655a80a4c70b3f6a"
+        }
+      ]
+    }
+  ],
+  "public_mapping": [
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].comments.json",
+      "public_sha256": "081420f15992ed07f1a3209014028deda83149acc7d4fd5731b71cd77a2107b3",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].comments.md",
+      "public_sha256": "bcb0366081cb1c6835f8da39f745eb755eda4f0c4b1bc87861d213c4faff5367",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-11-26 - 香蕉猫隐藏功能（对战），尽量少宣传。 [BV11AyUzrEjr].comments.json",
+      "public_sha256": "f18796a876de16867ad10c69cb1caf0b820ad98c1a59c97bc84e6976e4268793",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-11-26 - 香蕉猫隐藏功能（对战），尽量少宣传。 [BV11AyUzrEjr].comments.md",
+      "public_sha256": "39f4d3e35e7babfd3e4b99188fa739d11e573f30cb7e0468d0794c7f56d4b1d1",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].comments.json",
+      "public_sha256": "5527ef746cea2e0835275ba685c7f6c46eb36fd4a3c439cba104501b6d73fa44",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].comments.md",
+      "public_sha256": "91fc79273525b19d85a855e05b348561411c18a3227f95b988b72bf54f21c8b4",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-20 - 1283918174653251589/comments.json",
+      "public_sha256": "31180bddac07b99e2e225ba51fb94c80879355f8a53b340faf24517ddfa9c2d8",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-20 - 1283918174653251589/comments.md",
+      "public_sha256": "3bcc1b6a56ef19c30cb248fe7ea06acfb611bf6e1c1840e2ff33b5c95e6b0551",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-20 - 1283918174653251589/dynamic.json",
+      "public_sha256": "8419f14e11f9a301dc03294298787ab247c578fb8677c77dc3b8ad038eccebed",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-20 - 1283918174653251589/dynamic.md",
+      "public_sha256": "3b649b63b0d4c556b02072f405573a6421e1df77952172f1f74db725f11f818c",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1283996849893539846/comments.json",
+      "public_sha256": "0de1febd55e920f04ab904841a439bd007bab18cfa3957c9abfe00e9f976a28b",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1283996849893539846/comments.md",
+      "public_sha256": "069c16a852b4a303374d236586e08d3c23289f9baabd546f311a9bf8b281abd3",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1283996849893539846/dynamic.json",
+      "public_sha256": "2de26070f5d20b181eebece43e1178ef657aa8e55e3cf0181ca818db56daba6b",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1283996849893539846/dynamic.md",
+      "public_sha256": "855d25cf9899ed14b1de068fd27c55622d6e5762aabb8044ed8313516cf68b57",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284143978310008869/comments.json",
+      "public_sha256": "8c215bc62531643855bed884343ad8085588ed212a9870e60f760f6d56500e72",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284143978310008869/comments.md",
+      "public_sha256": "ebb2b1d19643c114b8ed46b6f76e1964da33d36ac87abc1378798f0c6ca985b5",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284143978310008869/dynamic.json",
+      "public_sha256": "61e3bd69693a951213044bb91325741ac158eb15a5b71d8d45ee786f9b14f894",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284143978310008869/dynamic.md",
+      "public_sha256": "6034dbc6b589da9f479a97b975e5c375a759a581228890809d9b4fd4ca804c6a",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284143978310008869/images/01_5a37c70aee.jpg",
+      "public_sha256": "5a1ac95eed407156a44f0456c2ca99280f850b3b1644dcd2e7d77e5c4d7eaf87",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284168489643278343/comments.json",
+      "public_sha256": "af352f216d588e4b6dc48c3f8735f6ab98bdc622ee5ba1129b2ff5c1f78c060a",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284168489643278343/comments.md",
+      "public_sha256": "405faa2dfdc4d00ed4ee1893ab0a27e85a17fc16542ca381a5c7c8e3a647a765",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284168489643278343/dynamic.json",
+      "public_sha256": "c8b7b67c027d5aab349bc1c0235aa77695c2b0ffafe70513ec210851a22c574f",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284168489643278343/dynamic.md",
+      "public_sha256": "417e9b3d81a82985588bbfb5c6540c6526c1e1512880ef4b47908b983c345b69",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284168489643278343/images/01_2557ae97cf.jpg",
+      "public_sha256": "8407021b0bc8586d364c0b6a79e5e213b8240584641c767c443cd734c04c4ca8",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284170121780133893/comments.json",
+      "public_sha256": "b6389ef0983058dfa4295656ae9f736ecd579ea3c3f44e01792e664cd53f038f",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284170121780133893/comments.md",
+      "public_sha256": "2a5dee7cc26e1dcb739a10a12da5cb649b68608e6c23b2565d0d9e36074c9878",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284170121780133893/dynamic.json",
+      "public_sha256": "c26151ddc19fddfe15e73eed5114458fa49d5d772b5ff56318038a03ee59d243",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284170121780133893/dynamic.md",
+      "public_sha256": "8fa7623c40b63513175a722a4ea3251fe61bd6dd579a79b4463768ae533f62ba",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284170121780133893/images/01_6300b9b831.jpg",
+      "public_sha256": "f337a032b4aba42d4be7f4058983cd8cf45f1481fd4f8d3ed01a580280817418",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284260552271462405/comments.json",
+      "public_sha256": "200d256a6258fbf5eb7312128e42d3127c0a81e098aff1175d842e13d13ee7bc",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284260552271462405/comments.md",
+      "public_sha256": "eb5bf3b31608dc79d0cd37c2014ecf77943200aa6633bcf2d2de3f71c1e2c45f",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284260552271462405/dynamic.json",
+      "public_sha256": "8a05f43d44b9a6efbc4e9049f514a013bd226dbb2cc6514875d53bb978169116",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284260552271462405/dynamic.md",
+      "public_sha256": "f8a6cf9cec2caeade69293e199b1b998adea180c9be213f653cfc4683e25d27a",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284305280108068884/comments.json",
+      "public_sha256": "24869bcaeb7617340ecff46392663c98fba530a6cc2556829cc3f3fb21724282",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284305280108068884/comments.md",
+      "public_sha256": "f810e066804bd724a9e62490e2696bcf451e392b76bbe6e9a2639a909278463e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284305280108068884/dynamic.json",
+      "public_sha256": "0172415082087a3e489259b04add6cfb9d137ef6a2b6e7f788136ad8040f1ec6",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284305280108068884/dynamic.md",
+      "public_sha256": "677c7aac7ac9db56cf0fc6fa4d0e472466e8427e1260743f7de2e166b18dc649",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284305280108068884/images/01_5e2d782321.jpg",
+      "public_sha256": "dac1524523f20b2d35921f5d58f9635922e75963edad78b61b5be80c171f02b9",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "profile/history/observations.json",
+      "public_sha256": "97e9fa04cf9f467a86279d8a97716c8d5cff2646dc61ff946184173b860b87f2",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "profile/profile.json",
+      "public_sha256": "497e2a53e5088fe5cb59327458553fa4f3ba9794204f16e5939214beb8063507",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "profile/profile.md",
+      "public_sha256": "bff8a3a20b0a944efdd1a0a5ed6e2d2433302c0b7e2e6cc8655a80a4c70b3f6a",
+      "policy_version": 2
+    }
+  ]
+}
