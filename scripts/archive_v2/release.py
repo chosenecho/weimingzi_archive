@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 from .snapshot import (
     create_snapshot,
-    restore_snapshot,
+    MANIFEST_NAME,
     update_public_store,
     verify_snapshot,
 )
@@ -854,6 +854,7 @@ def apply_release(
             snapshot_manifest = staging / "ARCHIVE-V2.json"
             snapshot_manifest.unlink()
             store = ArchiveStore(staging)
+            store.repair_comment_indexes()
             _record_applied(store, manifest, manifest_digest, applied_at)
             if root.exists():
                 root.rmdir()
@@ -887,6 +888,7 @@ def apply_release(
     if parent["sequence"] + 1 != manifest["sequence"]:
         raise ArchiveV2Error("Delta sequence does not immediately follow its parent")
 
+    store.repair_comment_indexes()
     staging = Path(tempfile.mkdtemp(prefix="archive-v2-delta-apply-"))
     try:
         _extract_release(verified, staging)
@@ -940,7 +942,10 @@ def restore_release_chain(
         raise ArchiveV2Error("At least one release is required")
     if applied[0]["release_type"] != "base":
         raise ArchiveV2Error("A release chain must begin with a base")
-    return ArchiveStore(root)
+    store = ArchiveStore(root)
+    # An already restored destination can predate companion extraction.
+    store.repair_comment_indexes()
+    return store
 
 
 def _copy_projection_state(source: ArchiveStore, target: ArchiveStore) -> None:
@@ -1030,6 +1035,15 @@ def _copy_matching_projection_state(
         target_connection.commit()
 
 
+def _public_work_copy(store: ArchiveStore, root: Path) -> ArchiveStore:
+    # The verified snapshot already has an independent SQLite backup. Reuse
+    # it in place to avoid a second multi-gigabyte copy on the publisher.
+    create_snapshot(store, root, kind="internal")
+    verify_snapshot(root)
+    (root / MANIFEST_NAME).unlink()
+    return ArchiveStore(root)
+
+
 def publish_public_delta(
     private_store: ArchiveStore,
     public_store: ArchiveStore,
@@ -1057,10 +1071,7 @@ def publish_public_delta(
     if parent["sequence"] + 1 != sequence:
         raise ArchiveV2Error("Public delta sequence does not follow its parent")
     destination_path = Path(destination).resolve()
-    snapshot_temp = Path(tempfile.mkdtemp(prefix="archive-v2-public-chain-"))
-    shutil.rmtree(snapshot_temp)
     work_root = Path(tempfile.mkdtemp(prefix="archive-v2-public-work-"))
-    shutil.rmtree(work_root)
     delta_root = Path(tempfile.mkdtemp(prefix="archive-v2-public-delta-"))
     try:
         if destination_path.exists() and any(destination_path.iterdir()):
@@ -1077,8 +1088,7 @@ def publish_public_delta(
                     "Existing release package does not match the requested chain"
                 )
             applied = apply_release(public_store.root, destination_path)
-            create_snapshot(public_store, snapshot_temp, kind="internal")
-            working = restore_snapshot(snapshot_temp, work_root)
+            working = _public_work_copy(public_store, work_root)
             update = update_public_store(
                 private_store,
                 working,
@@ -1098,8 +1108,7 @@ def publish_public_delta(
                 },
                 "apply": applied,
             }
-        create_snapshot(public_store, snapshot_temp, kind="internal")
-        working = restore_snapshot(snapshot_temp, work_root)
+        working = _public_work_copy(public_store, work_root)
         update = update_public_store(
             private_store,
             working,
@@ -1135,7 +1144,6 @@ def publish_public_delta(
             "apply": None,
         }
     finally:
-        shutil.rmtree(snapshot_temp, ignore_errors=True)
         shutil.rmtree(work_root, ignore_errors=True)
         shutil.rmtree(delta_root, ignore_errors=True)
 
@@ -1186,11 +1194,21 @@ def store_view(store: ArchiveStore) -> dict[str, dict[str, Any]]:
             "legacy_sources",
             "legacy_observations",
         ):
-            cursor = connection.execute(f'SELECT * FROM "{table}" ORDER BY rowid')
+            if table == "comments":
+                # Backfilling an installed catalogue can assign different local
+                # row IDs from a clean restore. Compare every observation field
+                # using the table's unique identity within its file version.
+                cursor = connection.execute(
+                    "SELECT * FROM comments ORDER BY file_version_id,carrier_kind,rtype,oid,rpid"
+                )
+                rows = (tuple(row)[1:] for row in cursor)
+            else:
+                cursor = connection.execute(f'SELECT * FROM "{table}" ORDER BY rowid')
+                rows = (tuple(row) for row in cursor)
             result[f"history:{table}"] = dict(
                 zip(
                     ("count", "sha256"),
-                    _digest_rows(tuple(row) for row in cursor),
+                    _digest_rows(rows),
                 )
             )
         cursor = connection.execute(

@@ -287,6 +287,85 @@ class ArchiveV2StoreTests(unittest.TestCase):
         self.assertEqual([(r["carrier_kind"], r["oid"], r["rpid"]) for r in rows], [("article", "900", "55"), ("article", "901", "55")])
         self.assertNotIn("carrier_title", json.loads(rows[0]["payload_json"]))
 
+    def test_companion_comment_identity_and_legacy_arrays(self) -> None:
+        self.write("articles/old/article.json", '{"cv_id": 101, "meta": {"title": "标题"}}')
+        self.write("articles/old/comments.md", "评论正文")
+        self.write("articles/old/comments.json", json.dumps([
+            {"rpid": 77, "root": 0, "content": {"message": "评论正文"}},
+            {"rpid": 79, "root": 77, "parent": 78, "member": {"mid": 42}},
+        ]))
+        self.write("dynamics/a/dynamic.json", json.dumps({
+            "id_str": "200", "basic": {"comment_type": 11, "comment_id_str": "201"},
+        }))
+        self.write("dynamics/a/comments.json", '[{"rpid":77}]')
+        self.write("dynamics/b/dynamic.json", '{"id_str":"202"}')
+        self.write("dynamics/b/comments.json", '{"top":[{"rpid":77}]}')
+        self.write("dynamics/c/comments.json", '[{"rpid":77,"oid":"203","type":11}]')
+        self.write("dynamics/d/comments.json", '{"oid":"204","type":1,"top":[{"rpid":77}]}')
+        self.write("other/x/comments.json", '[{"rpid":999}]')
+        self.write("comments/12-102.md", "独立评论")
+        self.assertEqual(self.ingest("companions", 0)["new_comments"], 6)
+        with self.store.connection() as connection:
+            rows = list(connection.execute("SELECT * FROM comments ORDER BY oid,rpid"))
+            roles = dict(connection.execute("SELECT relpath,role FROM file_versions"))
+        self.assertEqual(roles["articles/old/comments.md"], "comment_markdown")
+        self.assertEqual(roles["comments/12-102.md"], "comment_markdown")
+        self.assertEqual(roles["other/x/comments.json"], "json")
+        self.assertEqual(
+            [(r["carrier_kind"], r["rtype"], r["oid"]) for r in rows],
+            [("article", 12, "101"), ("article", 12, "101"), ("dynamic", 11, "201"),
+             ("dynamic", 17, "202"), ("dynamic", 11, "203"), ("dynamic", 1, "204")],
+        )
+        self.assertEqual(rows[0]["root_rpid"], "77")
+        self.assertEqual(json.loads(rows[0]["inferred_json"])["oid"], "adjacent-json")
+        self.assertEqual((rows[1]["root_rpid"], rows[1]["parent_rpid"], rows[1]["is_up"]),
+                         ("77", "78", 1))
+        self.assertEqual(len(self.store.search("评论正文")), 1)
+
+    def test_repair_historical_comments_and_preserve_newer_delta(self) -> None:
+        from unittest.mock import patch
+        from scripts.archive_v2.store import classify_file
+
+        def old_classification(path):
+            if path.endswith("/comments.json"):
+                return "json", "json", ""
+            if path.endswith("/comments.md"):
+                return "markdown", "md", ""
+            return classify_file(path)
+
+        path = "dynamics/old/comments.json"
+        carrier = self.write("dynamics/old/dynamic.json", '{"id_str":"123"}')
+        self.write("dynamics/old/comments.md", "第一版本")
+        self.write(path, json.dumps([{"rpid": 1, "content": {"message": "第一版本"}},
+                                     {"rpid": 2, "content": {"message": "早先独有"}}]))
+        with patch("scripts.archive_v2.store.classify_file", old_classification):
+            self.ingest("first", 0)
+            carrier.unlink()
+            self.write(path, json.dumps([{"rpid": 1, "content": {"message": "第二版本"}}]))
+            self.ingest("second", 1)
+        self.assertTrue(self.ingest("second", 1)["unchanged_delivery"])
+        self.write(path, json.dumps([{"rpid": 1, "content": {"message": "最近版本"}}]))
+        self.ingest("third", 2)
+        self.assertEqual(self.store.stats()["comments"], 1)
+        self.assertEqual(self.store.repair_comment_indexes(), {
+            "reclassified": 3, "json_versions": 2, "new_comments": 3, "search_keys": 2,
+        })
+        self.assertFalse(any(self.store.repair_comment_indexes().values()))
+        self.assertEqual(self.store.stats()["comments"], 4)
+        self.assertEqual(self.store.search("早先独有")[0]["item_key"], "dynamic:17:123:2")
+        self.assertEqual(self.store.search("最近版本")[0]["item_key"], "dynamic:17:123:1")
+        self.assertFalse(self.store.search("第一版本"))
+        self.assertFalse(self.store.search("第二版本"))
+        with self.store.connection() as connection:
+            def entries():
+                return [tuple(row) for row in connection.execute(
+                    "SELECT * FROM search_fts ORDER BY kind,item_key"
+                )]
+            repaired = entries()
+            self.store.rebuild_search(connection)
+            self.assertEqual(entries(), repaired)
+        self.assertFalse(self.store.verify_objects()["failures"])
+
     def test_zero_byte_metadata_is_kept_but_not_an_entity(self) -> None:
         zero = self.write("broken [BV1zero].info.json", b"")
         self.assertEqual(zero.stat().st_size, 0)

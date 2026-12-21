@@ -509,65 +509,57 @@ def _dict_text(value: Any) -> str:
 
 
 def _adjacent_carrier(
-    source_root: Path, relpath: str, payload: dict[str, Any]
-) -> tuple[str, str, str, int | None]:
-    path = PurePosixPath(relpath)
-    parent = source_root.joinpath(*path.parent.parts)
-    kind = ""
-    title = ""
-    url = ""
-    rtype: int | None = None
-    if "dynamics" in path.parent.parts:
-        candidate = parent / "dynamic.json"
-        if candidate.is_file() and not candidate.is_symlink():
-            try:
-                data = json.loads(candidate.read_text(encoding="utf-8-sig"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                data = {}
-            if isinstance(data, dict):
-                basic = _dict(data.get("basic"))
-                kind = "dynamic"
-                key = _string(data.get("id_str"))
-                title = f"动态 {key}" if key else ""
-                url = f"https://t.bilibili.com/{key}" if key else ""
-                rtype = _integer(basic.get("comment_type"))
-                payload.setdefault("oid", _string(basic.get("comment_id_str")) or key)
-    elif "articles" in path.parent.parts:
-        candidate = parent / "article.json"
-        if candidate.is_file() and not candidate.is_symlink():
-            try:
-                data = json.loads(candidate.read_text(encoding="utf-8-sig"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                data = {}
-            if isinstance(data, dict):
-                key = _string(data.get("cv_id"))
-                kind = "article"
-                title = _string(_dict(data.get("meta")).get("title"))
-                url = f"https://www.bilibili.com/read/cv{key}" if key else ""
-                rtype = 12
-                if key:
-                    payload.setdefault("oid", key)
-    if not kind:
-        stem = path.name
-        for marker in (".comments.json", ".comments.md"):
-            if stem.endswith(marker):
-                stem = stem[: -len(marker)]
-                break
-        candidate = source_root.joinpath(*path.parent.parts) / (stem + ".info.json")
-        if candidate.is_file() and not candidate.is_symlink():
-            try:
-                data = json.loads(candidate.read_text(encoding="utf-8-sig"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                data = {}
-            if isinstance(data, dict):
-                key = _string(data.get("id"))
-                kind = "video"
-                title = _string(data.get("title"))
-                url = _string(data.get("webpage_url"))
-                rtype = 1
-                if _string(data.get("aid")):
-                    payload.setdefault("oid", _string(data.get("aid")))
-    return kind, title, url, rtype
+    store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row
+) -> tuple[str, str, str, int | None, str]:
+    """Resolve companions as of first delivery, including unchanged delta files."""
+    path = PurePosixPath(row["relpath"])
+    if path.name.lower() == "comments.json" and path.parent.parent.name in {"articles", "dynamics"}:
+        kind = path.parent.parent.name[:-1]
+        companion = path.with_name(kind + ".json")
+    elif path.name.lower().endswith(".comments.json"):
+        kind = "video"
+        companion = path.with_name(path.name[:-len(".comments.json")] + ".info.json")
+    else:
+        return "", "", "", None, ""
+    version = connection.execute(
+        """
+        SELECT fv.sha256,fv.size FROM file_versions fv
+        JOIN file_seen fs ON fs.file_version_id=fv.id
+        JOIN deliveries d ON d.id=fs.delivery_id
+        WHERE fv.platform=? AND fv.target_id=? AND fv.relpath=?
+          AND (? != 'video' OR EXISTS (
+            SELECT 1 FROM file_seen same_batch
+            WHERE same_batch.file_version_id=? AND same_batch.delivery_id=d.id
+          ))
+          AND d.sequence <= (
+            SELECT min(first.sequence) FROM file_seen seen
+            JOIN deliveries first ON first.id=seen.delivery_id
+            WHERE seen.file_version_id=?
+          )
+        ORDER BY d.sequence DESC, fv.id DESC LIMIT 1
+        """,
+        (row["platform"], row["target_id"], companion.as_posix(), kind, row["id"], row["id"]),
+    ).fetchone()
+    data = _dict(_load_json(store, version)) if version else {}
+    if kind == "dynamic":
+        basic = _dict(data.get("basic"))
+        key = _string(data.get("id_str"))
+        return (
+            kind, f"动态 {key}" if key else "",
+            f"https://t.bilibili.com/{key}" if key else "",
+            _integer(basic.get("comment_type")) or 17,
+            _string(basic.get("comment_id_str")) or key,
+        )
+    if kind == "article":
+        key = _string(data.get("cv_id"))
+        return (
+            kind, _string(_dict(data.get("meta")).get("title")),
+            f"https://www.bilibili.com/read/cv{key}" if key else "", 12, key,
+        )
+    # A video-style suffix alone is not enough to override another stated type.
+    if not data:
+        return "", "", "", None, ""
+    return kind, _string(data.get("title")), _string(data.get("webpage_url")), 1, _string(data.get("aid"))
 
 
 def _normal_carrier(value: Any) -> str:
@@ -605,9 +597,11 @@ def _walk_comments(
         rpid = _string(value.get("rpid_str")) or _string(value.get("rpid"))
         if not rpid:
             continue
-        explicit_root = _string(value.get("root"))
-        current_root = explicit_root or root_rpid or rpid
-        yield rpid, current_root, parent_rpid, value, set(labels)
+        root = _string(value.get("root") or value.get("root_rpid"))
+        parent = _string(value.get("parent") or value.get("parent_rpid"))
+        current_root = root if root and root != "0" else root_rpid or rpid
+        current_parent = parent if parent and parent != "0" else parent_rpid
+        yield rpid, current_root, current_parent, value, set(labels)
         replies = value.get("replies")
         if isinstance(replies, list):
             yield from _walk_comments(
@@ -618,63 +612,72 @@ def _walk_comments(
             )
 
 
-def _extract_comments(
+def extract_comments(
     store: ArchiveStore,
     connection: sqlite3.Connection,
     row: sqlite3.Row,
     value: Any,
     *,
-    source_root: Path,
     target_uid: str | None,
 ) -> int:
     if not isinstance(value, (dict, list)):
         return 0
-    bundle = value if isinstance(value, dict) else {}
+    bundle = _dict(value)
     carrier_kind = _normal_carrier(bundle.get("carrier_kind"))
     carrier_title = _string(bundle.get("carrier_title"))
     source_url = _string(bundle.get("source_url"))
-    inferred: dict[str, Any] = {}
-    working: dict[str, Any] = {
-        "oid": _string(bundle.get("oid")),
-        "type": _integer(bundle.get("type")),
-    }
-    if not carrier_kind or not carrier_title or not source_url:
-        inferred_kind, inferred_title, inferred_url, inferred_type = _adjacent_carrier(
-            source_root, row["relpath"], working
-        )
-        if not carrier_kind and inferred_kind:
-            carrier_kind = inferred_kind
-            inferred["carrier_kind"] = "adjacent-json"
-        if not carrier_title and inferred_title:
-            carrier_title = inferred_title
+    oid = _string(bundle.get("oid"))
+    rtype = _integer(bundle.get("type", bundle.get("rtype")))
+    inferred: dict[str, str] = {}
+    path = PurePosixPath(row["relpath"])
+    if path.parent.name == "comments":
+        match = re.fullmatch(r"(\d+)-(.+)\.json", path.name, re.I)
+        if match and rtype is None:
+            rtype = int(match.group(1))
+            inferred["type"] = "filename"
+        if match and not oid:
+            oid = match.group(2)
+            inferred["oid"] = "filename"
+    groups = _comment_groups(value)
+    # Older arrays may carry the thread identity only on the replies.
+    if not oid or rtype is None:
+        for _, items in groups:
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if not oid and _string(item.get("oid")):
+                    oid = _string(item["oid"])
+                    inferred["oid"] = "comment"
+                if rtype is None:
+                    rtype = _integer(item.get("type", item.get("rtype")))
+                    if rtype is not None:
+                        inferred["type"] = "comment"
+                if oid and rtype is not None:
+                    break
+    if not all((carrier_kind, carrier_title, source_url, oid)) or rtype is None:
+        kind, title, url, adjacent_type, adjacent_oid = _adjacent_carrier(store, connection, row)
+        if not carrier_kind and kind:
+            carrier_kind = kind
+            inferred["carrier_kind"] = "adjacent-json" if kind == "video" else "path"
+        if not carrier_title and title:
+            carrier_title = title
             inferred["carrier_title"] = "adjacent-json"
-        if not source_url and inferred_url:
-            source_url = inferred_url
+        if not source_url and url:
+            source_url = url
             inferred["source_url"] = "adjacent-json"
-        if working["type"] is None and inferred_type is not None:
-            working["type"] = inferred_type
-            inferred["type"] = "adjacent-json"
-    if working["type"] is None:
-        match = re.match(r"^(\d+)-(.+)\.json$", PurePosixPath(row["relpath"]).name)
-        if match:
-            working["type"] = int(match.group(1))
-            working["oid"] = working["oid"] or match.group(2)
-            inferred.setdefault("type", "filename")
-            if not bundle.get("oid"):
-                inferred.setdefault("oid", "filename")
-    oid = _string(working["oid"])
-    rtype = working["type"] if isinstance(working["type"], int) else -1
-    if not carrier_kind and oid:
-        if rtype == 12:
-            carrier_kind = "article"
+        if rtype is None and adjacent_type is not None:
+            rtype = adjacent_type
+            inferred["type"] = "adjacent-json" if adjacent_oid else "path"
+        if not oid and adjacent_oid:
+            oid = adjacent_oid
+            inferred["oid"] = "adjacent-json"
+    if rtype is None:
+        rtype = -1
+    if not carrier_kind:
+        carrier_kind = {1: "video", 12: "article", 11: "dynamic", 17: "dynamic"}.get(rtype, "")
+        if carrier_kind:
             inferred["carrier_kind"] = "comment-type"
-        elif rtype == 1:
-            carrier_kind = "video"
-            inferred["carrier_kind"] = "comment-type"
-        elif rtype in {11, 17}:
-            carrier_kind = "dynamic"
-            inferred["carrier_kind"] = "comment-type"
-    explicit_uid = _string(bundle.get("up_uid")) or _string(bundle.get("up_uid"))
+    explicit_uid = _string(bundle.get("up_uid"))
     up_uid = explicit_uid or target_uid or ""
     if not explicit_uid and target_uid:
         inferred["up_uid"] = "target"
@@ -682,7 +685,7 @@ def _extract_comments(
     # A comment can occur in more than one selected group. Merge those group
     # labels inside one delivered package while retaining the richest payload.
     combined: dict[str, dict[str, Any]] = {}
-    for group, items in _comment_groups(value):
+    for group, items in groups:
         for rpid, root, parent, item, labels in _walk_comments(
             items, labels=(group,)
         ):
@@ -707,8 +710,8 @@ def _extract_comments(
     for rpid, enough in combined.items():
         item = enough["item"]
         member = _dict(item.get("member"))
-        author_mid = _string(member.get("mid"))
-        message = _string(_dict(item.get("content")).get("message"))
+        author_mid = _string(member.get("mid", item.get("author_mid")))
+        message = _string(_dict(item.get("content")).get("message", item.get("message", item.get("body"))))
         payload = dict(item)
         payload.setdefault("_archive_v2", {})
         if isinstance(payload["_archive_v2"], dict):
@@ -732,7 +735,7 @@ def _extract_comments(
             root_rpid=enough["root"],
             parent_rpid=enough["parent"],
             author_mid=author_mid,
-            author_name=_string(member.get("uname")),
+            author_name=_string(member.get("uname", item.get("author_name"))),
             is_up=bool(up_uid and author_mid == up_uid),
             labels=enough["labels"],
             body=message,
@@ -810,17 +813,20 @@ def extract_version(
             if value is None:
                 return
             if role == "comments":
-                _extract_comments(
+                extract_comments(
                     store,
                     connection,
                     row,
                     value,
-                    source_root=source_root,
                     target_uid=target_uid,
                 )
             else:
                 json_role = _json_role(row)
-                if json_role == "profile":
+                if row["relpath"] == "profile/history/observations.json":
+                    from .profile_history import extract_history
+
+                    extract_history(store, connection, row, value)
+                elif json_role == "profile":
                     extract_profile(store, connection, row, value)
                 elif json_role == "dynamic":
                     extract_dynamic(store, connection, row, value)

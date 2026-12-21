@@ -111,11 +111,20 @@ python scripts/publish_archive_v2.py run \
   --work-root /var/lib/weimingzi/archive-v2/work \
   --repo-root /opt/weimingzi_archive \
   --repo chosenecho/weimingzi_archive \
+  --profile-db /opt/biliyt/state/biliyt.db \
   --source bilibili:bili_23191782:/opt/biliyt/downloads/bilibili/bili_23191782 \
   --publish
 ```
 
 同一批文件再次运行不会生成第二条增量。批次开始前写入 `work-root/pending.json`；上传、远端校验或 Git 推送中断后，用相同命令重试，保留原标签、父版本、序号和包目录。只有远端资产全部核验成功，才更新 `manifests/<tag>/`、`catalog/archive-v2-releases.json` 并推送 `main`。
+
+`--profile-db` 只读上游 B 站主页统计表。归档内的 `profile/history/observations.json` 保存按采集时间排序的数组，每项只有 `target_id`、`fetched_at`、`follower`、`following`、`archive_views`、`likes`。同一时间的相同观察只入库一次。目录内原有的主页文件保持原样。
+
+ECS 从 `scripts/ops/` 安装 `vmz_publish.py` 和 `vmz_audit.py` 到 `/opt/vmz-ops/`，服务定义见 `systemd/weimingzi-publish.service`。保留刷新采集的 `weekly-refresh.conf`。部署后用 `systemctl show weimingzi-publish.service -p ExecStart -p ExecStartPre` 核对实际命令，避免旧的覆盖配置替换新参数。
+
+- ASR 先跑 `python3 /opt/vmz-ops/vmz_publish.py --test`，再用 `--dry-run` 核对当前数据。
+- 日巡检检查最新发布、私有和公开映射、采集及线上覆盖。周巡检还核对全部清单与两库对象。执行 `systemctl start vmz-audit-daily.service` 和 `systemctl start vmz-audit-weekly.service` 后，检查 `/opt/vmz-ops/latest.json` 和 `weekly.json` 的时间、版本、错误和待处理项。新增采集允许等待下次发布。
+- 恢复或发布时自动修复动态和专栏评论的历史分类与检索。老工作库升级首次运行需要额外的 SQLite 写入空间，重复运行无新增观察。
 
 ### 公开恢复
 

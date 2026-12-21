@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
+import tempfile
 import sys
 from typing import Any
 
@@ -23,6 +25,7 @@ try:
         publish_package,
         release_record,
     )
+    from .archive_v2.profile_history import export_history
     from .archive_v2.release import publish_public_delta
     from .archive_v2.store import ArchiveV2Error
 except ImportError:  # Running this file directly from scripts/.
@@ -36,6 +39,7 @@ except ImportError:  # Running this file directly from scripts/.
         publish_package,
         release_record,
     )
+    from archive_v2.profile_history import export_history
     from archive_v2.release import publish_public_delta
     from archive_v2.store import ArchiveV2Error
 
@@ -169,6 +173,7 @@ def _ingest_sources(
     private: ArchiveStore,
     sources: list[tuple[str, str, Path]],
     observed_at: str,
+    profile_db: Path | None = None,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for platform, target, source in sources:
@@ -185,6 +190,21 @@ def _ingest_sources(
             label=f"archive-v2 production {target}",
         )
         results.append(result)
+        if profile_db is not None and platform == "bilibili":
+            with tempfile.TemporaryDirectory(prefix="profile-history-") as directory:
+                root = Path(directory)
+                count = export_history(profile_db, root, target)
+                history = private.ingest_tree(
+                    root,
+                    platform=platform,
+                    target_id=target,
+                    idempotent_key_prefix=f"archive-v2-profile:{target}:",
+                    sequence=private.next_sequence(),
+                    observed_at=observed_at,
+                    source_kind="profile-history",
+                    label=f"Profile observations for {target}",
+                )
+                results.append(dict(history, observations=count))
     return results
 
 
@@ -215,6 +235,7 @@ def run_incremental(
     repository: str,
     sources: list[tuple[str, str, Path]],
     publish: bool,
+    profile_db: Path | None = None,
 ) -> dict[str, Any]:
     root = repo_root.resolve()
     work = work_root.resolve()
@@ -228,6 +249,10 @@ def run_incremental(
     if not private_store.is_dir() or not public_store.is_dir():
         raise ArchiveV2Error("Private and public production stores must exist")
 
+    private = ArchiveStore(private_store)
+    public = ArchiveStore(public_store)
+    private.repair_comment_indexes()
+    public.repair_comment_indexes()
     if pending_path.exists():
         pending = _read_json(pending_path)
         if not pending.get("tag") or not pending.get("package"):
@@ -242,7 +267,7 @@ def run_incremental(
     else:
         created_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         ingested = _ingest_sources(
-            ArchiveStore(private_store), sources, created_at
+            private, sources, created_at, profile_db
         )
         head = index["releases"][-1]
         tag = _tag_for(index, work, created_at)
@@ -261,8 +286,8 @@ def run_incremental(
         _json(pending_path, pending)
 
     delta = publish_public_delta(
-        ArchiveStore(private_store),
-        ArchiveStore(public_store),
+        private,
+        public,
         package,
         tag=tag,
         base_tag=base_tag,
@@ -327,6 +352,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="PLATFORM:TARGET_ID:PATH",
     )
+    run.add_argument("--profile-db", type=Path, help="Read Bilibili profile history from upstream SQLite")
     run.add_argument("--publish", action="store_true")
     return parser
 
@@ -348,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 result = run_incremental(
                     private_store=args.private_store,
+                    profile_db=args.profile_db,
                     public_store=args.public_store,
                     work_root=args.work_root,
                     repo_root=args.repo_root,
@@ -357,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
-    except (ArchiveV2Error, OSError, ValueError, KeyError, RuntimeError) as exc:
+    except (ArchiveV2Error, OSError, sqlite3.Error, ValueError, KeyError, RuntimeError) as exc:
         print(f"publish-archive-v2: {exc}", file=sys.stderr)
         return 1
 

@@ -11,7 +11,7 @@ Environment=HOME=/root
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=/root/.secrets/weimingzi_archive.env
 ExecStart=/usr/bin/python3 /opt/vmz-ops/vmz_publish.py --publish
-ExecStart=/usr/bin/python3 /opt/weimingzi_archive/scripts/publish_archive_v2.py run --private-store /var/lib/weimingzi/archive-v2/private --public-store /var/lib/weimingzi/archive-v2/public --work-root /var/lib/weimingzi/archive-v2/work --repo-root /opt/weimingzi_archive --repo chosenecho/weimingzi_archive --source bilibili:bili_23191782:/opt/biliyt/downloads/bilibili/bili_23191782 --publish
+ExecStart=/usr/bin/python3 /opt/weimingzi_archive/scripts/publish_archive_v2.py run --private-store /var/lib/weimingzi/archive-v2/private --public-store /var/lib/weimingzi/archive-v2/public --work-root /var/lib/weimingzi/archive-v2/work --repo-root /opt/weimingzi_archive --repo chosenecho/weimingzi_archive --source bilibili:bili_23191782:/opt/biliyt/downloads/bilibili/bili_23191782 --profile-db /opt/biliyt/state/biliyt.db --publish
 StandardOutput=append:/var/log/weimingzi-publish.log
 StandardError=append:/var/log/weimingzi-publish.log
 Nice=10

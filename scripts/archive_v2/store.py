@@ -166,11 +166,15 @@ def classify_file(relpath: str) -> tuple[str, str, str]:
     path = PurePosixPath(relpath)
     name = path.name
     lowered = name.lower()
-    if lowered.endswith(".comments.json") or (
-        path.parent.name == "comments" and suffix_of(path) == ".json"
-    ):
+    companion = path.parent.parent.name in {"articles", "dynamics"}
+    standalone = path.parent.name == "comments"
+    if (lowered.endswith(".comments.json")
+            or (companion and lowered == "comments.json")
+            or (standalone and path.suffix.lower() == ".json")):
         return "comments", "json", ""
-    if lowered.endswith(".comments.md"):
+    if (lowered.endswith(".comments.md")
+            or (companion and lowered == "comments.md")
+            or (standalone and re.fullmatch(r"\d+-.+\.md", lowered))):
         return "comment_markdown", "md", ""
     if lowered.endswith(".info.json"):
         return "video_metadata", "json", ""
@@ -195,10 +199,6 @@ def classify_file(relpath: str) -> tuple[str, str, str]:
     if suffix in {".txt", ".html", ".htm"}:
         return "text", suffix[1:], ""
     return "unknown", suffix[1:] if suffix else "", ""
-
-
-def suffix_of(path: PurePosixPath) -> str:
-    return path.suffix.lower()
 
 
 SCHEMA = """
@@ -396,11 +396,19 @@ class InventoryFile:
     status: str
 
     def fingerprint_value(self) -> dict[str, Any]:
+        # Preserve delivery identities from before companion classification.
+        role = self.role
+        if role in {"comments", "comment_markdown"}:
+            path = PurePosixPath(self.relpath)
+            if path.name.lower() == "comments.json" and path.parent.name != "comments":
+                role = "json"
+            elif role == "comment_markdown" and not path.name.lower().endswith(".comments.md"):
+                role = "markdown"
         return {
             "path": self.relpath,
             "size": self.size,
             "sha256": self.digest,
-            "role": self.role,
+            "role": role,
             "format": self.format,
             "language": self.language,
             "item_key": self.item_key,
@@ -1031,6 +1039,106 @@ class ArchiveStore:
             (rowid, *values),
         )
 
+    def repair_comment_indexes(self) -> dict[str, int]:
+        """Reclassify pre-fix companions and index every historical JSON version."""
+        from .extract import _load_json, extract_comments
+
+        stats = {"reclassified": 0, "json_versions": 0, "new_comments": 0, "search_keys": 0}
+        with self.exclusive_lock(), self.connection() as connection:
+            versions = connection.execute(
+                """
+                SELECT fv.*, t.platform_uid FROM file_versions fv
+                JOIN targets t USING(platform,target_id)
+                WHERE (role='json' AND relpath LIKE '%/comments.json')
+                   OR (role='markdown' AND
+                      (relpath LIKE '%/comments.md' OR relpath LIKE 'comments/%.md'
+                       OR relpath LIKE '%/comments/%.md'))
+                ORDER BY fv.id
+                """
+            ).fetchall()
+            first_id = connection.execute(
+                "SELECT coalesce(max(id),0) FROM comments"
+            ).fetchone()[0]
+            documents = []
+            for row in versions:
+                role, _, _ = classify_file(row["relpath"])
+                if role not in {"comments", "comment_markdown"}:
+                    continue
+                connection.execute(
+                    "UPDATE file_versions SET role=? WHERE id=?", (role, row["id"])
+                )
+                stats["reclassified"] += 1
+                if role == "comment_markdown":
+                    # Standalone Markdown used to be indexed a second time as a document.
+                    deleted = connection.execute(
+                        "DELETE FROM records WHERE file_version_id=? AND kind='document' "
+                        "AND method='archive-v2/markdown'", (row["id"],)
+                    )
+                    if deleted.rowcount:
+                        documents.append((row["platform"], row["target_id"], "document", row["relpath"]))
+                    continue
+                stats["json_versions"] += 1
+                stats["new_comments"] += extract_comments(
+                    self, connection, row, _load_json(self, row), target_uid=row["platform_uid"]
+                )
+            self.refresh_search_keys(connection, record_keys=documents)
+            if stats["new_comments"]:
+                stats["search_keys"] = self._index_repaired_comments(connection, first_id)
+            connection.commit()
+        return stats
+
+    @staticmethod
+    def _index_repaired_comments(connection: sqlite3.Connection, first_id: int) -> int:
+        # Keep only narrow identities in temporary storage. A newer delta can
+        # already be indexed, so choose the winner across all observations.
+        connection.execute(
+            """
+            CREATE TEMP TABLE repaired AS
+            WITH touched AS (
+              SELECT DISTINCT platform,target_id,carrier_kind,rtype,oid,rpid
+              FROM comments WHERE id>?
+            )
+            SELECT t.target_id, t.carrier_kind||':'||t.rtype||':'||t.oid||':'||t.rpid AS item_key,
+              (SELECT c.id FROM comments c
+               JOIN file_seen fs ON fs.file_version_id=c.file_version_id
+               JOIN deliveries d ON d.id=fs.delivery_id
+               WHERE c.platform=t.platform AND c.target_id=t.target_id
+                 AND c.carrier_kind=t.carrier_kind AND c.rtype=t.rtype
+                 AND c.oid=t.oid AND c.rpid=t.rpid
+               GROUP BY c.id
+               ORDER BY max(d.sequence) DESC, max(d.observed_at) DESC, c.id DESC
+               LIMIT 1) AS winner
+            FROM touched t
+            """,
+            (first_id,),
+        )
+        connection.execute(
+            """
+            DELETE FROM search_fts WHERE rowid IN (
+              SELECT k.fts_rowid FROM repaired r JOIN search_keys k
+              ON k.target_id=r.target_id AND k.kind='comment' AND k.item_key=r.item_key
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO search_keys(target_id,kind,item_key)
+            SELECT target_id,'comment',item_key FROM repaired
+            """
+        )
+        inserted = connection.execute(
+            """
+            INSERT INTO search_fts(rowid,target_id,kind,item_key,title,body,source_url,
+                                   published_at,local_path)
+            SELECT k.fts_rowid,r.target_id,'comment',r.item_key,'',c.body,'','',fv.relpath
+            FROM repaired r JOIN search_keys k
+              ON k.target_id=r.target_id AND k.kind='comment' AND k.item_key=r.item_key
+            JOIN comments c ON c.id=r.winner
+            JOIN file_versions fv ON fv.id=c.file_version_id
+            """
+        )
+        return inserted.rowcount
+
     def rebuild_search(self, connection: sqlite3.Connection) -> None:
         connection.execute("DELETE FROM search_fts")
         connection.execute("DELETE FROM search_keys")
@@ -1039,7 +1147,8 @@ class ArchiveStore:
         records = connection.execute(
             """
             SELECT * FROM (
-              SELECT r.*, fv.relpath,
+              SELECT r.platform,r.target_id,r.kind,r.item_key,r.title,r.body,r.source_url,
+                     r.published_at,fv.relpath,
                 ROW_NUMBER() OVER (
                   PARTITION BY r.platform,r.target_id,r.kind,r.item_key
                   ORDER BY max(d.sequence) DESC, max(d.observed_at) DESC, r.id DESC
@@ -1076,7 +1185,7 @@ class ArchiveStore:
         comments = connection.execute(
             """
             SELECT * FROM (
-              SELECT c.*, fv.relpath,
+              SELECT c.platform,c.target_id,c.carrier_kind,c.rtype,c.oid,c.rpid,c.body,fv.relpath,
                 ROW_NUMBER() OVER (
                   PARTITION BY c.platform,c.target_id,c.carrier_kind,
                                c.rtype,c.oid,c.rpid
@@ -1113,7 +1222,8 @@ class ArchiveStore:
         legacy = connection.execute(
             """
             SELECT * FROM (
-              SELECT lo.*,
+              SELECT lo.platform,lo.target_id,lo.kind,lo.item_key,lo.title,lo.body,
+                     lo.source_url,lo.published_at,lo.source_id,
                 ROW_NUMBER() OVER (
                   PARTITION BY lo.platform,lo.target_id,lo.kind,lo.item_key
                   ORDER BY lo.source_id DESC,lo.id DESC
@@ -1316,7 +1426,7 @@ class ArchiveStore:
             carrier_kind, rtype, oid, rpid = item_key.split(":", 3)
             comment = connection.execute(
                 """
-                SELECT c.*, fv.relpath
+                SELECT c.target_id,c.body,fv.relpath
                 FROM comments c
                 JOIN file_versions fv ON fv.id=c.file_version_id
                 JOIN file_seen fs ON fs.file_version_id=fv.id

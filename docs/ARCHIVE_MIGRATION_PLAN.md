@@ -68,6 +68,8 @@
 
 完整测试为 255 项通过，用时 141.417 秒。真实输入重建、补齐远端新发布的旧增量、公开投影、打包、两轮独立恢复、检索重建、泄露扫描和比较累计运行约 102 分钟，耗时只作本机记录，不是正确性门槛。逐文件去向、输入摘要和机器可读结果保存在忽略目录 `.state/archive-v2-migration-clean/` 的 `release-report.json`、`late-old-delta-report.json`、`public-chain-compare-r2.json`、`acceptance-report-r2.json` 和 `full-tests-r2.log`。
 
+上表的 221,621 条历史观察仅对应旧基线 SQLite。复核旧增量时，另有 619 条主页统计，其中 284 条无法由已有主页快照完整还原。旧增量中还有 239 个评论 ID 仅保留在原件中。补验必须逐项比较统计时间和四项指标，并验证评论正文、结构化记录和检索，不能只用文件总数或基线数据库计数判定完成。
+
 ## 7. 生产切换记录
 
 - 代码先提交并推送到 `main`，随后发布公开基线 `archive-v2-base-2017.12.14-2026.12.20-r2`，清单 SHA-256 为 `0f83eebee3a76a4712ebe4f48cb4359556e87b634011f53f7eb4a4faa8686cc6`。GitHub 共 13 个资产，逐个完成远端摘要核对后，才把清单和 `catalog/archive-v2-releases.json` 推送到 `main`。

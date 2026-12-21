@@ -3,7 +3,9 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
+from contextlib import closing
 import unittest
 from unittest.mock import patch
 
@@ -190,6 +192,49 @@ class ArchiveV2PublishTests(unittest.TestCase):
         self.assertFalse(second["published"])
         self.assertEqual(second["changed_count"], 0)
         self.assertFalse((self.root / "work" / "pending.json").exists())
+
+    def test_profile_history_is_published_and_restored_with_regular_changes(self) -> None:
+        repo = self.root / "repo"
+        install_release_metadata(repo, self.base, repository=self.repository)
+        db = self.root / "upstream.db"
+        with closing(sqlite3.connect(db)) as upstream:
+            upstream.execute(
+                "CREATE TABLE profile_snapshots(target_id, fetched_at, follower, "
+                "following, archive_views, likes, private_note)"
+            )
+            upstream.execute(
+                "INSERT INTO profile_snapshots VALUES "
+                "('bili_23191782','2026-01-01T02:00:00+00:00',10,2,30,5,'private-note')"
+            )
+            upstream.commit()
+        args = dict(
+            private_store=self.private.root, public_store=self.public.root,
+            work_root=self.root / "work", repo_root=repo, repository=self.repository,
+            sources=[("bilibili", "bili_23191782", self.source)],
+            profile_db=db, publish=False,
+        )
+        with patch("scripts.publish_archive_v2._prepare_checkout"):
+            batch = run_incremental(**args)
+            self.assertEqual(batch["changed_count"], 2)
+            self.assertEqual(batch["ingested"][-1]["observations"], 1)
+            self.assertEqual(run_incremental(**args)["changed_count"], 0)
+        delta, = (self.root / "work" / "releases").iterdir()
+        dest = self.root / "fresh"
+        with patch("sys.stdout"):
+            self.assertEqual(restore_main([
+                "--release-dir", str(self.base), "--release-dir", str(delta),
+                "--dest", str(dest),
+            ]), 0)
+        with ArchiveStore(dest).connection(read_only=True) as conn:
+            rows = conn.execute(
+                "SELECT payload_json FROM records WHERE kind='profile_snapshot'"
+            ).fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(json.loads(rows[0][0])["follower"], 10)
+            self.assertNotIn("private-note", rows[0][0])
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM search_fts WHERE kind='profile_snapshot'"
+            ).fetchone()[0], 1)
 
     def test_offline_restore_entry_accepts_only_the_new_chain(self) -> None:
         destination = self.root / "restored"
