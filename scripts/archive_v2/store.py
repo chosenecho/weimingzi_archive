@@ -1043,8 +1043,28 @@ class ArchiveStore:
         """Reclassify pre-fix companions and index every historical JSON version."""
         from .extract import _load_json, extract_comments
 
-        stats = {"reclassified": 0, "json_versions": 0, "new_comments": 0, "search_keys": 0}
+        stats = {"reclassified": 0, "json_versions": 0, "new_comments": 0,
+                 "restored_bodies": 0, "search_keys": 0}
         with self.exclusive_lock(), self.connection() as connection:
+            # Older exports stored plain text in content. Keep repeated checks
+            # cheap without reading the full history of large JSON payloads.
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS comments_empty_body ON comments(id) WHERE body=''"
+            )
+            updates = []
+            keys = set()
+            for row in connection.execute(
+                "SELECT id,platform,target_id,carrier_kind,rtype,oid,rpid,payload_json "
+                "FROM comments WHERE body=''"
+            ):
+                content = json.loads(row["payload_json"]).get("content")
+                if isinstance(content, str) and content:
+                    updates.append((content, row["id"]))
+                    key = f"{row['carrier_kind']}:{row['rtype']}:{row['oid']}:{row['rpid']}"
+                    keys.add((row["platform"], row["target_id"], key))
+            if updates:
+                connection.executemany("UPDATE comments SET body=? WHERE id=?", updates)
+                stats["restored_bodies"] = len(updates)
             versions = connection.execute(
                 """
                 SELECT fv.*, t.platform_uid FROM file_versions fv
@@ -1081,9 +1101,15 @@ class ArchiveStore:
                 stats["new_comments"] += extract_comments(
                     self, connection, row, _load_json(self, row), target_uid=row["platform_uid"]
                 )
-            self.refresh_search_keys(connection, record_keys=documents)
+            self.refresh_search_keys(connection, record_keys=documents, comment_keys=keys)
+            stats["search_keys"] = len(keys)
             if stats["new_comments"]:
-                stats["search_keys"] = self._index_repaired_comments(connection, first_id)
+                stats["search_keys"] += self._index_repaired_comments(connection, first_id)
+            if updates or stats["new_comments"]:
+                # The original baseline has stale FTS postings. Regenerate the
+                # inverted index once from the repaired documents, keeping IDs.
+                connection.execute("INSERT INTO search_fts(search_fts) VALUES('rebuild')")
+                connection.execute("INSERT INTO search_fts(search_fts) VALUES('integrity-check')")
             connection.commit()
         return stats
 

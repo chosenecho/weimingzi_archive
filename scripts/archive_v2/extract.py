@@ -711,7 +711,10 @@ def extract_comments(
         item = enough["item"]
         member = _dict(item.get("member"))
         author_mid = _string(member.get("mid", item.get("author_mid")))
-        message = _string(_dict(item.get("content")).get("message", item.get("message", item.get("body"))))
+        content = item.get("content")
+        message = _string(_dict(content).get("message", item.get("message", item.get("body"))))
+        if not message and isinstance(content, str):
+            message = content
         payload = dict(item)
         payload.setdefault("_archive_v2", {})
         if isinstance(payload["_archive_v2"], dict):

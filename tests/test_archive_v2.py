@@ -322,6 +322,37 @@ class ArchiveV2StoreTests(unittest.TestCase):
                          ("77", "78", 1))
         self.assertEqual(len(self.store.search("评论正文")), 1)
 
+    def test_flat_comment_bodies_recovered_without_replacing_newer_versions(self) -> None:
+        path = "articles/old/comments.json"
+        self.write(path, json.dumps([
+            {"oid": "101", "rpid": 1, "content": "历史正文"},
+            {"oid": "101", "rpid": 2, "content": "保留正文"},
+            {"oid": "101", "rpid": 3, "content": ""},
+        ]))
+        self.ingest("flat", 0)
+        self.assertEqual(len(self.store.search("保留正文")), 1)
+        with self.store.connection() as db:
+            db.execute("UPDATE comments SET body=''")
+            self.store.rebuild_search(db)
+            # Reproduce a stale posting in an unrelated search document.
+            db.execute("UPDATE search_fts SET body='失效正文' WHERE rowid=3")
+            db.execute("UPDATE search_fts_content SET c4='' WHERE id=3")
+            db.commit()
+        self.write(path, json.dumps([
+            {"oid": "101", "rpid": 1, "content": {"message": "新版正文"}},
+        ]))
+        self.ingest("newer", 1)
+        self.assertEqual(self.store.repair_comment_indexes()["restored_bodies"], 2)
+        self.assertFalse(any(self.store.repair_comment_indexes().values()))
+        self.assertEqual(len(self.store.search("保留正文")), 1)
+        self.assertEqual(len(self.store.search("新版正文")), 1)
+        self.assertFalse(self.store.search("历史正文"))
+        self.assertFalse(self.store.search("失效正文"))
+        with self.store.connection() as db:
+            db.execute("INSERT INTO search_fts(search_fts) VALUES('integrity-check')")
+            self.assertEqual([r[0] for r in db.execute("SELECT body FROM comments ORDER BY id")],
+                             ["历史正文", "保留正文", "", "新版正文"])
+
     def test_repair_historical_comments_and_preserve_newer_delta(self) -> None:
         from unittest.mock import patch
         from scripts.archive_v2.store import classify_file
@@ -348,7 +379,8 @@ class ArchiveV2StoreTests(unittest.TestCase):
         self.ingest("third", 2)
         self.assertEqual(self.store.stats()["comments"], 1)
         self.assertEqual(self.store.repair_comment_indexes(), {
-            "reclassified": 3, "json_versions": 2, "new_comments": 3, "search_keys": 2,
+            "reclassified": 3, "json_versions": 2, "new_comments": 3,
+            "restored_bodies": 0, "search_keys": 2,
         })
         self.assertFalse(any(self.store.repair_comment_indexes().values()))
         self.assertEqual(self.store.stats()["comments"], 4)
