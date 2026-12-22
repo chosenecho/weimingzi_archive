@@ -892,6 +892,9 @@ class ArchiveStore:
                 target_id=target_id,
                 target_uid=target_uid,
             )
+        from .attachments import refresh_attachments
+
+        refresh_attachments(self, connection, delivery_id)
         after_records = connection.execute("SELECT count(*) FROM records").fetchone()[0]
         after_comments = connection.execute("SELECT count(*) FROM comments").fetchone()[0]
         return after_records - before_records, after_comments - before_comments

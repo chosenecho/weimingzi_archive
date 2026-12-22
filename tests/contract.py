@@ -1,0 +1,90 @@
+"""Run the upstream fixture through both downstream distribution modes."""
+
+from collections import Counter
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.archive_v2.release import (  # noqa: E402
+    ArchiveStore, apply_release, pack_base_release, scan_public_store,
+)
+from scripts.archive_v2.snapshot import build_public_store  # noqa: E402
+
+UPSTREAM = Path(sys.argv[1]).resolve() if __name__ == "__main__" else None
+
+
+def upstream(*args):
+    subprocess.run(
+        ["uv", "run", "--offline", "--frozen", "python", "tests/contract.py", *args],
+        cwd=UPSTREAM, check=True,
+    )
+
+
+class Contract(unittest.TestCase):
+    def test_roundtrip(self):
+        scratch = Path(__file__).resolve().parents[1] / ".state"
+        scratch.mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=scratch) as work:
+            root = Path(work)
+            original = root / "original"
+            upstream("generate", original)
+            private = ArchiveStore.initialize(root / "private")
+            for i, target in enumerate(sorted(original.glob("*/*"))):
+                private.ingest_tree(
+                    target, platform=target.parent.name, target_id=target.name,
+                    sequence=i, delivery_key=target.name, observed_at="2026-01-02T03:04:05Z",
+                )
+            internal = self.restore(root, private, "internal")
+            restored = root / "restored"
+            for row in internal.current_file_versions():
+                path = restored / row["platform"] / row["target_id"] / row["relpath"]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(internal.blob_path(row["sha256"]), path)
+            upstream("verify", original, restored)
+            public, _ = build_public_store(internal, root / "projection")
+            clean = self.restore(root, public, "public")
+            self.assertEqual(len(clean.current_file_versions()), len(internal.current_file_versions()))
+            self.assertFalse(scan_public_store(clean)["findings"])
+            with clean.connection(read_only=True) as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM projection_state").fetchone())
+                self.assertEqual(db.execute("SELECT count(*) FROM comments").fetchone()[0], 28)
+                rows = list(db.execute("SELECT kind,body,payload_json FROM records"))
+            counts = Counter(row["kind"] for row in rows)
+            for kind, n in dict(profile=1, collection=1, video=3, dynamic=4, article=1,
+                                favorite=1, favorite_item=1, image=5, subtitle=5,
+                                danmaku=1, comment_bundle=7).items():
+                self.assertEqual(counts[kind], n, counts)
+            payloads = [json.loads(r["payload_json"]) for r in rows if r["kind"] == "video"]
+            video = next(v for v in payloads if v["id"].endswith("_p1"))
+            self.assertIs(video["has_drm"], False)
+            self.assertIs(video["playable_in_embed"], True)
+            self.assertEqual(video["chapters"][0]["start_time"], 0)
+            self.assertEqual(video["aspect_ratio"], 1.78)
+            self.assertEqual(video["available_at"], 1700000000)
+            self.assertEqual(video["media_type"], "video")
+            for kind, body in [("subtitle", "样本"), ("danmaku", "弹幕")]:
+                self.assertTrue(any(r["kind"] == kind and r["body"] == body for r in rows))
+            for query, suffix in [("字幕检索样本", ".zh.srt"), ("同语异格式", ".zh.vtt"),
+                                  ("Multilingual", ".en.vtt"), ("专栏正文内容", "article.json"),
+                                  ("最新动态", "dynamic.json"), ("合集一", "collections.json"),
+                                  ("UP主亲自回复", "comments/1-170002.json")]:
+                self.assertTrue(any(hit["local_path"].endswith(suffix)
+                                    for hit in clean.search(query)), query)
+
+    def restore(self, root, store, kind):
+        package = root / (kind + "-package")
+        destination = root / (kind + "-restore")
+        pack_base_release(store, package, tag="archive-v2-base-contract", distribution_kind=kind)
+        self.assertFalse(apply_release(destination, package)["unchanged"])
+        self.assertTrue(apply_release(destination, package)["unchanged"])
+        return ArchiveStore(destination)
+
+
+if __name__ == "__main__":
+    unittest.main(argv=sys.argv[:1])

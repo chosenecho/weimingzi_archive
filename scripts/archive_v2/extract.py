@@ -81,13 +81,6 @@ def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
-def _html_text(value: Any) -> str:
-    text = _string(value)
-    if not text:
-        return ""
-    return HTML_TAG.sub(" ", unescape(text)).replace("\xa0", " ").strip()
-
-
 def _compact_lines(values: Iterable[str]) -> str:
     result: list[str] = []
     for value in values:
@@ -106,9 +99,8 @@ def extract_video(
     key = (
         _string(value.get("id"))
         or _string(value.get("display_id"))
-        or row["item_key"]
     )
-    if object_type == "playlist":
+    if object_type in {"playlist", "multi_video"}:
         if not key:
             return ""
         store.add_record(
@@ -122,15 +114,29 @@ def extract_video(
             payload={
                 "id": key,
                 "title": _string(value.get("title")),
-                "entry_count": _integer(value.get("playlist_count"))
-                or _integer(value.get("n_entries")),
+                "entry_count": _integer(value.get("playlist_count", value.get("n_entries"))),
             },
             method="archive-v2/video-json",
         )
         return key
     if not key:
         return ""
+    fields = """
+        _type _version epoch extractor_key fulltitle alt_title webpage_url_domain
+        webpage_url_basename uploader_url channel channel_id channel_url channel_follower_count
+        channel_is_verified release_date modified_date release_timestamp modified_timestamp
+        created duration_string start_time end_time dislike_count concurrent_view_count
+        categories language license age_limit is_live was_live playlist playlist_title
+        n_entries series season episode season_number episode_number chapters thumbnail
+        format_id format format_note ext container protocol resolution audio_ext video_ext
+        dynamic_range quality preference source_preference language_preference width height
+        fps vcodec acodec audio_channels asr tbr vbr abr filesize filesize_approx
+        _old_archive_ids playlist_uploader playlist_uploader_id playlist_channel
+        playlist_channel_id playlist_webpage_url track album artist artists release_year
+        heatmap aspect_ratio available_at has_drm media_type playable_in_embed
+    """.split()
     payload = {
+        **{field: value[field] for field in fields if field in value},
         "id": key,
         "display_id": _string(value.get("display_id")),
         "bvid": _string(value.get("bvid")),
@@ -171,245 +177,6 @@ def extract_video(
     return key
 
 
-def _dynamic_text(dynamic: dict[str, Any]) -> str:
-    modules = _dict(dynamic.get("modules"))
-    module_dynamic = _dict(modules.get("module_dynamic"))
-    chunks: list[str] = []
-    for path in (
-        ("desc", "text"),
-        ("major", "opus", "title"),
-        ("major", "opus", "summary", "text"),
-        ("major", "archive", "title"),
-        ("major", "article", "title"),
-        ("major", "common", "title"),
-    ):
-        value: Any = module_dynamic
-        for part in path:
-            value = _dict(value).get(part)
-        if text := _string(value).strip():
-            chunks.append(text)
-    return "\n".join(dict.fromkeys(chunks))
-
-
-def extract_dynamic(
-    store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row, value: Any
-) -> str:
-    if not isinstance(value, dict):
-        return ""
-    key = _string(value.get("id_str"))
-    if not key:
-        return ""
-    modules = _dict(value.get("modules"))
-    author = _dict(modules.get("module_author"))
-    stats = _dict(modules.get("module_stat"))
-    basic = _dict(value.get("basic"))
-    body = _dynamic_text(value)
-    payload = {
-        "id_str": key,
-        "type": _string(value.get("type")),
-        "author": _string(author.get("name")),
-        "author_mid": _string(author.get("mid")),
-        "pub_ts": author.get("pub_ts"),
-        "pub_time": _string(author.get("pub_time")),
-        "text": body,
-        "like_count": _integer(_dict(stats.get("like")).get("count")),
-        "comment_count": _integer(_dict(stats.get("comment")).get("count")),
-        "forward_count": _integer(_dict(stats.get("forward")).get("count")),
-        "comment_oid": _string(basic.get("comment_id_str")) or key,
-        "comment_type": _integer(basic.get("comment_type")) or 17,
-        "has_original": isinstance(value.get("orig"), dict),
-    }
-    store.add_record(
-        connection,
-        row=row,
-        kind="dynamic",
-        item_key=key,
-        title=body.splitlines()[0][:120] if body else f"动态 {key}",
-        body=body,
-        source_url=f"https://t.bilibili.com/{key}",
-        published_at=_platform_time(author.get("pub_ts")),
-        payload=payload,
-        method="archive-v2/dynamic-json",
-    )
-    return key
-
-
-def _article_body(detail: Any, html_text: str) -> str:
-    if not isinstance(detail, dict):
-        return _html_text(html_text)
-    chunks: list[str] = []
-
-    def visit(node: Any) -> None:
-        if isinstance(node, dict):
-            for key in ("words", "text", "content", "latex_content"):
-                value = node.get(key)
-                if isinstance(value, str) and key != "content":
-                    chunks.append(value)
-            if isinstance(node.get("content"), str):
-                chunks.append(node["content"])
-            for key, child in node.items():
-                if key in {"words", "text", "latex_content"}:
-                    continue
-                if key == "content" and isinstance(child, str):
-                    continue
-                visit(child)
-        elif isinstance(node, list):
-            for child in node:
-                visit(child)
-
-    paragraphs = _dict(detail.get("content")).get("paragraphs")
-    if isinstance(paragraphs, list):
-        visit(paragraphs)
-    else:
-        modules = detail.get("modules")
-        if not isinstance(modules, list):
-            modules = _dict(detail.get("item")).get("modules")
-        visit(modules)
-    return _compact_lines(chunks) or _html_text(html_text)
-
-
-def extract_article(
-    store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row, value: Any
-) -> str:
-    if not isinstance(value, dict) or not _string(value.get("cv_id")):
-        return ""
-    key = _string(value.get("cv_id"))
-    meta = _dict(value.get("meta"))
-    author = _dict(meta.get("author"))
-    stats = _dict(meta.get("stats"))
-    body = _article_body(value.get("opus_detail"), _string(value.get("html_text")))
-    payload = {
-        "cv_id": key,
-        "opus_id": _string(value.get("opus_id")),
-        "title": _string(meta.get("title")),
-        "author": _string(author.get("name")),
-        "author_mid": _string(author.get("mid")),
-        "category": _string(_dict(meta.get("category")).get("name")),
-        "publish_time": meta.get("publish_time"),
-        "summary": _string(meta.get("summary")),
-        "body": body,
-        "view_count": _integer(stats.get("view")),
-        "like_count": _integer(stats.get("like")),
-        "reply_count": _integer(stats.get("reply")),
-    }
-    store.add_record(
-        connection,
-        row=row,
-        kind="article",
-        item_key=key,
-        title=payload["title"],
-        body=body or payload["summary"],
-        source_url=f"https://www.bilibili.com/read/cv{key}",
-        published_at=_platform_time(meta.get("publish_time")),
-        payload=payload,
-        method="archive-v2/article-json",
-    )
-    return key
-
-
-def extract_profile(
-    store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row, value: Any
-) -> str:
-    if not isinstance(value, dict):
-        return ""
-    user = _dict(value.get("user_info"))
-    key = _string(value.get("uid") or user.get("mid"))
-    if not key:
-        return ""
-    relation = _dict(value.get("relation_stat"))
-    upstat = _dict(value.get("upstat"))
-    collections = _list(value.get("collections"))
-    payload = {
-        "uid": key,
-        "fetched_at": _string(value.get("fetched_at")),
-        "name": _string(user.get("name")),
-        "sign": _string(user.get("sign")),
-        "level": _integer(user.get("level")),
-        "official_title": _string(_dict(user.get("official")).get("title")),
-        "follower": _integer(relation.get("follower")),
-        "following": _integer(relation.get("following")),
-        "archive_views": _integer(_dict(upstat.get("archive")).get("view")),
-        "likes": _integer(upstat.get("likes")),
-        "collection_count": len(collections),
-        "collections": collections,
-    }
-    store.add_record(
-        connection,
-        row=row,
-        kind="profile",
-        item_key=key,
-        title=payload["name"],
-        body=payload["sign"],
-        source_url=f"https://space.bilibili.com/{key}",
-        published_at=payload["fetched_at"],
-        payload=payload,
-        method="archive-v2/profile-json",
-    )
-    return key
-
-
-def extract_favorites(
-    store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row, value: Any
-) -> str:
-    if not isinstance(value, dict):
-        return ""
-    folder = _dict(value.get("folder"))
-    key = _string(folder.get("id"))
-    if not key:
-        return ""
-    medias = _list(value.get("medias"))
-    payload = {
-        "folder_id": key,
-        "title": _string(folder.get("title")),
-        "media_count": _integer(folder.get("media_count")),
-        "saved_count": len(medias),
-        "fetched_at": _string(value.get("fetched_at")),
-    }
-    store.add_record(
-        connection,
-        row=row,
-        kind="favorite",
-        item_key=key,
-        title=payload["title"],
-        body="\n".join(
-            _string(_dict(item).get("title"))
-            for item in medias
-            if _string(_dict(item).get("title"))
-        ),
-        published_at=payload["fetched_at"],
-        payload=payload,
-        method="archive-v2/favorite-json",
-    )
-    for index, media in enumerate(medias):
-        item = _dict(media)
-        media_key = _string(item.get("bvid") or item.get("id")) or str(index)
-        store.add_record(
-            connection,
-            row=row,
-            kind="favorite_item",
-            item_key=f"{key}:{media_key}",
-            title=_string(item.get("title")),
-            body=_string(_dict(item.get("upper")).get("name")),
-            source_url=(
-                f"https://www.bilibili.com/video/{_string(item.get('bvid'))}"
-                if _string(item.get("bvid"))
-                else ""
-            ),
-            published_at=_platform_time(item.get("fav_time")),
-            payload={
-                "folder_id": key,
-                "bvid": _string(item.get("bvid")),
-                "id": _string(item.get("id")),
-                "title": _string(item.get("title")),
-                "upper": _string(_dict(item.get("upper")).get("name")),
-                "duration": item.get("duration"),
-                "fav_time": item.get("fav_time"),
-            },
-            method="archive-v2/favorite-json",
-        )
-    return key
-
-
 def _json_role(row: sqlite3.Row) -> str:
     name = PurePosixPath(row["relpath"]).name.lower()
     if name == "profile.json":
@@ -425,13 +192,8 @@ def _json_role(row: sqlite3.Row) -> str:
     return row["role"]
 
 
-def _extract_subtitle(
-    store: ArchiveStore,
-    connection: sqlite3.Connection,
-    row: sqlite3.Row,
-) -> bool:
-    text = _text(store, row).replace("\r\n", "\n").replace("\r", "\n")
-    file_format = row["format"]
+def subtitle_text(text: str, file_format: str) -> str:
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     lines: list[str] = []
     if file_format == "srt":
         for block in re.split(r"\n\s*\n", text):
@@ -455,18 +217,21 @@ def _extract_subtitle(
                 or stripped.isdigit()
             ):
                 continue
-            lines.append(HTML_TAG.sub("", stripped))
+            lines.append(unescape(HTML_TAG.sub("", stripped)))
     elif file_format in {"ass", "ssa"}:
         in_events = False
+        columns = 10
         for line in text.splitlines():
             stripped = line.strip()
             if stripped.startswith("["):
                 in_events = stripped.lower() == "[events]"
                 continue
+            if in_events and stripped.lower().startswith("format:"):
+                columns = len(stripped.partition(":")[2].split(","))
             if in_events and stripped.lower().startswith("dialogue:"):
                 _, _, body = stripped.partition(":")
-                fields = body.split(",", 9)
-                if len(fields) == 10:
+                fields = body.split(",", columns - 1)
+                if len(fields) == columns:
                     lines.append(ASS_OVERRIDE.sub("", fields[-1]).replace(r"\N", "\n"))
     elif file_format == "lrc":
         lines = [
@@ -474,38 +239,20 @@ def _extract_subtitle(
             for line in text.splitlines()
             if not re.match(r"^\[(?:ar|al|ti|by|offset|re|ve):", line, re.I)
         ]
-    body = _compact_lines(lines)
-    if not body:
-        return False
-    key = (
-        f"{row['item_key'] or row['relpath']}:{row['language'] or 'unknown'}"
-    )
-    store.add_record(
-        connection,
-        row=row,
-        kind="subtitle",
-        item_key=key,
-        title=PurePosixPath(row["relpath"]).name,
-        body=body,
-        payload={
-            "video_id": row["item_key"],
-            "language": row["language"],
-            "format": file_format,
-            "text": body,
-        },
-        method=f"archive-v2/subtitle-{file_format}",
-    )
-    return True
+    elif file_format == "json3":
+        for event in _list(_dict(json.loads(text)).get("events")):
+            lines.append("".join(_string(_dict(seg).get("utf8"))
+                                 for seg in _list(_dict(event).get("segs"))))
+    elif file_format in {"ttml", "srv1", "srv2", "srv3"}:
+        from xml.etree import ElementTree
 
-
-def _dict_text(value: Any) -> str:
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list):
-        return "".join(_dict_text(item) for item in value)
-    if isinstance(value, dict):
-        return "".join(_dict_text(child) for child in value.values())
-    return ""
+        try:
+            root = ElementTree.fromstring(text)
+        except ElementTree.ParseError as exc:
+            raise ValueError("Invalid subtitle XML") from exc
+        lines = ["".join(node.itertext()) for node in root.iter()
+                 if node.tag.split("}")[-1] in {"p", "text"}]
+    return _compact_lines(lines)
 
 
 def _adjacent_carrier(
@@ -800,13 +547,17 @@ def extract_version(
     authority for every upstream field that this queryable projection omits.
     """
 
+    from .attachments import extract_attachment
+    from .content import extract_article, extract_dynamic
+    from .details import extract_collections, extract_comment_bundle, extract_favorites, extract_profile
+
     role = row["role"]
     try:
         if role == "video_metadata":
             value = _load_json(store, row)
             if value is not None:
                 key = extract_video(store, connection, row, value)
-                if key and not row["item_key"]:
+                if key and key != row["item_key"]:
                     connection.execute(
                         "UPDATE file_versions SET item_key=? WHERE id=?",
                         (key, row["id"]),
@@ -823,6 +574,7 @@ def extract_version(
                     value,
                     target_uid=target_uid,
                 )
+                extract_comment_bundle(store, connection, row, value, target_uid=target_uid)
             else:
                 json_role = _json_role(row)
                 if row["relpath"] == "profile/history/observations.json":
@@ -837,45 +589,10 @@ def extract_version(
                     extract_article(store, connection, row, value)
                 elif json_role == "favorite":
                     extract_favorites(store, connection, row, value)
-                elif json_role == "collections" and isinstance(value, list):
-                    store.add_record(
-                        connection,
-                        row=row,
-                        kind="collections",
-                        item_key=row["relpath"],
-                        body="\n".join(
-                            _string(_dict(item).get("name"))
-                            for item in value
-                            if _string(_dict(item).get("name"))
-                        ),
-                        payload={"collections": value},
-                        method="archive-v2/collections-json",
-                    )
-                elif (
-                    isinstance(value, dict)
-                    and "company_count" in value
-                    and "videos" in value
-                ):
-                    store.add_record(
-                        connection,
-                        row=row,
-                        kind="collection",
-                        item_key=row["relpath"],
-                        title=_string(value.get("title")),
-                        body=_string(value.get("description")),
-                        payload={
-                            "id": _string(
-                                value.get("season_id")
-                                or value.get("series_id")
-                                or value.get("id")
-                            ),
-                            "title": _string(value.get("title")),
-                            "description": _string(value.get("description")),
-                        },
-                        method="archive-v2/collection-json",
-                    )
-        elif role == "subtitle":
-            _extract_subtitle(store, connection, row)
+                elif json_role == "collections":
+                    extract_collections(store, connection, row, value)
+        elif role in {"subtitle", "danmaku", "image", "profile_image", "inline_image"}:
+            extract_attachment(store, connection, row)
         elif role in {"markdown", "text"}:
             _extract_text_document(store, connection, row)
     except (ArchiveV2Error, OSError, UnicodeError, ValueError, TypeError) as exc:

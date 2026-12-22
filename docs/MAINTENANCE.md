@@ -155,3 +155,5 @@ python -m unittest tests.test_archive_v2 tests.test_archive_v2_release tests.tes
 ```
 
 自动化测试完全离线。真实资料验证只写隔离目录；正式发布另需授权，并分别记录离线测试、真实恢复和正式增量结果。
+
+已在上游安装离线依赖时，在下游仓库运行 `python tests/contract.py ../biliyt-archiver`。样本由上游生成，内部包恢复后交回上游逐文件核对并离线重建检索。公开包另验字段、检索、脱敏与重复恢复。测试仅使用临时目录，不得发布样本。
