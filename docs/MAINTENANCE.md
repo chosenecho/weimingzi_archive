@@ -12,7 +12,7 @@
 
 ## 2. 初始化 ASR、polished 指纹
 
-仅首次迁移或重建索引时执行。先把当前公开链完整恢复到隔离目录，再生成 `catalog/items_*.jsonl`：
+仅首次初始化或重建索引时执行。先把当前公开链完整恢复到隔离目录，再生成 `catalog/items_*.jsonl`：
 
 ```bash
 python scripts/restore.py --modules polished asr --preset full --dest ./_published_baseline
@@ -68,7 +68,7 @@ python scripts/package_delta.py --modules asr polished --publish
 
 ## 6. archive-v2
 
-`archive-v2` 使用独立的私有目录、公开目录、发布索引和恢复入口。旧 `archive` 的发布器、恢复分支及一次性迁移命令已经删除。旧 Release、标签、校验文件和历史备份继续保留，但新程序不读取它们。
+`archive-v2` 使用独立的私有目录、公开目录、发布索引和恢复入口。当前发布索引只列出一个基线及其后续增量。旧链 Release、标签、清单和备份仅供历史查询。
 
 ### 目录操作
 
@@ -124,15 +124,16 @@ ECS 从 `scripts/ops/` 安装 `vmz_publish.py` 和 `vmz_audit.py` 到 `/opt/vmz-
 
 - ASR 先跑 `python3 /opt/vmz-ops/vmz_publish.py --test`，再用 `--dry-run` 核对当前数据。
 - 日巡检检查最新发布、私有和公开映射、采集及线上覆盖。周巡检还核对全部清单与两库对象。执行 `systemctl start vmz-audit-daily.service` 和 `systemctl start vmz-audit-weekly.service` 后，检查 `/opt/vmz-ops/latest.json` 和 `weekly.json` 的时间、版本、错误和待处理项。新增采集允许等待下次发布。
-- 恢复或发布时自动修复动态和专栏评论的历史分类，并从扁平评论的字符串 `content` 补齐空正文。首次补录会重建并校验 FTS5 倒排索引，需预留 SQLite 日志空间。重复运行不新增观察。
-- 原始 `archive-v2-base-2017.12.14-2026.12.20-r2` 的全文索引未通过 FTS5 自检，部分历史回复的父级也需要校正。请用提交 `5d3b57a` 或更新版本的恢复器按下方命令恢复。已恢复的目录也可用原命令再次运行，保留原件和发布历史。
 
 ### 公开恢复
 
+首次恢复或更换基线时使用空目录。默认目录 `data/archive-v2/` 已有旧库时，保留原目录，使用 `--dest` 指定新目录。只在同一条链内复用目标目录重试或追加增量。
+
 ```bash
 python scripts/restore_archive_v2.py --list
-python scripts/restore_archive_v2.py
-python scripts/restore_archive_v2.py --tag <archive-v2 标签>
+python scripts/restore_archive_v2.py --dest ./data/current-archive
+# 按需选择当前索引中的版本，单独恢复到另一个空目录
+python scripts/restore_archive_v2.py --tag <当前链标签> --dest ./data/selected-archive
 ```
 
 下载器按索引导入基线并顺序应用增量。缓存包在恢复前重新核对清单和文件摘要。`--release-dir` 可只使用本地同链发布目录。目标目录中的 `applied_releases` 保证中断重试和重复应用不增加内容。

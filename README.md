@@ -17,7 +17,7 @@
 
 - **整理好的阅读版文字稿（`polished`）**：把视频语音自动断句、纠错并排版成了带 `# 标题` 的 Markdown 文章（共 1,797 个视频、2,088 个分P，约 2,411 万字），最适合直接阅读。
 - **原始语音转文字与字幕（`asr`）**：基于 `qwen3-asr` 转出来的纯文本 `.txt` 和带时间轴的 `.srt` 字幕（总计约 1,690 小时音频，另附逐字时间轴 `.json`）。
-- **动态、专栏、视频信息与评论（`archive-v2`）**：B 站与 YouTube 的视频清单、2,784 条动态、71 篇专栏、21.7 万条精选评论，以及配图、封面、独立文件和本地搜索目录。
+- **动态、专栏、视频信息与评论（`archive-v2`）**：B 站与 YouTube 的视频清单、动态、专栏、精选评论，以及配图、封面、独立文件和本地搜索目录。
 
 ## 怎么用？
 
@@ -33,6 +33,8 @@
 | **动态与专栏目录** | [`dynamics_bili_23191782.csv`](catalog/dynamics_bili_23191782.csv) · [`articles_bili_23191782.csv`](catalog/articles_bili_23191782.csv) | — |
 
 ### 方式二：下载到电脑上阅读或搜索
+
+首次恢复 `archive-v2` 或更换基线时，请使用空目录。如果默认目录 `data/archive-v2/` 已有旧库，请保留旧库，给恢复命令加上 `--dest ./data/current-archive`，搜索时也使用这个新路径。只有同一基线的增量可以合并到已有目录。
 
 只要电脑上装了 **Python 3.10 及以上版本**就能用（不需要额外安装任何第三方库）：
 
@@ -69,24 +71,23 @@ python scripts/restore.py --modules asr --preset light
 python scripts/restore_archive_v2.py
 
 # 只恢复到某个 archive-v2 版本，或从本地发布目录恢复
-python scripts/restore_archive_v2.py --tag archive-v2-base-2017.12.14-2026.12.20-r2
-python scripts/restore_archive_v2.py --release-dir ./archive-v2-base --release-dir ./archive-v2-delta
+python scripts/restore_archive_v2.py --tag "从列表选择的标签" --dest ./data/selected-archive
+python scripts/restore_archive_v2.py --release-dir ./archive-v2-base --release-dir ./archive-v2-delta --dest ./data/local-archive
 ```
 
 ## 当前收录进度
 
-旧 `archive` 入口与兼容程序已经删除，历史行和 Release 继续保留作查询与取证。正式归档入口读取 [`catalog/archive-v2-releases.json`](catalog/archive-v2-releases.json)，按基线、父版本和序号依次下载更新；`asr`、`polished` 仍读取 [`catalog/releases.json`](catalog/releases.json)。
+旧链资产仅供历史查询。当前归档入口读取 [`catalog/archive-v2-releases.json`](catalog/archive-v2-releases.json)，按基线、父版本和序号依次下载更新；`asr`、`polished` 仍读取 [`catalog/releases.json`](catalog/releases.json)。
 
 <!-- AUTO_SNAPSHOT_TABLE_START -->
 | 发布流 | 类型与版本 | 时间跨度 | 覆盖内容 | 在线目录与账本 |
 | --- | --- | --- | --- | --- |
 | **ASR 转录** (`asr`) | 基线 [`asr-base-2017.12.14-2026.11.26`](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-base-2017.12.14-2026.11.26) | 2017-12-14 ~ 2026-11-26 | 2,088 条记录、1,690.18h、2,088 份 `.txt`、2,088 份 `.srt`、1,983 份词级 `.json`；压缩 475.86 MiB；8 个分包；6,160 个文件 | [`asr_bili`](catalog/asr_bili_23191782.csv) · [`asr_yt`](catalog/asr_yt_wujixuanshi.csv) · [`MANIFEST`](manifests/asr-base-2017.12.14-2026.11.26/MANIFEST.json) |
 | **ASR 转录** (`asr`) | 增量 [`asr-delta-2026.12.13-2026.12.13`](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-delta-2026.12.13-2026.12.13) | 2026-12-13 ~ 2026-12-13 | 时间段新增或更新的发布内容与增量索引库；压缩 111.60 KiB；3 个分包；4 个文件 | [`MANIFEST`](manifests/asr-delta-2026.12.13-2026.12.13/MANIFEST.json) |
-| **多平台归档** (`archive-v2`) | 基线 [`archive-v2-base-2017.12.14-2026.12.20-r2`](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-v2-base-2017.12.14-2026.12.20-r2) | 切换基线 | 完整公开内容与历史版本；原始 4.49 GB、压缩 1.38 GiB；11 个分包 | [`archive-v2 发布索引`](catalog/archive-v2-releases.json) · [`清单`](manifests/archive-v2-base-2017.12.14-2026.12.20-r2/ARCHIVE-V2-RELEASE.json) |
-| **多平台归档** (`archive-v2`) | 增量 [`archive-v2-delta-2026.12.20-2026.12.20`](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-v2-delta-2026.12.20-2026.12.20) | 序号 1 | 913 个变化文件；压缩 5.00 MiB；只包含新增和替换的公开文件 | [`清单`](manifests/archive-v2-delta-2026.12.20-2026.12.20/ARCHIVE-V2-RELEASE.json) |
+| **多平台归档** (`archive-v2`) | [当前基线与增量](catalog/archive-v2-releases.json) | 见发布索引 | 账号资料、视频信息、动态、专栏、评论和配图 | `python scripts/restore_archive_v2.py --list` |
 | **润色精校** (`polished`) | 基线 [`polished-base-2017.12.14-2026.11.26-r4`](https://github.com/chosenecho/weimingzi_archive/releases/tag/polished-base-2017.12.14-2026.11.26-r4) | 2017-12-14 ~ 2026-11-26 | 1,797 条视频、2,088 个分P、24,106,964 字；压缩 24.01 MiB；3 个分包；1,798 个文件 | [`polished_bili`](catalog/polished_bili_23191782.csv) · [`polished_yt`](catalog/polished_yt_wujixuanshi.csv) · [`MANIFEST`](manifests/polished-base-2017.12.14-2026.11.26-r4/MANIFEST.json) |
 
-> 累计覆盖（基线 + 增量）：ASR 转录共 **2,089 条记录、1,690.58h、2,089 份 `.txt`、2,089 份 `.srt`、1,984 份词级 `.json`**（`2017-12-14 ~ 2026-12-13`）；多平台归档当前公开视图共 **24,187 个文件、6,961 条结构化记录、90,598 条评论、221,621 条旧观察**；润色精校共 **1,797 条视频、2,088 个分P、24,106,964 字**（`2017-12-14 ~ 2026-11-26`）。ASR 和润色统计见 [`catalog/stats.json`](catalog/stats.json)。
+> 累计覆盖（基线 + 增量）：ASR 转录共 **2,089 条记录、1,690.58h、2,089 份 `.txt`、2,089 份 `.srt`、1,984 份词级 `.json`**（`2017-12-14 ~ 2026-12-13`）；润色精校共 **1,797 条视频、2,088 个分P、24,106,964 字**（`2017-12-14 ~ 2026-11-26`）。ASR 和润色统计见 [`catalog/stats.json`](catalog/stats.json)。
 <!-- AUTO_SNAPSHOT_TABLE_END -->
 
 ## 下载选项（`--preset`）与本地文件夹说明
@@ -96,10 +97,10 @@ python scripts/restore_archive_v2.py --release-dir ./archive-v2-base --release-d
 | `--preset` 选项 | 会下载什么 | 适合谁 |
 | --- | --- | --- |
 | `light`（默认） | 纯文本、字幕、排版好的 Markdown、本地搜索库 | **大多数人推荐这个**，日常阅读和搜关键词够用 |
-| `media` | `light` 的全部内容 + 动态/专栏/视频配图与封面原图 | 需要看原图、封面的情况 |
-| `raw` | `light` 的全部内容 + 逐字时间轴 `.json`、原始评论和平台字幕 | 做文本处理或二次分析 |
+| `media` | `light` 的全部内容 + 所选模块提供的图片 | 动态、专栏配图与封面请用 `archive-v2` 恢复 |
+| `raw` | `light` 的全部内容 + ASR 逐字时间轴 `.json` | 做文本处理或二次分析 |
 | `full` | 以上所有内容全部下载 | 完整本地备份 |
-| `db` | 只下载 3 个 SQLite 数据库 | 只想查库搜关键词 |
+| `db` | 只下载所选模块的 SQLite 数据库 | 只想查库搜关键词 |
 
 下载完成后，所有内容都会放在项目根目录的 `data/` 文件夹下（不会影响 Git 记录）：
 
@@ -122,6 +123,6 @@ data/
 
 **weimingzi_archive** collects public video transcripts, subtitles, posts, articles, and selected comments from creator **Weimingzi** (未明子, Bilibili [`UID 23191782`](https://space.bilibili.com/23191782) / YouTube [`@wujixuanshi`](https://www.youtube.com/@wujixuanshi)).
 
-- **What's inside**: Proofread Markdown transcripts (`polished`, ~24.1M CJK chars), ASR `.txt` / `.srt` / word-level `.json` transcripts (`asr`, ~1,690h), and multi-platform metadata, comments (~217k), images, independent files, and a local SQLite FTS5 search catalogue (`archive-v2`). No `.mp4`/`.mkv`/`.m4a` video or audio binaries are hosted.
-- **How to use**: Browse the CSV indexes directly on GitHub under [`catalog/`](catalog/). Use `python scripts/restore_archive_v2.py` for `archive-v2`, or `python scripts/restore.py --modules polished asr --preset light` for transcripts (Python 3.10+ standard library only).
+- **What's inside**: Proofread Markdown transcripts (`polished`, ~24.1M CJK chars), ASR `.txt` / `.srt` / word-level `.json` transcripts (`asr`, ~1,690h), and multi-platform metadata, comments, images, independent files, and a local SQLite FTS5 search catalogue (`archive-v2`). No `.mp4`/`.mkv`/`.m4a` video or audio binaries are hosted.
+- **How to use**: Browse the CSV indexes directly on GitHub under [`catalog/`](catalog/). Use `python scripts/restore_archive_v2.py` for `archive-v2` (use an empty destination with `--dest` when switching baselines), or `python scripts/restore.py --modules polished asr --preset light` for transcripts (Python 3.10+ standard library only).
 - **Disclaimer**: Scripts and docs are MIT-licensed; archived content belongs to its original rights holders. **Using this project for derivative works grants no authorization from anyone.** See [`CONTENT-RIGHTS.md`](CONTENT-RIGHTS.md) for details.

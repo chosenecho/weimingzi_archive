@@ -157,9 +157,10 @@ def _parse_source(value: str) -> tuple[str, str, Path]:
     return platform, target, Path(path).resolve()
 
 
-def _tag_for(index: dict[str, Any], work_root: Path, created_at: str) -> str:
+def _tag_for(index: dict[str, Any], work_root: Path, created_at: str, root: Path) -> str:
     day = created_at[:10].replace("-", ".")
     used = {release["tag"] for release in index["releases"]}
+    used.update(path.name for path in (root / "manifests").glob("archive-v2-delta-*"))
     number = 1
     while True:
         suffix = "" if number == 1 else f"-r{number}"
@@ -251,8 +252,6 @@ def run_incremental(
 
     private = ArchiveStore(private_store)
     public = ArchiveStore(public_store)
-    private.repair_comment_indexes()
-    public.repair_comment_indexes()
     if pending_path.exists():
         pending = _read_json(pending_path)
         if not pending.get("tag") or not pending.get("package"):
@@ -270,7 +269,7 @@ def run_incremental(
             private, sources, created_at, profile_db
         )
         head = index["releases"][-1]
-        tag = _tag_for(index, work, created_at)
+        tag = _tag_for(index, work, created_at, root)
         package = work / "releases" / tag
         base_tag = index["base_tag"]
         parent_tag = head["tag"]

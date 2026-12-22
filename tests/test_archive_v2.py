@@ -322,7 +322,7 @@ class ArchiveV2StoreTests(unittest.TestCase):
                          ("77", "78", 1))
         self.assertEqual(len(self.store.search("评论正文")), 1)
 
-    def test_flat_comment_bodies_recovered_without_replacing_newer_versions(self) -> None:
+    def test_flat_comment_bodies_and_newer_versions(self) -> None:
         path = "articles/old/comments.json"
         self.write(path, json.dumps([
             {"oid": "101", "rpid": 1, "content": "历史正文"},
@@ -331,29 +331,19 @@ class ArchiveV2StoreTests(unittest.TestCase):
         ]))
         self.ingest("flat", 0)
         self.assertEqual(len(self.store.search("保留正文")), 1)
-        with self.store.connection() as db:
-            db.execute("UPDATE comments SET body=''")
-            self.store.rebuild_search(db)
-            # Reproduce a stale posting in an unrelated search document.
-            db.execute("UPDATE search_fts SET body='失效正文' WHERE rowid=3")
-            db.execute("UPDATE search_fts_content SET c4='' WHERE id=3")
-            db.commit()
         self.write(path, json.dumps([
             {"oid": "101", "rpid": 1, "content": {"message": "新版正文"}},
         ]))
         self.ingest("newer", 1)
-        self.assertEqual(self.store.repair_comment_indexes()["restored_bodies"], 2)
-        self.assertFalse(any(self.store.repair_comment_indexes().values()))
         self.assertEqual(len(self.store.search("保留正文")), 1)
         self.assertEqual(len(self.store.search("新版正文")), 1)
         self.assertFalse(self.store.search("历史正文"))
-        self.assertFalse(self.store.search("失效正文"))
         with self.store.connection() as db:
             db.execute("INSERT INTO search_fts(search_fts) VALUES('integrity-check')")
             self.assertEqual([r[0] for r in db.execute("SELECT body FROM comments ORDER BY id")],
                              ["历史正文", "保留正文", "", "新版正文"])
 
-    def test_repair_original_thread_ids_and_preserve_inferred_parent(self) -> None:
+    def test_original_thread_ids_and_inferred_parent(self) -> None:
         self.write("dynamics/post/comments.json", json.dumps([
             {"oid": "51", "rpid": 12, "root": 0, "replies": [
                 {"rpid": 13}, {"rpid": 14, "root": 12, "parent": 13},
@@ -362,63 +352,11 @@ class ArchiveV2StoreTests(unittest.TestCase):
         ]))
         self.ingest("thread", 0)
         with self.store.connection() as db:
-            db.execute("UPDATE comments SET root_rpid='0' WHERE rpid='12'")
-            db.execute("UPDATE comments SET parent_rpid='12' WHERE rpid='14'")
-            db.execute("UPDATE comments SET root_rpid='15',parent_rpid='' WHERE rpid='15'")
-            db.commit()
-        self.assertEqual(self.store.repair_comment_indexes()["repaired_links"], 3)
-        self.assertFalse(any(self.store.repair_comment_indexes().values()))
-        with self.store.connection() as db:
             rows = db.execute("SELECT rpid,root_rpid,parent_rpid FROM comments ORDER BY rpid")
             self.assertEqual(list(map(tuple, rows)), [
                 ("12", "12", ""), ("13", "12", "12"),
                 ("14", "12", "13"), ("15", "12", "14"),
             ])
-
-    def test_repair_historical_comments_and_preserve_newer_delta(self) -> None:
-        from unittest.mock import patch
-        from scripts.archive_v2.store import classify_file
-
-        def old_classification(path):
-            if path.endswith("/comments.json"):
-                return "json", "json", ""
-            if path.endswith("/comments.md"):
-                return "markdown", "md", ""
-            return classify_file(path)
-
-        path = "dynamics/old/comments.json"
-        carrier = self.write("dynamics/old/dynamic.json", '{"id_str":"123"}')
-        self.write("dynamics/old/comments.md", "第一版本")
-        self.write(path, json.dumps([{"rpid": 1, "content": {"message": "第一版本"}},
-                                     {"rpid": 2, "content": {"message": "早先独有"}}]))
-        with patch("scripts.archive_v2.store.classify_file", old_classification):
-            self.ingest("first", 0)
-            carrier.unlink()
-            self.write(path, json.dumps([{"rpid": 1, "content": {"message": "第二版本"}}]))
-            self.ingest("second", 1)
-        self.assertTrue(self.ingest("second", 1)["unchanged_delivery"])
-        self.write(path, json.dumps([{"rpid": 1, "content": {"message": "最近版本"}}]))
-        self.ingest("third", 2)
-        self.assertEqual(self.store.stats()["comments"], 1)
-        self.assertEqual(self.store.repair_comment_indexes(), {
-            "reclassified": 3, "json_versions": 2, "new_comments": 3,
-            "restored_bodies": 0, "search_keys": 2, "repaired_links": 0,
-        })
-        self.assertFalse(any(self.store.repair_comment_indexes().values()))
-        self.assertEqual(self.store.stats()["comments"], 4)
-        self.assertEqual(self.store.search("早先独有")[0]["item_key"], "dynamic:17:123:2")
-        self.assertEqual(self.store.search("最近版本")[0]["item_key"], "dynamic:17:123:1")
-        self.assertFalse(self.store.search("第一版本"))
-        self.assertFalse(self.store.search("第二版本"))
-        with self.store.connection() as connection:
-            def entries():
-                return [tuple(row) for row in connection.execute(
-                    "SELECT * FROM search_fts ORDER BY kind,item_key"
-                )]
-            repaired = entries()
-            self.store.rebuild_search(connection)
-            self.assertEqual(entries(), repaired)
-        self.assertFalse(self.store.verify_objects()["failures"])
 
     def test_zero_byte_metadata_is_kept_but_not_an_entity(self) -> None:
         zero = self.write("broken [BV1zero].info.json", b"")

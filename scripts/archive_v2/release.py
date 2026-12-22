@@ -345,14 +345,13 @@ def pack_base_release(
 
 def _normalize_operations(
     tag: str,
-    sequence: int,
     deliveries: list[dict[str, Any]],
     delta_root: Path,
 ) -> list[dict[str, Any]]:
     operations: list[dict[str, Any]] = []
     expected_paths: set[str] = set()
     seen_targets: set[tuple[str, str]] = set()
-    for index, delivery in enumerate(deliveries):
+    for delivery in deliveries:
         platform = str(delivery["platform"])
         target_id = str(delivery["target_id"])
         identity = (platform, target_id)
@@ -379,7 +378,7 @@ def _normalize_operations(
                 "target_id": target_id,
                 "target_uid": delivery.get("target_uid"),
                 "delivery_key": f"archive-v2-release:{tag}:{platform}:{target_id}",
-                "sequence": sequence * 10000 + index,
+                "sequence": delivery["sequence"],
                 "files": sorted(files, key=lambda item: item["relpath"]),
             }
         )
@@ -417,7 +416,7 @@ def pack_delta_release(
     if sequence < 1 or not parent_tag or parent_tag == tag:
         raise ArchiveV2Error("A delta requires a positive sequence and parent tag")
     delta_root = Path(delta_directory).resolve()
-    operations = _normalize_operations(tag, sequence, deliveries, delta_root)
+    operations = _normalize_operations(tag, deliveries, delta_root)
     if not operations:
         raise ArchiveV2Error("A delta release must contain at least one changed file")
     target, staging = _prepare_output(destination)
@@ -854,7 +853,6 @@ def apply_release(
             snapshot_manifest = staging / "ARCHIVE-V2.json"
             snapshot_manifest.unlink()
             store = ArchiveStore(staging)
-            store.repair_comment_indexes()
             _record_applied(store, manifest, manifest_digest, applied_at)
             if root.exists():
                 root.rmdir()
@@ -888,7 +886,6 @@ def apply_release(
     if parent["sequence"] + 1 != manifest["sequence"]:
         raise ArchiveV2Error("Delta sequence does not immediately follow its parent")
 
-    store.repair_comment_indexes()
     staging = Path(tempfile.mkdtemp(prefix="archive-v2-delta-apply-"))
     try:
         _extract_release(verified, staging)
@@ -942,10 +939,7 @@ def restore_release_chain(
         raise ArchiveV2Error("At least one release is required")
     if applied[0]["release_type"] != "base":
         raise ArchiveV2Error("A release chain must begin with a base")
-    store = ArchiveStore(root)
-    # An already restored destination can predate companion extraction.
-    store.repair_comment_indexes()
-    return store
+    return ArchiveStore(root)
 
 
 def _copy_projection_state(source: ArchiveStore, target: ArchiveStore) -> None:

@@ -164,6 +164,10 @@ class ArchiveV2ReleaseTests(unittest.TestCase):
             self.root / "public",
             observed_at="2026-01-01T00:00:00+00:00",
         )
+        # Repacking a base resets release numbers, not historical deliveries.
+        with self.public.connection() as db:
+            db.execute("UPDATE deliveries SET sequence=10000")
+            db.commit()
         self.base_tag = "archive-v2-base-2026.01.01-2026.01.02"
         self.base = self.root / "base"
         pack_base_release(
@@ -227,6 +231,7 @@ class ArchiveV2ReleaseTests(unittest.TestCase):
         )
         self.assertTrue(published["published"])
         manifest_bytes = (delta / RELEASE_MANIFEST).read_text(encoding="utf-8")
+        self.assertEqual(json.loads(manifest_bytes)["operations"][0]["sequence"], 10001)
         self.assertNotIn("private_sha256", manifest_bytes)
         self.assertNotIn(first_secret_digest, manifest_bytes)
         restored = self.root / "restored"
