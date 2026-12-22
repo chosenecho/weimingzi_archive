@@ -124,6 +124,7 @@ ECS 从 `scripts/ops/` 安装 `vmz_publish.py` 和 `vmz_audit.py` 到 `/opt/vmz-
 
 - ASR 先跑 `python3 /opt/vmz-ops/vmz_publish.py --test`，再用 `--dry-run` 核对当前数据。
 - 日巡检检查最新发布、私有和公开映射、采集及线上覆盖。周巡检还核对全部清单与两库对象。执行 `systemctl start vmz-audit-daily.service` 和 `systemctl start vmz-audit-weekly.service` 后，检查 `/opt/vmz-ops/latest.json` 和 `weekly.json` 的时间、版本、错误和待处理项。新增采集允许等待下次发布。
+- `dynamic.published_in_window` 统计在线列表中发布时间不早于 `window_start` 的去重动态数。窗口从上一版创建前一小时开始。历史动态更新仍检查文件和发布摘要，不根据近期列表判断是否下架。
 
 ### 公开恢复
 

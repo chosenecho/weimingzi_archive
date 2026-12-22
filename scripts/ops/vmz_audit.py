@@ -156,7 +156,6 @@ def audit_archive(report):
         errors.append("archive-v2 publication incomplete")
     current = check_stores(report, public, private)
     changes = Counter()
-    dynamics = set()
     with public.connection(read_only=True) as db:
         applied = list(db.execute("SELECT * FROM applied_releases ORDER BY sequence"))
         fields = (
@@ -220,20 +219,9 @@ def audit_archive(report):
                                     != digest
                                 ):
                                     errors.append(name + " object digest mismatch")
-                if entry == last:
-                    dynamics.update(
-                        r[0]
-                        for r in db.execute(
-                            """
-                        SELECT item_key FROM records r JOIN file_seen fs ON fs.file_version_id=r.file_version_id
-                        JOIN deliveries d ON fs.delivery_id=d.id
-                        WHERE delivery_key=? AND kind='dynamic' AND target_id=?""",
-                            (op["delivery_key"], G),
-                        )
-                    )
     report.update(delta_files=changes.total(), changes=dict(changes))
     check_source(report, private)
-    return published, dates, dynamics
+    return published, dates
 
 
 def read_db(path):
@@ -293,7 +281,7 @@ def run(report):
     errors = report["errors"]
     now = report["timestamp"]
     full = report["full"]
-    pub, dates, dynamics = audit_archive(report)
+    pub, dates = audit_archive(report)
     since = report["window_start"]
     F = B / "downloads/bilibili" / G
     with read_db(B / "state/biliyt.db") as db:
@@ -390,8 +378,9 @@ def run(report):
         else:
             errors.append("dynamic window truncated")
     for kind, hits in online.items():
+        count_key = "published_in_window" if kind == "dynamic" else "checked"
         report[kind] = {
-            "checked": len(hits),
+            count_key: len(hits),
             "since_previous": sum(ts >= dates[0] for ts in hits.values()),
             "since_latest": sum(ts >= dates[-1] for ts in hits.values()),
         }
@@ -418,7 +407,6 @@ def run(report):
                 (errors if now - ts > 100800 else report["pending"]).append(
                     "missing ASR " + id
                 )
-    report["delta_no_longer_listed"] = sorted(dynamics - online["dynamic"].keys())
     report["no_audio"] = ["BV11AyUzrEjr"]
     report["local_only_dynamics"] = [
         x for x in local["dynamic"] if ("dynamic", x) not in pub
