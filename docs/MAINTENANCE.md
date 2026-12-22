@@ -124,7 +124,8 @@ ECS 从 `scripts/ops/` 安装 `vmz_publish.py` 和 `vmz_audit.py` 到 `/opt/vmz-
 
 - ASR 先跑 `python3 /opt/vmz-ops/vmz_publish.py --test`，再用 `--dry-run` 核对当前数据。
 - 日巡检检查最新发布、私有和公开映射、采集及线上覆盖。周巡检还核对全部清单与两库对象。执行 `systemctl start vmz-audit-daily.service` 和 `systemctl start vmz-audit-weekly.service` 后，检查 `/opt/vmz-ops/latest.json` 和 `weekly.json` 的时间、版本、错误和待处理项。新增采集允许等待下次发布。
-- 恢复或发布时自动修复动态和专栏评论的历史分类与检索。老工作库升级首次运行需要额外的 SQLite 写入空间，重复运行无新增观察。
+- 恢复或发布时自动修复动态和专栏评论的历史分类，并从扁平评论的字符串 `content` 补齐空正文。首次补录会重建并校验 FTS5 倒排索引，需预留 SQLite 日志空间。重复运行不新增观察。
+- 原始 `archive-v2-base-2017.12.14-2026.12.20-r2` 的全文索引未通过 FTS5 自检，部分历史回复的父级也需要校正。请用提交 `5d3b57a` 或更新版本的恢复器按下方命令恢复。已恢复的目录也可用原命令再次运行，保留原件和发布历史。
 
 ### 公开恢复
 
