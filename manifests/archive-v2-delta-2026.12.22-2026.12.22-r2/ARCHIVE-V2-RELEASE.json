@@ -1,0 +1,2597 @@
+{
+  "format": "weimingzi-archive-v2-release",
+  "schema_version": 1,
+  "tag": "archive-v2-delta-2026.12.22-2026.12.22-r2",
+  "release_type": "delta",
+  "base_tag": "archive-v2-base-2017.12.14-2026.12.22-r2",
+  "parent_tag": "archive-v2-base-2017.12.14-2026.12.22-r2",
+  "sequence": 1,
+  "created_at_utc": "2026-12-22T08:50:00+00:00",
+  "distribution_kind": "public",
+  "assets": [
+    {
+      "name": "archive-v2-delta-2026.12.22-2026.12.22-r2-part-0001.tar.gz",
+      "kind": "delta-part",
+      "sha256": "9aff18135893b56a18d3326ea21fe460e26598e1b320fc15172f9f1f4b2edc68",
+      "archive_bytes": 863858,
+      "raw_bytes": 4143102,
+      "files": [
+        {
+          "member": "bilibili/bili_23191782/2026-06-11 - 【发明创造】色彩定位万向鞋、听说手套、足球射手模拟器 [BV13hEB63En5].info.json",
+          "path": "bilibili/bili_23191782/2026-06-11 - 【发明创造】色彩定位万向鞋、听说手套、足球射手模拟器 [BV13hEB63En5].info.json",
+          "offset": 0,
+          "size": 90221,
+          "sha256": "291a7ea42b00a40f85a3b1b150022b105ce937bac96b75c5c6e095736ec3035c",
+          "file_size": 90221,
+          "file_sha256": "291a7ea42b00a40f85a3b1b150022b105ce937bac96b75c5c6e095736ec3035c"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-06-11 - 【理论指导】从缠斗论转向拟态论 [BV1DaEB66EzF].info.json",
+          "path": "bilibili/bili_23191782/2026-06-11 - 【理论指导】从缠斗论转向拟态论 [BV1DaEB66EzF].info.json",
+          "offset": 0,
+          "size": 41560,
+          "sha256": "9207fe0796faa9e9c0d912b8c56b41fac5d6b3ad8f18cb5abb33e418246b14c6",
+          "file_size": 41560,
+          "file_sha256": "9207fe0796faa9e9c0d912b8c56b41fac5d6b3ad8f18cb5abb33e418246b14c6"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-06-11 - 【项目介绍】暑期项目：模拟法庭辩论赛 [BV1haEB66Eg1].info.json",
+          "path": "bilibili/bili_23191782/2026-06-11 - 【项目介绍】暑期项目：模拟法庭辩论赛 [BV1haEB66Eg1].info.json",
+          "offset": 0,
+          "size": 43295,
+          "sha256": "3b5f3a0a9b813854646f0dbe651e1481053917ea0821133e66ad5caea93e6c3e",
+          "file_size": 43295,
+          "file_sha256": "3b5f3a0a9b813854646f0dbe651e1481053917ea0821133e66ad5caea93e6c3e"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-06-13 - 【任务宣示】拟成立AITEM和ITEM [BV1eGJ46mEHQ].info.json",
+          "path": "bilibili/bili_23191782/2026-06-13 - 【任务宣示】拟成立AITEM和ITEM [BV1eGJ46mEHQ].info.json",
+          "offset": 0,
+          "size": 26349,
+          "sha256": "d7435613c93fe3df144f87acf62b613e428474164fddc65ade5250d22cedcad7",
+          "file_size": 26349,
+          "file_sha256": "d7435613c93fe3df144f87acf62b613e428474164fddc65ade5250d22cedcad7"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-06-21 - 【实践路线】拟态论阶段性总结 我们工作的八个方面 [BV1147c6sEKs].info.json",
+          "path": "bilibili/bili_23191782/2026-06-21 - 【实践路线】拟态论阶段性总结 我们工作的八个方面 [BV1147c6sEKs].info.json",
+          "offset": 0,
+          "size": 33328,
+          "sha256": "794306d9a8238fe44c28cff70bec1f96d0c566d1f854773a0a9ebbf0d1be55bb",
+          "file_size": 33328,
+          "file_sha256": "794306d9a8238fe44c28cff70bec1f96d0c566d1f854773a0a9ebbf0d1be55bb"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-06-21 - 【赛事说明】凝聚共识、引导利益，锻炼政治能力——模拟法庭辩论赛的赛制及其目的 [BV1yt7c69EAx].info.json",
+          "path": "bilibili/bili_23191782/2026-06-21 - 【赛事说明】凝聚共识、引导利益，锻炼政治能力——模拟法庭辩论赛的赛制及其目的 [BV1yt7c69EAx].info.json",
+          "offset": 0,
+          "size": 32250,
+          "sha256": "566871bbded4ada2054261498f624f0cc4aa02fe964ccd290ab87a1e10922eca",
+          "file_size": 32250,
+          "file_sha256": "566871bbded4ada2054261498f624f0cc4aa02fe964ccd290ab87a1e10922eca"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-06-27 - 【对敌攻略】国际劳工仲裁庭，欢迎有识之士加入 [BV1wLTP6NE9h].info.json",
+          "path": "bilibili/bili_23191782/2026-06-27 - 【对敌攻略】国际劳工仲裁庭，欢迎有识之士加入 [BV1wLTP6NE9h].info.json",
+          "offset": 0,
+          "size": 24593,
+          "sha256": "d264fe52b625283a16e24a83742e377bfeff57968c2a584f3345cd8cffc542ca",
+          "file_size": 24593,
+          "file_sha256": "d264fe52b625283a16e24a83742e377bfeff57968c2a584f3345cd8cffc542ca"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-06-27 - 【项目预告】150元在线装配电工培训和电工论坛 [BV1aRTA6mEGF].info.json",
+          "path": "bilibili/bili_23191782/2026-06-27 - 【项目预告】150元在线装配电工培训和电工论坛 [BV1aRTA6mEGF].info.json",
+          "offset": 0,
+          "size": 27801,
+          "sha256": "c11c2fbb37800b9f77f60d78b207fc89b0b64fdf79df9dbc59e010c475cfc8a3",
+          "file_size": 27801,
+          "file_sha256": "c11c2fbb37800b9f77f60d78b207fc89b0b64fdf79df9dbc59e010c475cfc8a3"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-07-09 - 【之所共适】激进政治的哲学基础 [BV1RrMj6ZEVz].info.json",
+          "path": "bilibili/bili_23191782/2026-07-09 - 【之所共适】激进政治的哲学基础 [BV1RrMj6ZEVz].info.json",
+          "offset": 0,
+          "size": 125356,
+          "sha256": "047c2ec30e07565f613b1b017f1000daa8fbb7399c63e156f97b9ffa2f4e1908",
+          "file_size": 125356,
+          "file_sha256": "047c2ec30e07565f613b1b017f1000daa8fbb7399c63e156f97b9ffa2f4e1908"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-07-11 - 【实事求是】启蒙失败：知识阶层对人口的总体智性阉割 [BV1KQNx6wEVa].info.json",
+          "path": "bilibili/bili_23191782/2026-07-11 - 【实事求是】启蒙失败：知识阶层对人口的总体智性阉割 [BV1KQNx6wEVa].info.json",
+          "offset": 0,
+          "size": 89826,
+          "sha256": "343a9ea9bf3b29043210060b7fc3e858edc9d6ff35979dfac226c9cc1624d138",
+          "file_size": 89826,
+          "file_sha256": "343a9ea9bf3b29043210060b7fc3e858edc9d6ff35979dfac226c9cc1624d138"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-07-11 - 【实事求是】近二十年地下激进“左”运简史 [BV1RGN462EBs].info.json",
+          "path": "bilibili/bili_23191782/2026-07-11 - 【实事求是】近二十年地下激进“左”运简史 [BV1RGN462EBs].info.json",
+          "offset": 0,
+          "size": 12375,
+          "sha256": "2679e99d66aa73a0306b0be63f494d0cf62339d93e1575c508cc71a83a0ff6f4",
+          "file_size": 12375,
+          "file_sha256": "2679e99d66aa73a0306b0be63f494d0cf62339d93e1575c508cc71a83a0ff6f4"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-07-11 - 【现实观察】潮酷的作用是给真挚打掩护 [BV1CiN46cEzm].info.json",
+          "path": "bilibili/bili_23191782/2026-07-11 - 【现实观察】潮酷的作用是给真挚打掩护 [BV1CiN46cEzm].info.json",
+          "offset": 0,
+          "size": 31260,
+          "sha256": "1fb6c95e7c9f5704d41c680eb6dd1ebcd047cbe70a5a52d29d1fc7546469ee62",
+          "file_size": 31260,
+          "file_sha256": "1fb6c95e7c9f5704d41c680eb6dd1ebcd047cbe70a5a52d29d1fc7546469ee62"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-07-11 - 【随便聊聊】到底什么是现代、后现代、主体性 [BV1nwN46sEHv].info.json",
+          "path": "bilibili/bili_23191782/2026-07-11 - 【随便聊聊】到底什么是现代、后现代、主体性 [BV1nwN46sEHv].info.json",
+          "offset": 0,
+          "size": 75341,
+          "sha256": "54eb16851510b2e548c5792f1a88036793b7690d6d3b17e1c00eac9277fd9237",
+          "file_size": 75341,
+          "file_sha256": "54eb16851510b2e548c5792f1a88036793b7690d6d3b17e1c00eac9277fd9237"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-07-17 - 【生活建议】年轻人如何社会化以及增长思维、沟通和行动能力 [BV1P8No6mEsB].info.json",
+          "path": "bilibili/bili_23191782/2026-07-17 - 【生活建议】年轻人如何社会化以及增长思维、沟通和行动能力 [BV1P8No6mEsB].info.json",
+          "offset": 0,
+          "size": 152671,
+          "sha256": "98d3d22848033e8dd41fc8977d8f85a4d7e4e258ecf894833c81cefb53d91df3",
+          "file_size": 152671,
+          "file_sha256": "98d3d22848033e8dd41fc8977d8f85a4d7e4e258ecf894833c81cefb53d91df3"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-08-02 - 【实事求是】地下工运的唯一可行形式和它的闭环要件，以及一桩极不体面的反例 [BV1fD3o69EiP].info.json",
+          "path": "bilibili/bili_23191782/2026-08-02 - 【实事求是】地下工运的唯一可行形式和它的闭环要件，以及一桩极不体面的反例 [BV1fD3o69EiP].info.json",
+          "offset": 0,
+          "size": 92634,
+          "sha256": "7864bd483165ee36c527ce80d206d6e5554a491d1e9f15c3f06de6ddcb317efa",
+          "file_size": 92634,
+          "file_sha256": "7864bd483165ee36c527ce80d206d6e5554a491d1e9f15c3f06de6ddcb317efa"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-08-27 - 【现实观察】B站键政已进入二阶段：财政独立、立场伪装、议题影射、全职运作 [BV1S8hA6MEvy].info.json",
+          "path": "bilibili/bili_23191782/2026-08-27 - 【现实观察】B站键政已进入二阶段：财政独立、立场伪装、议题影射、全职运作 [BV1S8hA6MEvy].info.json",
+          "offset": 0,
+          "size": 218295,
+          "sha256": "e98deb659a79b321de832ca5f3d5a2e0d58ab13dcc9bcfb6ea3163b5bf5b2516",
+          "file_size": 218295,
+          "file_sha256": "e98deb659a79b321de832ca5f3d5a2e0d58ab13dcc9bcfb6ea3163b5bf5b2516"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].info.json",
+          "path": "bilibili/bili_23191782/2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].info.json",
+          "offset": 0,
+          "size": 241841,
+          "sha256": "edace2bd42fd97dbc6ff534fe6dfcc4a1fd3ab25a6dfbfee6392cb2d4fb13c4e",
+          "file_size": 241841,
+          "file_sha256": "edace2bd42fd97dbc6ff534fe6dfcc4a1fd3ab25a6dfbfee6392cb2d4fb13c4e"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].info.json",
+          "path": "bilibili/bili_23191782/2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].info.json",
+          "offset": 0,
+          "size": 42085,
+          "sha256": "af7f7c9db256d0a08aac122390d6c43f6a5a9fbe00401f7ce883d69faafd6761",
+          "file_size": 42085,
+          "file_sha256": "af7f7c9db256d0a08aac122390d6c43f6a5a9fbe00401f7ce883d69faafd6761"
+        },
+        {
+          "member": "bilibili/bili_23191782/2026-12-21 - 【现实观察】精力无产阶级、算力无产阶级和算力资本主义 [BV1LaUoztEfU].info.json",
+          "path": "bilibili/bili_23191782/2026-12-21 - 【现实观察】精力无产阶级、算力无产阶级和算力资本主义 [BV1LaUoztEfU].info.json",
+          "offset": 0,
+          "size": 77644,
+          "sha256": "0c235180bdd3ace7872874c4572b2cdade3925cbcde37122aa9de9eb7ae6fea5",
+          "file_size": 77644,
+          "file_sha256": "0c235180bdd3ace7872874c4572b2cdade3925cbcde37122aa9de9eb7ae6fea5"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2021-09-16 - 一愚之失 [cv13213160]/article.json",
+          "path": "bilibili/bili_23191782/articles/2021-09-16 - 一愚之失 [cv13213160]/article.json",
+          "offset": 0,
+          "size": 25912,
+          "sha256": "dc89f5f6bc3800e7972cb4af34b62ce2cc8e107af5b735e6100c02f496b8173e",
+          "file_size": 25912,
+          "file_sha256": "dc89f5f6bc3800e7972cb4af34b62ce2cc8e107af5b735e6100c02f496b8173e"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-02-08 - 知乎的怪事 [cv15170836]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-02-08 - 知乎的怪事 [cv15170836]/article.json",
+          "offset": 0,
+          "size": 49836,
+          "sha256": "7c3b31e1bda61c4761d16026975efdae566684dcbe825082c3a6dd7e9247136e",
+          "file_size": 49836,
+          "file_sha256": "7c3b31e1bda61c4761d16026975efdae566684dcbe825082c3a6dd7e9247136e"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-02-08 - 知乎的怪事 [cv15170836]/article.md",
+          "path": "bilibili/bili_23191782/articles/2022-02-08 - 知乎的怪事 [cv15170836]/article.md",
+          "offset": 0,
+          "size": 4395,
+          "sha256": "ffdc90c203116dd3d9daa564c960d21c9574aa5c2e5fe63235c92de608529869",
+          "file_size": 4395,
+          "file_sha256": "ffdc90c203116dd3d9daa564c960d21c9574aa5c2e5fe63235c92de608529869"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-02-18 - 要追求严肃性 [cv15312254]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-02-18 - 要追求严肃性 [cv15312254]/article.json",
+          "offset": 0,
+          "size": 81397,
+          "sha256": "e0eeee47cd9583437c13af8eac772096f9b27fa45563a3d64c5d8fbe490bc7a0",
+          "file_size": 81397,
+          "file_sha256": "e0eeee47cd9583437c13af8eac772096f9b27fa45563a3d64c5d8fbe490bc7a0"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-02-24 - 一个无力的现代性幻想：吸收有机性与无机性的整体的无机性 [cv15396212]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-02-24 - 一个无力的现代性幻想：吸收有机性与无机性的整体的无机性 [cv15396212]/article.json",
+          "offset": 0,
+          "size": 70062,
+          "sha256": "65c5ca3881a792424eaab95811cd4d7ed875a231972f7c2bb08985f755458d0e",
+          "file_size": 70062,
+          "file_sha256": "65c5ca3881a792424eaab95811cd4d7ed875a231972f7c2bb08985f755458d0e"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-02-24 - 一个无力的现代性幻想：吸收有机性与无机性的整体的无机性 [cv15396212]/article.md",
+          "path": "bilibili/bili_23191782/articles/2022-02-24 - 一个无力的现代性幻想：吸收有机性与无机性的整体的无机性 [cv15396212]/article.md",
+          "offset": 0,
+          "size": 8735,
+          "sha256": "c4d4f10b5475693dd6056ef46837cf44197f62ddfce7064167121127b6c5a430",
+          "file_size": 8735,
+          "file_sha256": "c4d4f10b5475693dd6056ef46837cf44197f62ddfce7064167121127b6c5a430"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-03-07 - 等于几 [cv15559681]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-03-07 - 等于几 [cv15559681]/article.json",
+          "offset": 0,
+          "size": 22053,
+          "sha256": "831b78a475a45bc1570c9aa92803ddedb9afae66816bff4f09d565fff342cba6",
+          "file_size": 22053,
+          "file_sha256": "831b78a475a45bc1570c9aa92803ddedb9afae66816bff4f09d565fff342cba6"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-03-14 - 我不需要反动者的支持 [cv15650955]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-03-14 - 我不需要反动者的支持 [cv15650955]/article.json",
+          "offset": 0,
+          "size": 42629,
+          "sha256": "b1022772b007ab621ae38efa79976fa62d25bcf61af04c4c92ac037d0c32f920",
+          "file_size": 42629,
+          "file_sha256": "b1022772b007ab621ae38efa79976fa62d25bcf61af04c4c92ac037d0c32f920"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-05-20 - 【歌词】《英特纳雄耐尔》 [cv16713929]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-05-20 - 【歌词】《英特纳雄耐尔》 [cv16713929]/article.json",
+          "offset": 0,
+          "size": 58758,
+          "sha256": "ac2f0888e3e29e398e0e788e764a88e8317389da52a612baf9949bd677e2d33d",
+          "file_size": 58758,
+          "file_sha256": "ac2f0888e3e29e398e0e788e764a88e8317389da52a612baf9949bd677e2d33d"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-05-24 - 要发扬真正的互联网精神 [cv16759954]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-05-24 - 要发扬真正的互联网精神 [cv16759954]/article.json",
+          "offset": 0,
+          "size": 105320,
+          "sha256": "22d249463bb51d294129777e6780c5046ad3bacebc948266927626d65dffe55e",
+          "file_size": 105320,
+          "file_sha256": "22d249463bb51d294129777e6780c5046ad3bacebc948266927626d65dffe55e"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-05-24 - 要发扬真正的互联网精神 [cv16759954]/article.md",
+          "path": "bilibili/bili_23191782/articles/2022-05-24 - 要发扬真正的互联网精神 [cv16759954]/article.md",
+          "offset": 0,
+          "size": 12352,
+          "sha256": "4b6bfa279a41343ae45d031f4bb4f8ba8a2922b2d3a8efb8ba6ce6881ce51a52",
+          "file_size": 12352,
+          "file_sha256": "4b6bfa279a41343ae45d031f4bb4f8ba8a2922b2d3a8efb8ba6ce6881ce51a52"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-06-03 - 按耐冲动，告别鲁莽 [cv16925919]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-06-03 - 按耐冲动，告别鲁莽 [cv16925919]/article.json",
+          "offset": 0,
+          "size": 24963,
+          "sha256": "c674062f03db4ddb30e053a2b5f50660d316189ee78c84e396d74808f2000b9b",
+          "file_size": 24963,
+          "file_sha256": "c674062f03db4ddb30e053a2b5f50660d316189ee78c84e396d74808f2000b9b"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-06-13 - 【旧作】审问 [cv17072058]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-06-13 - 【旧作】审问 [cv17072058]/article.json",
+          "offset": 0,
+          "size": 39150,
+          "sha256": "323465969292f6c18c2640f02dad9038866e89589858e878ee4df9df4f5bb2ab",
+          "file_size": 39150,
+          "file_sha256": "323465969292f6c18c2640f02dad9038866e89589858e878ee4df9df4f5bb2ab"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-06-13 - 【旧作】我心中的孩子 [cv17072038]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-06-13 - 【旧作】我心中的孩子 [cv17072038]/article.json",
+          "offset": 0,
+          "size": 31119,
+          "sha256": "21a742bc221d18ddbce1310356a9e2aa7805c570195296736cec9ab3aa745f83",
+          "file_size": 31119,
+          "file_sha256": "21a742bc221d18ddbce1310356a9e2aa7805c570195296736cec9ab3aa745f83"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-06-13 - 【旧作两首】奈何 当诗人遭受污蔑 [cv17072066]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-06-13 - 【旧作两首】奈何 当诗人遭受污蔑 [cv17072066]/article.json",
+          "offset": 0,
+          "size": 37208,
+          "sha256": "cba4b452e6840e786a3dc1d44f2221401fe9a3db34f444129c6f123d23d62711",
+          "file_size": 37208,
+          "file_sha256": "cba4b452e6840e786a3dc1d44f2221401fe9a3db34f444129c6f123d23d62711"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-06-18 - 【旧作】祭李君文 [cv17167253]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-06-18 - 【旧作】祭李君文 [cv17167253]/article.json",
+          "offset": 0,
+          "size": 23000,
+          "sha256": "efba85a85ad7695d42ed9f82d197e380e52a675d8c08ee25a73a7498914d82d0",
+          "file_size": 23000,
+          "file_sha256": "efba85a85ad7695d42ed9f82d197e380e52a675d8c08ee25a73a7498914d82d0"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-10-05 - 引导孟什维克成为孟什维克 [cv18940140]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-10-05 - 引导孟什维克成为孟什维克 [cv18940140]/article.json",
+          "offset": 0,
+          "size": 21748,
+          "sha256": "6e458486b2704a059893185233669bb708a863b7c0088660f0578955f1b7a37a",
+          "file_size": 21748,
+          "file_sha256": "6e458486b2704a059893185233669bb708a863b7c0088660f0578955f1b7a37a"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-10-05 - 资本时代(1) [cv18927433]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-10-05 - 资本时代(1) [cv18927433]/article.json",
+          "offset": 0,
+          "size": 52928,
+          "sha256": "a703fca66f222c23a7c8a4f14d8926d78e079aa85b36e7e589f83c8a0f0ce45a",
+          "file_size": 52928,
+          "file_sha256": "a703fca66f222c23a7c8a4f14d8926d78e079aa85b36e7e589f83c8a0f0ce45a"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-10-06 - 反经济主义同样不可取 [cv18940456]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-10-06 - 反经济主义同样不可取 [cv18940456]/article.json",
+          "offset": 0,
+          "size": 33249,
+          "sha256": "c4c304d405a99647b8bba079e6a7ef0b336f13fa7e64e26d37f95503edf719ce",
+          "file_size": 33249,
+          "file_sha256": "c4c304d405a99647b8bba079e6a7ef0b336f13fa7e64e26d37f95503edf719ce"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2022-11-21 - 对于王小嗨所反映的情况的回应：我们一贯支持星星家园的一线工益成果和努力 [cv19933404]/article.json",
+          "path": "bilibili/bili_23191782/articles/2022-11-21 - 对于王小嗨所反映的情况的回应：我们一贯支持星星家园的一线工益成果和努力 [cv19933404]/article.json",
+          "offset": 0,
+          "size": 61460,
+          "sha256": "60af6794b8578eb665081b52d0fbc54925cd1244a6f1e5551001a28e3a7b9f53",
+          "file_size": 61460,
+          "file_sha256": "60af6794b8578eb665081b52d0fbc54925cd1244a6f1e5551001a28e3a7b9f53"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2023-04-14 - 【旧文】2011年农历八月十六在即将休学离开复旦前的同学聚会上的演讲 [cv23043289]/article.json",
+          "path": "bilibili/bili_23191782/articles/2023-04-14 - 【旧文】2011年农历八月十六在即将休学离开复旦前的同学聚会上的演讲 [cv23043289]/article.json",
+          "offset": 0,
+          "size": 79767,
+          "sha256": "83597ba0bd4e34c1a41f127f6bc177e701084c6b0ad946218b0e92671bc1c547",
+          "file_size": 79767,
+          "file_sha256": "83597ba0bd4e34c1a41f127f6bc177e701084c6b0ad946218b0e92671bc1c547"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2023-04-14 - 【旧文】2011年农历八月十六在即将休学离开复旦前的同学聚会上的演讲 [cv23043289]/article.md",
+          "path": "bilibili/bili_23191782/articles/2023-04-14 - 【旧文】2011年农历八月十六在即将休学离开复旦前的同学聚会上的演讲 [cv23043289]/article.md",
+          "offset": 0,
+          "size": 8399,
+          "sha256": "42e21d3d6123203afd20a0e1f2db680223eab745ee5cb18bc5a0f5b81de4c3d1",
+          "file_size": 8399,
+          "file_sha256": "42e21d3d6123203afd20a0e1f2db680223eab745ee5cb18bc5a0f5b81de4c3d1"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2023-06-09 - 【旧文】2012年6月10日 回忆高考 [cv24248624]/article.json",
+          "path": "bilibili/bili_23191782/articles/2023-06-09 - 【旧文】2012年6月10日 回忆高考 [cv24248624]/article.json",
+          "offset": 0,
+          "size": 44972,
+          "sha256": "85e7c1ec6e3284277ac5a65c82132c86b56d20e9bd979659b3d4f969d591dcc5",
+          "file_size": 44972,
+          "file_sha256": "85e7c1ec6e3284277ac5a65c82132c86b56d20e9bd979659b3d4f969d591dcc5"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2023-06-23 - 革命就是请客吃饭 [cv24527439]/article.json",
+          "path": "bilibili/bili_23191782/articles/2023-06-23 - 革命就是请客吃饭 [cv24527439]/article.json",
+          "offset": 0,
+          "size": 74983,
+          "sha256": "f3c39466eacf8b256ba4cd9db188e2ddcb0fdfcba47277f3b5d8794290acf01f",
+          "file_size": 74983,
+          "file_sha256": "f3c39466eacf8b256ba4cd9db188e2ddcb0fdfcba47277f3b5d8794290acf01f"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2023-06-24 - 成长为茁壮的保供力量 [cv24543898]/article.json",
+          "path": "bilibili/bili_23191782/articles/2023-06-24 - 成长为茁壮的保供力量 [cv24543898]/article.json",
+          "offset": 0,
+          "size": 65894,
+          "sha256": "672d88de5c46651dcc955773c56d36265f507aea733ede16f3a808bf88541add",
+          "file_size": 65894,
+          "file_sha256": "672d88de5c46651dcc955773c56d36265f507aea733ede16f3a808bf88541add"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2023-11-20 - 硅胶人 [cv27836741]/article.json",
+          "path": "bilibili/bili_23191782/articles/2023-11-20 - 硅胶人 [cv27836741]/article.json",
+          "offset": 0,
+          "size": 18538,
+          "sha256": "f1bf03f58b413f79e130112ee94e8fc69f1240d96f744753bcd68912cdbc31ac",
+          "file_size": 18538,
+          "file_sha256": "f1bf03f58b413f79e130112ee94e8fc69f1240d96f744753bcd68912cdbc31ac"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2023-11-20 - 硅胶人 [cv27836741]/article.md",
+          "path": "bilibili/bili_23191782/articles/2023-11-20 - 硅胶人 [cv27836741]/article.md",
+          "offset": 0,
+          "size": 2065,
+          "sha256": "eebe508b35a2af4d4e94f7aa0952712a2b7b68561f44aa1aaab3155be4dafef1",
+          "file_size": 2065,
+          "file_sha256": "eebe508b35a2af4d4e94f7aa0952712a2b7b68561f44aa1aaab3155be4dafef1"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2023-12-10 - 某些人也有资格说我依附权力？ [cv28425016]/article.json",
+          "path": "bilibili/bili_23191782/articles/2023-12-10 - 某些人也有资格说我依附权力？ [cv28425016]/article.json",
+          "offset": 0,
+          "size": 32814,
+          "sha256": "bb92a6896c599814e77ecf6b80fdc54ac57fa08504d6525ff1abdd63983d0471",
+          "file_size": 32814,
+          "file_sha256": "bb92a6896c599814e77ecf6b80fdc54ac57fa08504d6525ff1abdd63983d0471"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2024-09-11 - 反对实用主义的道德：回童润中 [cv38546178]/article.json",
+          "path": "bilibili/bili_23191782/articles/2024-09-11 - 反对实用主义的道德：回童润中 [cv38546178]/article.json",
+          "offset": 0,
+          "size": 66737,
+          "sha256": "734c004da5793be159973924376d9911517e6f8557a50610ca24e83a10c95600",
+          "file_size": 66737,
+          "file_sha256": "734c004da5793be159973924376d9911517e6f8557a50610ca24e83a10c95600"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-01-22 - 【旧作】水调歌头 [cv40484937]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-01-22 - 【旧作】水调歌头 [cv40484937]/article.json",
+          "offset": 0,
+          "size": 17680,
+          "sha256": "38dcce50fbe64f6b2e09ec66f5bc1ff2e45b65e3439d1ca57c4d206b7c96ae2e",
+          "file_size": 17680,
+          "file_sha256": "38dcce50fbe64f6b2e09ec66f5bc1ff2e45b65e3439d1ca57c4d206b7c96ae2e"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-01-22 - 撰花鸟风月词而为之界说 [cv40485753]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-01-22 - 撰花鸟风月词而为之界说 [cv40485753]/article.json",
+          "offset": 0,
+          "size": 51185,
+          "sha256": "cf919bd3e08b4cb958cc212c42a1dab967811a86161d4cb368e34edce4097750",
+          "file_size": 51185,
+          "file_sha256": "cf919bd3e08b4cb958cc212c42a1dab967811a86161d4cb368e34edce4097750"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 凝视 [cv40567763]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 凝视 [cv40567763]/article.json",
+          "offset": 0,
+          "size": 18482,
+          "sha256": "6e8e380415f46a5a22f6d8b22dc506563cf0b50220e05b048096a6756cd52beb",
+          "file_size": 18482,
+          "file_sha256": "6e8e380415f46a5a22f6d8b22dc506563cf0b50220e05b048096a6756cd52beb"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 月 [cv40567731]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 月 [cv40567731]/article.json",
+          "offset": 0,
+          "size": 11671,
+          "sha256": "8b4c42f92ebea8368b46c31eb14c13115324bd4d87aa2b40025efcdb8ac4fb83",
+          "file_size": 11671,
+          "file_sha256": "8b4c42f92ebea8368b46c31eb14c13115324bd4d87aa2b40025efcdb8ac4fb83"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 江城子 至人无我 [cv40567777]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 江城子 至人无我 [cv40567777]/article.json",
+          "offset": 0,
+          "size": 11230,
+          "sha256": "530dd7697f83f2dc40b89885d66908c1afec9c78c2b0cb8123eb668fad2d03b6",
+          "file_size": 11230,
+          "file_sha256": "530dd7697f83f2dc40b89885d66908c1afec9c78c2b0cb8123eb668fad2d03b6"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 江城子 至人无我 [cv40567777]/article.md",
+          "path": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 江城子 至人无我 [cv40567777]/article.md",
+          "offset": 0,
+          "size": 543,
+          "sha256": "4b17e7697023701744f8b4e6a80d1dae74566b1ebbef4931dcd83e4d1fc01aa3",
+          "file_size": 543,
+          "file_sha256": "4b17e7697023701744f8b4e6a80d1dae74566b1ebbef4931dcd83e4d1fc01aa3"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 锦堂春慢 饮后作 [cv40567795]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-01 - 旧作 锦堂春慢 饮后作 [cv40567795]/article.json",
+          "offset": 0,
+          "size": 18131,
+          "sha256": "9f4cd0b440b2dd485004b9c68561f292c18bf9c8fe8a43eb9b63ff3c2460130b",
+          "file_size": 18131,
+          "file_sha256": "9f4cd0b440b2dd485004b9c68561f292c18bf9c8fe8a43eb9b63ff3c2460130b"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 新作 诵阳老 [cv40654030]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 新作 诵阳老 [cv40654030]/article.json",
+          "offset": 0,
+          "size": 33470,
+          "sha256": "53a3db5667173031ecc0efe6a2176550a780f5cfad79bbe9acb51b355ba98302",
+          "file_size": 33470,
+          "file_sha256": "53a3db5667173031ecc0efe6a2176550a780f5cfad79bbe9acb51b355ba98302"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧作 心花 [cv40648471]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧作 心花 [cv40648471]/article.json",
+          "offset": 0,
+          "size": 32900,
+          "sha256": "6a511663fd4418a693cf3502dea56a864cb367071ffc801519d278ede32f4112",
+          "file_size": 32900,
+          "file_sha256": "6a511663fd4418a693cf3502dea56a864cb367071ffc801519d278ede32f4112"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧作 星月夜 [cv40648490]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧作 星月夜 [cv40648490]/article.json",
+          "offset": 0,
+          "size": 44522,
+          "sha256": "7b6c4c8884cfada970e30244faade0d39650eafdb2c90be3c4d951a7b791a1fa",
+          "file_size": 44522,
+          "file_sha256": "7b6c4c8884cfada970e30244faade0d39650eafdb2c90be3c4d951a7b791a1fa"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧作 青春 [cv40648569]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧作 青春 [cv40648569]/article.json",
+          "offset": 0,
+          "size": 26157,
+          "sha256": "d1a41c45144dad809a11371a717b1c9879a670f55b1e6c2a7c305e5dfefc73b2",
+          "file_size": 26157,
+          "file_sha256": "d1a41c45144dad809a11371a717b1c9879a670f55b1e6c2a7c305e5dfefc73b2"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 为什么我感到痛苦 [cv40648523]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 为什么我感到痛苦 [cv40648523]/article.json",
+          "offset": 0,
+          "size": 19285,
+          "sha256": "4d776d3abc54813cda74b2b36aa5381263122430c14c5f94986e42e7945e50a1",
+          "file_size": 19285,
+          "file_sha256": "4d776d3abc54813cda74b2b36aa5381263122430c14c5f94986e42e7945e50a1"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 我从来没说过话 [cv40648507]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 我从来没说过话 [cv40648507]/article.json",
+          "offset": 0,
+          "size": 32604,
+          "sha256": "251be7afa39bfd6228753a908a67292caee42586fcbc23d34055a878245b295a",
+          "file_size": 32604,
+          "file_sha256": "251be7afa39bfd6228753a908a67292caee42586fcbc23d34055a878245b295a"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 祝你一路顺风 帆 [cv40648458]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 祝你一路顺风 帆 [cv40648458]/article.json",
+          "offset": 0,
+          "size": 96988,
+          "sha256": "0e6a9b22777e615a5bb850d94440e596a1a5c127279371d810c45cea56b0dbed",
+          "file_size": 96988,
+          "file_sha256": "0e6a9b22777e615a5bb850d94440e596a1a5c127279371d810c45cea56b0dbed"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 自我介绍 [cv40648548]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 自我介绍 [cv40648548]/article.json",
+          "offset": 0,
+          "size": 25202,
+          "sha256": "9504eaf5309687037568d2d310003cc6a4e446edcc44a0baeb20089803341414",
+          "file_size": 25202,
+          "file_sha256": "9504eaf5309687037568d2d310003cc6a4e446edcc44a0baeb20089803341414"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 自我介绍 [cv40648548]/article.md",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 自我介绍 [cv40648548]/article.md",
+          "offset": 0,
+          "size": 2204,
+          "sha256": "2fd1552f10448b26bbb226ba1e818a6f895e51fe09a4d1deb18fc737674d940a",
+          "file_size": 2204,
+          "file_sha256": "2fd1552f10448b26bbb226ba1e818a6f895e51fe09a4d1deb18fc737674d940a"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 魏晋诗三首赏析 [cv40648543]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-02-10 - 旧文 魏晋诗三首赏析 [cv40648543]/article.json",
+          "offset": 0,
+          "size": 116261,
+          "sha256": "db438cdc24a871e357b177f5a861b73588f18bf91d3c0eeafd109316729bc2f2",
+          "file_size": 116261,
+          "file_sha256": "db438cdc24a871e357b177f5a861b73588f18bf91d3c0eeafd109316729bc2f2"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-04-28 - 黄牛吟 [cv41485231]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-04-28 - 黄牛吟 [cv41485231]/article.json",
+          "offset": 0,
+          "size": 21158,
+          "sha256": "0f3db69a0aed357d7ff455714b081e75ff35770300fca46d09e618a2b11f8ff1",
+          "file_size": 21158,
+          "file_sha256": "0f3db69a0aed357d7ff455714b081e75ff35770300fca46d09e618a2b11f8ff1"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-04-28 - 黄牛吟 [cv41485231]/article.md",
+          "path": "bilibili/bili_23191782/articles/2025-04-28 - 黄牛吟 [cv41485231]/article.md",
+          "offset": 0,
+          "size": 844,
+          "sha256": "be446cb06263eba9b793cace3e31a595c1d61270b021f4f5628ed3c96a3a0d4f",
+          "file_size": 844,
+          "file_sha256": "be446cb06263eba9b793cace3e31a595c1d61270b021f4f5628ed3c96a3a0d4f"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-05-02 - 仙人的梦 [cv41527872]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-05-02 - 仙人的梦 [cv41527872]/article.json",
+          "offset": 0,
+          "size": 34098,
+          "sha256": "d2eecf3d12033f4eca4810e8c29ba0ced025a482b3096ca3c2afd847298a6c1b",
+          "file_size": 34098,
+          "file_sha256": "d2eecf3d12033f4eca4810e8c29ba0ced025a482b3096ca3c2afd847298a6c1b"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-05-05 - 青玉案 [cv41553408]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-05-05 - 青玉案 [cv41553408]/article.json",
+          "offset": 0,
+          "size": 12768,
+          "sha256": "647523d9710b5aea95892ca6dc67f022437cf9c47cd19c16d4665952dca219b2",
+          "file_size": 12768,
+          "file_sha256": "647523d9710b5aea95892ca6dc67f022437cf9c47cd19c16d4665952dca219b2"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-05-05 - 青玉案 [cv41553408]/article.md",
+          "path": "bilibili/bili_23191782/articles/2025-05-05 - 青玉案 [cv41553408]/article.md",
+          "offset": 0,
+          "size": 478,
+          "sha256": "9a2fc0b60ed530c7492d57b3fa4d8ade8af4e6369961838c2b870572ca272f70",
+          "file_size": 478,
+          "file_sha256": "9a2fc0b60ed530c7492d57b3fa4d8ade8af4e6369961838c2b870572ca272f70"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-07-21 - 对价 [cv42392525]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-07-21 - 对价 [cv42392525]/article.json",
+          "offset": 0,
+          "size": 46214,
+          "sha256": "0e6f70e63a0553989ebc12be8e903f8ae668ba104e4802807a97c60507029436",
+          "file_size": 46214,
+          "file_sha256": "0e6f70e63a0553989ebc12be8e903f8ae668ba104e4802807a97c60507029436"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-07-21 - 对价 [cv42392525]/article.md",
+          "path": "bilibili/bili_23191782/articles/2025-07-21 - 对价 [cv42392525]/article.md",
+          "offset": 0,
+          "size": 1319,
+          "sha256": "0404217d7598306d029b4e618192b56aebf13dbfe2a6814b97a3b952b31a75b6",
+          "file_size": 1319,
+          "file_sha256": "0404217d7598306d029b4e618192b56aebf13dbfe2a6814b97a3b952b31a75b6"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-07-29 - 【旧文】冷水澡 [cv42487317]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-07-29 - 【旧文】冷水澡 [cv42487317]/article.json",
+          "offset": 0,
+          "size": 52580,
+          "sha256": "8f7e896e633a8dad5a9bb99402a329723cfc520a8ef50e19ec092948213422d0",
+          "file_size": 52580,
+          "file_sha256": "8f7e896e633a8dad5a9bb99402a329723cfc520a8ef50e19ec092948213422d0"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-07-29 - 【旧文】冷水澡 [cv42487317]/article.md",
+          "path": "bilibili/bili_23191782/articles/2025-07-29 - 【旧文】冷水澡 [cv42487317]/article.md",
+          "offset": 0,
+          "size": 5532,
+          "sha256": "3d71c080d4115328c685186197f3838af9d79e2d4e7e0efc9b8f5491e9a7b5d9",
+          "file_size": 5532,
+          "file_sha256": "3d71c080d4115328c685186197f3838af9d79e2d4e7e0efc9b8f5491e9a7b5d9"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2025-12-24 - 【旧作】浇块垒 [cv44386142]/article.json",
+          "path": "bilibili/bili_23191782/articles/2025-12-24 - 【旧作】浇块垒 [cv44386142]/article.json",
+          "offset": 0,
+          "size": 40839,
+          "sha256": "496aa444ea144666888d4ef22d4318a392ad0b75ef7012f4cadb5851f6325d0d",
+          "file_size": 40839,
+          "file_sha256": "496aa444ea144666888d4ef22d4318a392ad0b75ef7012f4cadb5851f6325d0d"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】他的钢笔和笔记本 [cv50661207]/article.json",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】他的钢笔和笔记本 [cv50661207]/article.json",
+          "offset": 0,
+          "size": 48678,
+          "sha256": "1a8a26c1d03094a68eabd18840e664a76a4c60337d88c11fb3b8f9f99a416306",
+          "file_size": 48678,
+          "file_sha256": "1a8a26c1d03094a68eabd18840e664a76a4c60337d88c11fb3b8f9f99a416306"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】他的钢笔和笔记本 [cv50661207]/article.md",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】他的钢笔和笔记本 [cv50661207]/article.md",
+          "offset": 0,
+          "size": 951,
+          "sha256": "f192eed9da2a9f11038435bb240e790894fb24242820fd8bf0267c67ca6a9fc0",
+          "file_size": 951,
+          "file_sha256": "f192eed9da2a9f11038435bb240e790894fb24242820fd8bf0267c67ca6a9fc0"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】吠的呼应与回音 [cv50661291]/article.json",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】吠的呼应与回音 [cv50661291]/article.json",
+          "offset": 0,
+          "size": 45546,
+          "sha256": "7b86c0fccdb9b68171e59a6ccab00430d159fb45c8020740b5c3215ee449ab09",
+          "file_size": 45546,
+          "file_sha256": "7b86c0fccdb9b68171e59a6ccab00430d159fb45c8020740b5c3215ee449ab09"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】吠的呼应与回音 [cv50661291]/article.md",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】吠的呼应与回音 [cv50661291]/article.md",
+          "offset": 0,
+          "size": 1012,
+          "sha256": "3c8fa8646a152326101d0cd06f3440931aa60487b0780f1807ba4f247742a394",
+          "file_size": 1012,
+          "file_sha256": "3c8fa8646a152326101d0cd06f3440931aa60487b0780f1807ba4f247742a394"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】喧闹 [cv50661719]/article.json",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】喧闹 [cv50661719]/article.json",
+          "offset": 0,
+          "size": 32479,
+          "sha256": "6ea1e5dc0dcdd133924c7136b2f5b3ffa853724d4501a7db60f14ca02dce1226",
+          "file_size": 32479,
+          "file_sha256": "6ea1e5dc0dcdd133924c7136b2f5b3ffa853724d4501a7db60f14ca02dce1226"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】喧闹 [cv50661719]/article.md",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】喧闹 [cv50661719]/article.md",
+          "offset": 0,
+          "size": 760,
+          "sha256": "e2e6a07e35c6d823b2ff864b74666140a404bff4e3310f9c8794f34053aebe0f",
+          "file_size": 760,
+          "file_sha256": "e2e6a07e35c6d823b2ff864b74666140a404bff4e3310f9c8794f34053aebe0f"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】怀念平静的时代 [cv50661686]/article.json",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】怀念平静的时代 [cv50661686]/article.json",
+          "offset": 0,
+          "size": 44997,
+          "sha256": "7166ce547503f6487817d9c1d043ef74ab380dd5ed9bc54388492e6b765be6b8",
+          "file_size": 44997,
+          "file_sha256": "7166ce547503f6487817d9c1d043ef74ab380dd5ed9bc54388492e6b765be6b8"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】怀念平静的时代 [cv50661686]/article.md",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】怀念平静的时代 [cv50661686]/article.md",
+          "offset": 0,
+          "size": 1131,
+          "sha256": "5156268dac3ff98828f68c011a8c5102542d31270662ae5301f4eccc4e7f5848",
+          "file_size": 1131,
+          "file_sha256": "5156268dac3ff98828f68c011a8c5102542d31270662ae5301f4eccc4e7f5848"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】清醒的契机 [cv50661458]/article.json",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】清醒的契机 [cv50661458]/article.json",
+          "offset": 0,
+          "size": 26233,
+          "sha256": "01faeb9253c96a0ed75465e67fcf5a0f588238145b0e358cdd9e69bcb23bea48",
+          "file_size": 26233,
+          "file_sha256": "01faeb9253c96a0ed75465e67fcf5a0f588238145b0e358cdd9e69bcb23bea48"
+        },
+        {
+          "member": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】清醒的契机 [cv50661458]/article.md",
+          "path": "bilibili/bili_23191782/articles/2026-06-18 - 【旧作】清醒的契机 [cv50661458]/article.md",
+          "offset": 0,
+          "size": 736,
+          "sha256": "d486c7bd0d4ce504c6e56385ef2b0c843d0a25755708dbc05300a9822ac2c1e3",
+          "file_size": 736,
+          "file_sha256": "d486c7bd0d4ce504c6e56385ef2b0c843d0a25755708dbc05300a9822ac2c1e3"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-10-31 - 1265208004322525189/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-10-31 - 1265208004322525189/dynamic.json",
+          "offset": 0,
+          "size": 15897,
+          "sha256": "7983175a35ec4c44e98f7b889f4b398dd19a86d3a4c8e4880af9ac31fd906dfb",
+          "file_size": 15897,
+          "file_sha256": "7983175a35ec4c44e98f7b889f4b398dd19a86d3a4c8e4880af9ac31fd906dfb"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-10-31 - 1265235509309866009/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-10-31 - 1265235509309866009/dynamic.json",
+          "offset": 0,
+          "size": 16588,
+          "sha256": "ba8a07413a862d134c7eb59fc25f6c2b77f8defc0e09786fe696b875d322266e",
+          "file_size": 16588,
+          "file_sha256": "ba8a07413a862d134c7eb59fc25f6c2b77f8defc0e09786fe696b875d322266e"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-18 - 1271724719553380359/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-18 - 1271724719553380359/dynamic.json",
+          "offset": 0,
+          "size": 16924,
+          "sha256": "ca7dda45237e7a4064dd0c53159859d253b2fea3821d34769772d9dbd428e26c",
+          "file_size": 16924,
+          "file_sha256": "ca7dda45237e7a4064dd0c53159859d253b2fea3821d34769772d9dbd428e26c"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-22 - 1273339279395782679/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-22 - 1273339279395782679/dynamic.json",
+          "offset": 0,
+          "size": 11245,
+          "sha256": "e9fe3a9e0398669baa8dbaeb059194872f61dc94708f36ba36a1f628b127f303",
+          "file_size": 11245,
+          "file_sha256": "e9fe3a9e0398669baa8dbaeb059194872f61dc94708f36ba36a1f628b127f303"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-22 - 1273339279395782679/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-22 - 1273339279395782679/dynamic.md",
+          "offset": 0,
+          "size": 448,
+          "sha256": "1ae6cc7698cfe7d6f96e85881a61b3586bd1d727d723600251e9f0193c67be3d",
+          "file_size": 448,
+          "file_sha256": "1ae6cc7698cfe7d6f96e85881a61b3586bd1d727d723600251e9f0193c67be3d"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-22 - 1273472689658396680/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-22 - 1273472689658396680/dynamic.json",
+          "offset": 0,
+          "size": 16597,
+          "sha256": "c7d5f3eb86a98ededbffd96eb0ed094d6246b688d0e5f126259d25aeb3a1af98",
+          "file_size": 16597,
+          "file_sha256": "c7d5f3eb86a98ededbffd96eb0ed094d6246b688d0e5f126259d25aeb3a1af98"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-24 - 1274137649391599633/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-24 - 1274137649391599633/dynamic.json",
+          "offset": 0,
+          "size": 16621,
+          "sha256": "883b95842016ca15c1e2b57c17021e444c463d40ad54b2669afac48c1e7050ba",
+          "file_size": 16621,
+          "file_sha256": "883b95842016ca15c1e2b57c17021e444c463d40ad54b2669afac48c1e7050ba"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-26 - 1274950931490799620/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-26 - 1274950931490799620/dynamic.json",
+          "offset": 0,
+          "size": 13271,
+          "sha256": "da179650d739259a4e4f6793bafe37c6fcde9e5a2f2f538822b32fe7106f2dd3",
+          "file_size": 13271,
+          "file_sha256": "da179650d739259a4e4f6793bafe37c6fcde9e5a2f2f538822b32fe7106f2dd3"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-26 - 1274950931490799620/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-26 - 1274950931490799620/dynamic.md",
+          "offset": 0,
+          "size": 519,
+          "sha256": "20f9c7615f3f02b3cc7067ca1427c3efb7f7a539efa092fd7898239e89c3b4b7",
+          "file_size": 519,
+          "file_sha256": "20f9c7615f3f02b3cc7067ca1427c3efb7f7a539efa092fd7898239e89c3b4b7"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-27 - 1275239982770946070/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-27 - 1275239982770946070/dynamic.json",
+          "offset": 0,
+          "size": 16427,
+          "sha256": "38a2bf65d6947dd9835d8f262abc1c22d03a295d7f9857b24ffd724042578906",
+          "file_size": 16427,
+          "file_sha256": "38a2bf65d6947dd9835d8f262abc1c22d03a295d7f9857b24ffd724042578906"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-30 - 1276448131346595860/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-30 - 1276448131346595860/dynamic.json",
+          "offset": 0,
+          "size": 23059,
+          "sha256": "195ccd4fae532e6a11e0413df42bd77d14cce59c9cda595db70afd5a1900b2da",
+          "file_size": 23059,
+          "file_sha256": "195ccd4fae532e6a11e0413df42bd77d14cce59c9cda595db70afd5a1900b2da"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-30 - 1276448131346595860/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-30 - 1276448131346595860/dynamic.md",
+          "offset": 0,
+          "size": 1884,
+          "sha256": "bb97758b111aafe516364b930d975b8eb3ded9098fc3ac736895cf8da775c6a4",
+          "file_size": 1884,
+          "file_sha256": "bb97758b111aafe516364b930d975b8eb3ded9098fc3ac736895cf8da775c6a4"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-11-30 - 1276448393347989528/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-11-30 - 1276448393347989528/dynamic.json",
+          "offset": 0,
+          "size": 16317,
+          "sha256": "cb91ea9508c6798932f0a8e3768cde588534133906501d9a9b3cad3fa8f5c92b",
+          "file_size": 16317,
+          "file_sha256": "cb91ea9508c6798932f0a8e3768cde588534133906501d9a9b3cad3fa8f5c92b"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-02 - 1277201885227384854/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-02 - 1277201885227384854/dynamic.json",
+          "offset": 0,
+          "size": 15971,
+          "sha256": "f42cd2e93399dbbe10707e0a03fb695a954a76164ef1368c14d8003722474c3e",
+          "file_size": 15971,
+          "file_sha256": "f42cd2e93399dbbe10707e0a03fb695a954a76164ef1368c14d8003722474c3e"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-10 - 1280153077472559113/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-10 - 1280153077472559113/dynamic.json",
+          "offset": 0,
+          "size": 16301,
+          "sha256": "a804ad85507c9b408eb8c143cdb0c9c2f3d00f6387dd33ccfde40ba3272f6512",
+          "file_size": 16301,
+          "file_sha256": "a804ad85507c9b408eb8c143cdb0c9c2f3d00f6387dd33ccfde40ba3272f6512"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-13 - 1281000758004678680/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-13 - 1281000758004678680/dynamic.json",
+          "offset": 0,
+          "size": 11918,
+          "sha256": "d22e350d1ea27e029909abbaf068e6204bc3e01fe406c9602967261272b73b2e",
+          "file_size": 11918,
+          "file_sha256": "d22e350d1ea27e029909abbaf068e6204bc3e01fe406c9602967261272b73b2e"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-13 - 1281000758004678680/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-13 - 1281000758004678680/dynamic.md",
+          "offset": 0,
+          "size": 390,
+          "sha256": "261aeb3c0d9cf9f15cb5bf922e55a4aace01068dcc4065e877164ca7d245ca46",
+          "file_size": 390,
+          "file_sha256": "261aeb3c0d9cf9f15cb5bf922e55a4aace01068dcc4065e877164ca7d245ca46"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-14 - 1281421321172942857/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-14 - 1281421321172942857/dynamic.json",
+          "offset": 0,
+          "size": 10561,
+          "sha256": "549fbfe633bfe617ed70ada6bb682f8722590ada96ee1dea2d405cd607ac252a",
+          "file_size": 10561,
+          "file_sha256": "549fbfe633bfe617ed70ada6bb682f8722590ada96ee1dea2d405cd607ac252a"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-14 - 1281421321172942857/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-14 - 1281421321172942857/dynamic.md",
+          "offset": 0,
+          "size": 418,
+          "sha256": "54c7db522a774f711dd27445ccafa475b8811ac90cfa019dec486d258d7b8e47",
+          "file_size": 418,
+          "file_sha256": "54c7db522a774f711dd27445ccafa475b8811ac90cfa019dec486d258d7b8e47"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-16 - 1282122212625612809/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-16 - 1282122212625612809/dynamic.json",
+          "offset": 0,
+          "size": 12967,
+          "sha256": "4f1973122883bbd5db6d0df748131af96aaf0fae33c38a94e4beb28d3483b943",
+          "file_size": 12967,
+          "file_sha256": "4f1973122883bbd5db6d0df748131af96aaf0fae33c38a94e4beb28d3483b943"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-16 - 1282122212625612809/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-16 - 1282122212625612809/dynamic.md",
+          "offset": 0,
+          "size": 1060,
+          "sha256": "c68fb62ced09944d0c254d3e5c9a8d2c39cd70c36c9f9532997b26c34b4ab705",
+          "file_size": 1060,
+          "file_sha256": "c68fb62ced09944d0c254d3e5c9a8d2c39cd70c36c9f9532997b26c34b4ab705"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-19 - 1283380792693620745/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-19 - 1283380792693620745/dynamic.json",
+          "offset": 0,
+          "size": 16570,
+          "sha256": "420227c2f9bb4a03d54d60f6da3cceafd4eb03da63c26a8be7991faf31a2a5eb",
+          "file_size": 16570,
+          "file_sha256": "420227c2f9bb4a03d54d60f6da3cceafd4eb03da63c26a8be7991faf31a2a5eb"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/dynamic.json",
+          "offset": 0,
+          "size": 10000,
+          "sha256": "8cc4c30a333fc8db129e0b2a281c116eeefef168ac3a0bebbcdf2a210632c255",
+          "file_size": 10000,
+          "file_sha256": "8cc4c30a333fc8db129e0b2a281c116eeefef168ac3a0bebbcdf2a210632c255"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1283996849893539846/dynamic.md",
+          "offset": 0,
+          "size": 334,
+          "sha256": "a71ea544a59b49c4be468b40b832f661b1765f2b44088b3c9947d554750d781c",
+          "file_size": 334,
+          "file_sha256": "a71ea544a59b49c4be468b40b832f661b1765f2b44088b3c9947d554750d781c"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/dynamic.json",
+          "offset": 0,
+          "size": 15385,
+          "sha256": "08e88b215672ebd2286b38d81c8ebfac07f50108e2174a7806e2b51aa424030f",
+          "file_size": 15385,
+          "file_sha256": "08e88b215672ebd2286b38d81c8ebfac07f50108e2174a7806e2b51aa424030f"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284143978310008869/dynamic.md",
+          "offset": 0,
+          "size": 584,
+          "sha256": "436db26d45e90c7e37074a8602a0179d4dd2f5e2947439b21408ed661f5fdf25",
+          "file_size": 584,
+          "file_sha256": "436db26d45e90c7e37074a8602a0179d4dd2f5e2947439b21408ed661f5fdf25"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/dynamic.json",
+          "offset": 0,
+          "size": 16539,
+          "sha256": "f47c506db81b997fc8cbddbca90801f1de39937dcca30edfb6f496dd96721dae",
+          "file_size": 16539,
+          "file_sha256": "f47c506db81b997fc8cbddbca90801f1de39937dcca30edfb6f496dd96721dae"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284168489643278343/dynamic.md",
+          "offset": 0,
+          "size": 716,
+          "sha256": "1147a9eb08833e93b67430c1fe03ab3fe85ee331dda95675c30af6a778b5e27f",
+          "file_size": 716,
+          "file_sha256": "1147a9eb08833e93b67430c1fe03ab3fe85ee331dda95675c30af6a778b5e27f"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/dynamic.json",
+          "offset": 0,
+          "size": 9875,
+          "sha256": "0d10113099aad498c371bc030d5fdc739a1f20acacd2b82ac9b622dd8808d41d",
+          "file_size": 9875,
+          "file_sha256": "0d10113099aad498c371bc030d5fdc739a1f20acacd2b82ac9b622dd8808d41d"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284170121780133893/dynamic.md",
+          "offset": 0,
+          "size": 431,
+          "sha256": "0f270513da4572850fceb8bc039712fdb3aec1727e2713384fba63e4c66aa0b0",
+          "file_size": 431,
+          "file_sha256": "0f270513da4572850fceb8bc039712fdb3aec1727e2713384fba63e4c66aa0b0"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/dynamic.json",
+          "offset": 0,
+          "size": 31833,
+          "sha256": "e328aefb9b55a2cccd5ce845a196b0954d2804f6d17d249edb007229abb43691",
+          "file_size": 31833,
+          "file_sha256": "e328aefb9b55a2cccd5ce845a196b0954d2804f6d17d249edb007229abb43691"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284260552271462405/dynamic.md",
+          "offset": 0,
+          "size": 717,
+          "sha256": "2af7da05b83d2768c80ca095ee03d929e6d3fe02c5acf8b415757944aed493b3",
+          "file_size": 717,
+          "file_sha256": "2af7da05b83d2768c80ca095ee03d929e6d3fe02c5acf8b415757944aed493b3"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/dynamic.json",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/dynamic.json",
+          "offset": 0,
+          "size": 11319,
+          "sha256": "7f5df0e36440a2a45c3ddbb7e6b79a02f7dcba9db7aac1e7b44dadb9e2f520c2",
+          "file_size": 11319,
+          "file_sha256": "7f5df0e36440a2a45c3ddbb7e6b79a02f7dcba9db7aac1e7b44dadb9e2f520c2"
+        },
+        {
+          "member": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/dynamic.md",
+          "path": "bilibili/bili_23191782/dynamics/2026-12-21 - 1284305280108068884/dynamic.md",
+          "offset": 0,
+          "size": 543,
+          "sha256": "e6c44a866dd71506c46220fb2150cc92e2b1f83b95196b2f9cf0dfb5c2893564",
+          "file_size": 543,
+          "file_sha256": "e6c44a866dd71506c46220fb2150cc92e2b1f83b95196b2f9cf0dfb5c2893564"
+        },
+        {
+          "member": "bilibili/bili_23191782/profile/history/observations.json",
+          "path": "bilibili/bili_23191782/profile/history/observations.json",
+          "offset": 0,
+          "size": 126715,
+          "sha256": "c5c74a651a5da6f6b43691fe427d19d08c8da586d48974a944a64a80e9b1d40b",
+          "file_size": 126715,
+          "file_sha256": "c5c74a651a5da6f6b43691fe427d19d08c8da586d48974a944a64a80e9b1d40b"
+        },
+        {
+          "member": "bilibili/bili_23191782/profile/profile.json",
+          "path": "bilibili/bili_23191782/profile/profile.json",
+          "offset": 0,
+          "size": 9551,
+          "sha256": "bb343a6abbe9806a9ad59fbca0b6c8dd14014bbd44fac2f9598d8dea7ee0b626",
+          "file_size": 9551,
+          "file_sha256": "bb343a6abbe9806a9ad59fbca0b6c8dd14014bbd44fac2f9598d8dea7ee0b626"
+        },
+        {
+          "member": "bilibili/bili_23191782/profile/profile.md",
+          "path": "bilibili/bili_23191782/profile/profile.md",
+          "offset": 0,
+          "size": 571,
+          "sha256": "d9df4ba20ca9166383a7a407499c3471462ca7aaf710a6c832920ed481c53864",
+          "file_size": 571,
+          "file_sha256": "d9df4ba20ca9166383a7a407499c3471462ca7aaf710a6c832920ed481c53864"
+        }
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "target_uid": "23191782",
+      "delivery_key": "archive-v2-release:archive-v2-delta-2026.12.22-2026.12.22-r2:bilibili:bili_23191782",
+      "sequence": 20003,
+      "files": [
+        {
+          "relpath": "2026-06-11 - 【发明创造】色彩定位万向鞋、听说手套、足球射手模拟器 [BV13hEB63En5].info.json",
+          "size": 90221,
+          "sha256": "291a7ea42b00a40f85a3b1b150022b105ce937bac96b75c5c6e095736ec3035c"
+        },
+        {
+          "relpath": "2026-06-11 - 【理论指导】从缠斗论转向拟态论 [BV1DaEB66EzF].info.json",
+          "size": 41560,
+          "sha256": "9207fe0796faa9e9c0d912b8c56b41fac5d6b3ad8f18cb5abb33e418246b14c6"
+        },
+        {
+          "relpath": "2026-06-11 - 【项目介绍】暑期项目：模拟法庭辩论赛 [BV1haEB66Eg1].info.json",
+          "size": 43295,
+          "sha256": "3b5f3a0a9b813854646f0dbe651e1481053917ea0821133e66ad5caea93e6c3e"
+        },
+        {
+          "relpath": "2026-06-13 - 【任务宣示】拟成立AITEM和ITEM [BV1eGJ46mEHQ].info.json",
+          "size": 26349,
+          "sha256": "d7435613c93fe3df144f87acf62b613e428474164fddc65ade5250d22cedcad7"
+        },
+        {
+          "relpath": "2026-06-21 - 【实践路线】拟态论阶段性总结 我们工作的八个方面 [BV1147c6sEKs].info.json",
+          "size": 33328,
+          "sha256": "794306d9a8238fe44c28cff70bec1f96d0c566d1f854773a0a9ebbf0d1be55bb"
+        },
+        {
+          "relpath": "2026-06-21 - 【赛事说明】凝聚共识、引导利益，锻炼政治能力——模拟法庭辩论赛的赛制及其目的 [BV1yt7c69EAx].info.json",
+          "size": 32250,
+          "sha256": "566871bbded4ada2054261498f624f0cc4aa02fe964ccd290ab87a1e10922eca"
+        },
+        {
+          "relpath": "2026-06-27 - 【对敌攻略】国际劳工仲裁庭，欢迎有识之士加入 [BV1wLTP6NE9h].info.json",
+          "size": 24593,
+          "sha256": "d264fe52b625283a16e24a83742e377bfeff57968c2a584f3345cd8cffc542ca"
+        },
+        {
+          "relpath": "2026-06-27 - 【项目预告】150元在线装配电工培训和电工论坛 [BV1aRTA6mEGF].info.json",
+          "size": 27801,
+          "sha256": "c11c2fbb37800b9f77f60d78b207fc89b0b64fdf79df9dbc59e010c475cfc8a3"
+        },
+        {
+          "relpath": "2026-07-09 - 【之所共适】激进政治的哲学基础 [BV1RrMj6ZEVz].info.json",
+          "size": 125356,
+          "sha256": "047c2ec30e07565f613b1b017f1000daa8fbb7399c63e156f97b9ffa2f4e1908"
+        },
+        {
+          "relpath": "2026-07-11 - 【实事求是】启蒙失败：知识阶层对人口的总体智性阉割 [BV1KQNx6wEVa].info.json",
+          "size": 89826,
+          "sha256": "343a9ea9bf3b29043210060b7fc3e858edc9d6ff35979dfac226c9cc1624d138"
+        },
+        {
+          "relpath": "2026-07-11 - 【实事求是】近二十年地下激进“左”运简史 [BV1RGN462EBs].info.json",
+          "size": 12375,
+          "sha256": "2679e99d66aa73a0306b0be63f494d0cf62339d93e1575c508cc71a83a0ff6f4"
+        },
+        {
+          "relpath": "2026-07-11 - 【现实观察】潮酷的作用是给真挚打掩护 [BV1CiN46cEzm].info.json",
+          "size": 31260,
+          "sha256": "1fb6c95e7c9f5704d41c680eb6dd1ebcd047cbe70a5a52d29d1fc7546469ee62"
+        },
+        {
+          "relpath": "2026-07-11 - 【随便聊聊】到底什么是现代、后现代、主体性 [BV1nwN46sEHv].info.json",
+          "size": 75341,
+          "sha256": "54eb16851510b2e548c5792f1a88036793b7690d6d3b17e1c00eac9277fd9237"
+        },
+        {
+          "relpath": "2026-07-17 - 【生活建议】年轻人如何社会化以及增长思维、沟通和行动能力 [BV1P8No6mEsB].info.json",
+          "size": 152671,
+          "sha256": "98d3d22848033e8dd41fc8977d8f85a4d7e4e258ecf894833c81cefb53d91df3"
+        },
+        {
+          "relpath": "2026-08-02 - 【实事求是】地下工运的唯一可行形式和它的闭环要件，以及一桩极不体面的反例 [BV1fD3o69EiP].info.json",
+          "size": 92634,
+          "sha256": "7864bd483165ee36c527ce80d206d6e5554a491d1e9f15c3f06de6ddcb317efa"
+        },
+        {
+          "relpath": "2026-08-27 - 【现实观察】B站键政已进入二阶段：财政独立、立场伪装、议题影射、全职运作 [BV1S8hA6MEvy].info.json",
+          "size": 218295,
+          "sha256": "e98deb659a79b321de832ca5f3d5a2e0d58ab13dcc9bcfb6ea3163b5bf5b2516"
+        },
+        {
+          "relpath": "2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].info.json",
+          "size": 241841,
+          "sha256": "edace2bd42fd97dbc6ff534fe6dfcc4a1fd3ab25a6dfbfee6392cb2d4fb13c4e"
+        },
+        {
+          "relpath": "2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].info.json",
+          "size": 42085,
+          "sha256": "af7f7c9db256d0a08aac122390d6c43f6a5a9fbe00401f7ce883d69faafd6761"
+        },
+        {
+          "relpath": "2026-12-21 - 【现实观察】精力无产阶级、算力无产阶级和算力资本主义 [BV1LaUoztEfU].info.json",
+          "size": 77644,
+          "sha256": "0c235180bdd3ace7872874c4572b2cdade3925cbcde37122aa9de9eb7ae6fea5"
+        },
+        {
+          "relpath": "articles/2021-09-16 - 一愚之失 [cv13213160]/article.json",
+          "size": 25912,
+          "sha256": "dc89f5f6bc3800e7972cb4af34b62ce2cc8e107af5b735e6100c02f496b8173e"
+        },
+        {
+          "relpath": "articles/2022-02-08 - 知乎的怪事 [cv15170836]/article.json",
+          "size": 49836,
+          "sha256": "7c3b31e1bda61c4761d16026975efdae566684dcbe825082c3a6dd7e9247136e"
+        },
+        {
+          "relpath": "articles/2022-02-08 - 知乎的怪事 [cv15170836]/article.md",
+          "size": 4395,
+          "sha256": "ffdc90c203116dd3d9daa564c960d21c9574aa5c2e5fe63235c92de608529869"
+        },
+        {
+          "relpath": "articles/2022-02-18 - 要追求严肃性 [cv15312254]/article.json",
+          "size": 81397,
+          "sha256": "e0eeee47cd9583437c13af8eac772096f9b27fa45563a3d64c5d8fbe490bc7a0"
+        },
+        {
+          "relpath": "articles/2022-02-24 - 一个无力的现代性幻想：吸收有机性与无机性的整体的无机性 [cv15396212]/article.json",
+          "size": 70062,
+          "sha256": "65c5ca3881a792424eaab95811cd4d7ed875a231972f7c2bb08985f755458d0e"
+        },
+        {
+          "relpath": "articles/2022-02-24 - 一个无力的现代性幻想：吸收有机性与无机性的整体的无机性 [cv15396212]/article.md",
+          "size": 8735,
+          "sha256": "c4d4f10b5475693dd6056ef46837cf44197f62ddfce7064167121127b6c5a430"
+        },
+        {
+          "relpath": "articles/2022-03-07 - 等于几 [cv15559681]/article.json",
+          "size": 22053,
+          "sha256": "831b78a475a45bc1570c9aa92803ddedb9afae66816bff4f09d565fff342cba6"
+        },
+        {
+          "relpath": "articles/2022-03-14 - 我不需要反动者的支持 [cv15650955]/article.json",
+          "size": 42629,
+          "sha256": "b1022772b007ab621ae38efa79976fa62d25bcf61af04c4c92ac037d0c32f920"
+        },
+        {
+          "relpath": "articles/2022-05-20 - 【歌词】《英特纳雄耐尔》 [cv16713929]/article.json",
+          "size": 58758,
+          "sha256": "ac2f0888e3e29e398e0e788e764a88e8317389da52a612baf9949bd677e2d33d"
+        },
+        {
+          "relpath": "articles/2022-05-24 - 要发扬真正的互联网精神 [cv16759954]/article.json",
+          "size": 105320,
+          "sha256": "22d249463bb51d294129777e6780c5046ad3bacebc948266927626d65dffe55e"
+        },
+        {
+          "relpath": "articles/2022-05-24 - 要发扬真正的互联网精神 [cv16759954]/article.md",
+          "size": 12352,
+          "sha256": "4b6bfa279a41343ae45d031f4bb4f8ba8a2922b2d3a8efb8ba6ce6881ce51a52"
+        },
+        {
+          "relpath": "articles/2022-06-03 - 按耐冲动，告别鲁莽 [cv16925919]/article.json",
+          "size": 24963,
+          "sha256": "c674062f03db4ddb30e053a2b5f50660d316189ee78c84e396d74808f2000b9b"
+        },
+        {
+          "relpath": "articles/2022-06-13 - 【旧作】审问 [cv17072058]/article.json",
+          "size": 39150,
+          "sha256": "323465969292f6c18c2640f02dad9038866e89589858e878ee4df9df4f5bb2ab"
+        },
+        {
+          "relpath": "articles/2022-06-13 - 【旧作】我心中的孩子 [cv17072038]/article.json",
+          "size": 31119,
+          "sha256": "21a742bc221d18ddbce1310356a9e2aa7805c570195296736cec9ab3aa745f83"
+        },
+        {
+          "relpath": "articles/2022-06-13 - 【旧作两首】奈何 当诗人遭受污蔑 [cv17072066]/article.json",
+          "size": 37208,
+          "sha256": "cba4b452e6840e786a3dc1d44f2221401fe9a3db34f444129c6f123d23d62711"
+        },
+        {
+          "relpath": "articles/2022-06-18 - 【旧作】祭李君文 [cv17167253]/article.json",
+          "size": 23000,
+          "sha256": "efba85a85ad7695d42ed9f82d197e380e52a675d8c08ee25a73a7498914d82d0"
+        },
+        {
+          "relpath": "articles/2022-10-05 - 引导孟什维克成为孟什维克 [cv18940140]/article.json",
+          "size": 21748,
+          "sha256": "6e458486b2704a059893185233669bb708a863b7c0088660f0578955f1b7a37a"
+        },
+        {
+          "relpath": "articles/2022-10-05 - 资本时代(1) [cv18927433]/article.json",
+          "size": 52928,
+          "sha256": "a703fca66f222c23a7c8a4f14d8926d78e079aa85b36e7e589f83c8a0f0ce45a"
+        },
+        {
+          "relpath": "articles/2022-10-06 - 反经济主义同样不可取 [cv18940456]/article.json",
+          "size": 33249,
+          "sha256": "c4c304d405a99647b8bba079e6a7ef0b336f13fa7e64e26d37f95503edf719ce"
+        },
+        {
+          "relpath": "articles/2022-11-21 - 对于王小嗨所反映的情况的回应：我们一贯支持星星家园的一线工益成果和努力 [cv19933404]/article.json",
+          "size": 61460,
+          "sha256": "60af6794b8578eb665081b52d0fbc54925cd1244a6f1e5551001a28e3a7b9f53"
+        },
+        {
+          "relpath": "articles/2023-04-14 - 【旧文】2011年农历八月十六在即将休学离开复旦前的同学聚会上的演讲 [cv23043289]/article.json",
+          "size": 79767,
+          "sha256": "83597ba0bd4e34c1a41f127f6bc177e701084c6b0ad946218b0e92671bc1c547"
+        },
+        {
+          "relpath": "articles/2023-04-14 - 【旧文】2011年农历八月十六在即将休学离开复旦前的同学聚会上的演讲 [cv23043289]/article.md",
+          "size": 8399,
+          "sha256": "42e21d3d6123203afd20a0e1f2db680223eab745ee5cb18bc5a0f5b81de4c3d1"
+        },
+        {
+          "relpath": "articles/2023-06-09 - 【旧文】2012年6月10日 回忆高考 [cv24248624]/article.json",
+          "size": 44972,
+          "sha256": "85e7c1ec6e3284277ac5a65c82132c86b56d20e9bd979659b3d4f969d591dcc5"
+        },
+        {
+          "relpath": "articles/2023-06-23 - 革命就是请客吃饭 [cv24527439]/article.json",
+          "size": 74983,
+          "sha256": "f3c39466eacf8b256ba4cd9db188e2ddcb0fdfcba47277f3b5d8794290acf01f"
+        },
+        {
+          "relpath": "articles/2023-06-24 - 成长为茁壮的保供力量 [cv24543898]/article.json",
+          "size": 65894,
+          "sha256": "672d88de5c46651dcc955773c56d36265f507aea733ede16f3a808bf88541add"
+        },
+        {
+          "relpath": "articles/2023-11-20 - 硅胶人 [cv27836741]/article.json",
+          "size": 18538,
+          "sha256": "f1bf03f58b413f79e130112ee94e8fc69f1240d96f744753bcd68912cdbc31ac"
+        },
+        {
+          "relpath": "articles/2023-11-20 - 硅胶人 [cv27836741]/article.md",
+          "size": 2065,
+          "sha256": "eebe508b35a2af4d4e94f7aa0952712a2b7b68561f44aa1aaab3155be4dafef1"
+        },
+        {
+          "relpath": "articles/2023-12-10 - 某些人也有资格说我依附权力？ [cv28425016]/article.json",
+          "size": 32814,
+          "sha256": "bb92a6896c599814e77ecf6b80fdc54ac57fa08504d6525ff1abdd63983d0471"
+        },
+        {
+          "relpath": "articles/2024-09-11 - 反对实用主义的道德：回童润中 [cv38546178]/article.json",
+          "size": 66737,
+          "sha256": "734c004da5793be159973924376d9911517e6f8557a50610ca24e83a10c95600"
+        },
+        {
+          "relpath": "articles/2025-01-22 - 【旧作】水调歌头 [cv40484937]/article.json",
+          "size": 17680,
+          "sha256": "38dcce50fbe64f6b2e09ec66f5bc1ff2e45b65e3439d1ca57c4d206b7c96ae2e"
+        },
+        {
+          "relpath": "articles/2025-01-22 - 撰花鸟风月词而为之界说 [cv40485753]/article.json",
+          "size": 51185,
+          "sha256": "cf919bd3e08b4cb958cc212c42a1dab967811a86161d4cb368e34edce4097750"
+        },
+        {
+          "relpath": "articles/2025-02-01 - 旧作 凝视 [cv40567763]/article.json",
+          "size": 18482,
+          "sha256": "6e8e380415f46a5a22f6d8b22dc506563cf0b50220e05b048096a6756cd52beb"
+        },
+        {
+          "relpath": "articles/2025-02-01 - 旧作 月 [cv40567731]/article.json",
+          "size": 11671,
+          "sha256": "8b4c42f92ebea8368b46c31eb14c13115324bd4d87aa2b40025efcdb8ac4fb83"
+        },
+        {
+          "relpath": "articles/2025-02-01 - 旧作 江城子 至人无我 [cv40567777]/article.json",
+          "size": 11230,
+          "sha256": "530dd7697f83f2dc40b89885d66908c1afec9c78c2b0cb8123eb668fad2d03b6"
+        },
+        {
+          "relpath": "articles/2025-02-01 - 旧作 江城子 至人无我 [cv40567777]/article.md",
+          "size": 543,
+          "sha256": "4b17e7697023701744f8b4e6a80d1dae74566b1ebbef4931dcd83e4d1fc01aa3"
+        },
+        {
+          "relpath": "articles/2025-02-01 - 旧作 锦堂春慢 饮后作 [cv40567795]/article.json",
+          "size": 18131,
+          "sha256": "9f4cd0b440b2dd485004b9c68561f292c18bf9c8fe8a43eb9b63ff3c2460130b"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 新作 诵阳老 [cv40654030]/article.json",
+          "size": 33470,
+          "sha256": "53a3db5667173031ecc0efe6a2176550a780f5cfad79bbe9acb51b355ba98302"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧作 心花 [cv40648471]/article.json",
+          "size": 32900,
+          "sha256": "6a511663fd4418a693cf3502dea56a864cb367071ffc801519d278ede32f4112"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧作 星月夜 [cv40648490]/article.json",
+          "size": 44522,
+          "sha256": "7b6c4c8884cfada970e30244faade0d39650eafdb2c90be3c4d951a7b791a1fa"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧作 青春 [cv40648569]/article.json",
+          "size": 26157,
+          "sha256": "d1a41c45144dad809a11371a717b1c9879a670f55b1e6c2a7c305e5dfefc73b2"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧文 为什么我感到痛苦 [cv40648523]/article.json",
+          "size": 19285,
+          "sha256": "4d776d3abc54813cda74b2b36aa5381263122430c14c5f94986e42e7945e50a1"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧文 我从来没说过话 [cv40648507]/article.json",
+          "size": 32604,
+          "sha256": "251be7afa39bfd6228753a908a67292caee42586fcbc23d34055a878245b295a"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧文 祝你一路顺风 帆 [cv40648458]/article.json",
+          "size": 96988,
+          "sha256": "0e6a9b22777e615a5bb850d94440e596a1a5c127279371d810c45cea56b0dbed"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧文 自我介绍 [cv40648548]/article.json",
+          "size": 25202,
+          "sha256": "9504eaf5309687037568d2d310003cc6a4e446edcc44a0baeb20089803341414"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧文 自我介绍 [cv40648548]/article.md",
+          "size": 2204,
+          "sha256": "2fd1552f10448b26bbb226ba1e818a6f895e51fe09a4d1deb18fc737674d940a"
+        },
+        {
+          "relpath": "articles/2025-02-10 - 旧文 魏晋诗三首赏析 [cv40648543]/article.json",
+          "size": 116261,
+          "sha256": "db438cdc24a871e357b177f5a861b73588f18bf91d3c0eeafd109316729bc2f2"
+        },
+        {
+          "relpath": "articles/2025-04-28 - 黄牛吟 [cv41485231]/article.json",
+          "size": 21158,
+          "sha256": "0f3db69a0aed357d7ff455714b081e75ff35770300fca46d09e618a2b11f8ff1"
+        },
+        {
+          "relpath": "articles/2025-04-28 - 黄牛吟 [cv41485231]/article.md",
+          "size": 844,
+          "sha256": "be446cb06263eba9b793cace3e31a595c1d61270b021f4f5628ed3c96a3a0d4f"
+        },
+        {
+          "relpath": "articles/2025-05-02 - 仙人的梦 [cv41527872]/article.json",
+          "size": 34098,
+          "sha256": "d2eecf3d12033f4eca4810e8c29ba0ced025a482b3096ca3c2afd847298a6c1b"
+        },
+        {
+          "relpath": "articles/2025-05-05 - 青玉案 [cv41553408]/article.json",
+          "size": 12768,
+          "sha256": "647523d9710b5aea95892ca6dc67f022437cf9c47cd19c16d4665952dca219b2"
+        },
+        {
+          "relpath": "articles/2025-05-05 - 青玉案 [cv41553408]/article.md",
+          "size": 478,
+          "sha256": "9a2fc0b60ed530c7492d57b3fa4d8ade8af4e6369961838c2b870572ca272f70"
+        },
+        {
+          "relpath": "articles/2025-07-21 - 对价 [cv42392525]/article.json",
+          "size": 46214,
+          "sha256": "0e6f70e63a0553989ebc12be8e903f8ae668ba104e4802807a97c60507029436"
+        },
+        {
+          "relpath": "articles/2025-07-21 - 对价 [cv42392525]/article.md",
+          "size": 1319,
+          "sha256": "0404217d7598306d029b4e618192b56aebf13dbfe2a6814b97a3b952b31a75b6"
+        },
+        {
+          "relpath": "articles/2025-07-29 - 【旧文】冷水澡 [cv42487317]/article.json",
+          "size": 52580,
+          "sha256": "8f7e896e633a8dad5a9bb99402a329723cfc520a8ef50e19ec092948213422d0"
+        },
+        {
+          "relpath": "articles/2025-07-29 - 【旧文】冷水澡 [cv42487317]/article.md",
+          "size": 5532,
+          "sha256": "3d71c080d4115328c685186197f3838af9d79e2d4e7e0efc9b8f5491e9a7b5d9"
+        },
+        {
+          "relpath": "articles/2025-12-24 - 【旧作】浇块垒 [cv44386142]/article.json",
+          "size": 40839,
+          "sha256": "496aa444ea144666888d4ef22d4318a392ad0b75ef7012f4cadb5851f6325d0d"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】他的钢笔和笔记本 [cv50661207]/article.json",
+          "size": 48678,
+          "sha256": "1a8a26c1d03094a68eabd18840e664a76a4c60337d88c11fb3b8f9f99a416306"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】他的钢笔和笔记本 [cv50661207]/article.md",
+          "size": 951,
+          "sha256": "f192eed9da2a9f11038435bb240e790894fb24242820fd8bf0267c67ca6a9fc0"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】吠的呼应与回音 [cv50661291]/article.json",
+          "size": 45546,
+          "sha256": "7b86c0fccdb9b68171e59a6ccab00430d159fb45c8020740b5c3215ee449ab09"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】吠的呼应与回音 [cv50661291]/article.md",
+          "size": 1012,
+          "sha256": "3c8fa8646a152326101d0cd06f3440931aa60487b0780f1807ba4f247742a394"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】喧闹 [cv50661719]/article.json",
+          "size": 32479,
+          "sha256": "6ea1e5dc0dcdd133924c7136b2f5b3ffa853724d4501a7db60f14ca02dce1226"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】喧闹 [cv50661719]/article.md",
+          "size": 760,
+          "sha256": "e2e6a07e35c6d823b2ff864b74666140a404bff4e3310f9c8794f34053aebe0f"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】怀念平静的时代 [cv50661686]/article.json",
+          "size": 44997,
+          "sha256": "7166ce547503f6487817d9c1d043ef74ab380dd5ed9bc54388492e6b765be6b8"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】怀念平静的时代 [cv50661686]/article.md",
+          "size": 1131,
+          "sha256": "5156268dac3ff98828f68c011a8c5102542d31270662ae5301f4eccc4e7f5848"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】清醒的契机 [cv50661458]/article.json",
+          "size": 26233,
+          "sha256": "01faeb9253c96a0ed75465e67fcf5a0f588238145b0e358cdd9e69bcb23bea48"
+        },
+        {
+          "relpath": "articles/2026-06-18 - 【旧作】清醒的契机 [cv50661458]/article.md",
+          "size": 736,
+          "sha256": "d486c7bd0d4ce504c6e56385ef2b0c843d0a25755708dbc05300a9822ac2c1e3"
+        },
+        {
+          "relpath": "dynamics/2026-10-31 - 1265208004322525189/dynamic.json",
+          "size": 15897,
+          "sha256": "7983175a35ec4c44e98f7b889f4b398dd19a86d3a4c8e4880af9ac31fd906dfb"
+        },
+        {
+          "relpath": "dynamics/2026-10-31 - 1265235509309866009/dynamic.json",
+          "size": 16588,
+          "sha256": "ba8a07413a862d134c7eb59fc25f6c2b77f8defc0e09786fe696b875d322266e"
+        },
+        {
+          "relpath": "dynamics/2026-11-18 - 1271724719553380359/dynamic.json",
+          "size": 16924,
+          "sha256": "ca7dda45237e7a4064dd0c53159859d253b2fea3821d34769772d9dbd428e26c"
+        },
+        {
+          "relpath": "dynamics/2026-11-22 - 1273339279395782679/dynamic.json",
+          "size": 11245,
+          "sha256": "e9fe3a9e0398669baa8dbaeb059194872f61dc94708f36ba36a1f628b127f303"
+        },
+        {
+          "relpath": "dynamics/2026-11-22 - 1273339279395782679/dynamic.md",
+          "size": 448,
+          "sha256": "1ae6cc7698cfe7d6f96e85881a61b3586bd1d727d723600251e9f0193c67be3d"
+        },
+        {
+          "relpath": "dynamics/2026-11-22 - 1273472689658396680/dynamic.json",
+          "size": 16597,
+          "sha256": "c7d5f3eb86a98ededbffd96eb0ed094d6246b688d0e5f126259d25aeb3a1af98"
+        },
+        {
+          "relpath": "dynamics/2026-11-24 - 1274137649391599633/dynamic.json",
+          "size": 16621,
+          "sha256": "883b95842016ca15c1e2b57c17021e444c463d40ad54b2669afac48c1e7050ba"
+        },
+        {
+          "relpath": "dynamics/2026-11-26 - 1274950931490799620/dynamic.json",
+          "size": 13271,
+          "sha256": "da179650d739259a4e4f6793bafe37c6fcde9e5a2f2f538822b32fe7106f2dd3"
+        },
+        {
+          "relpath": "dynamics/2026-11-26 - 1274950931490799620/dynamic.md",
+          "size": 519,
+          "sha256": "20f9c7615f3f02b3cc7067ca1427c3efb7f7a539efa092fd7898239e89c3b4b7"
+        },
+        {
+          "relpath": "dynamics/2026-11-27 - 1275239982770946070/dynamic.json",
+          "size": 16427,
+          "sha256": "38a2bf65d6947dd9835d8f262abc1c22d03a295d7f9857b24ffd724042578906"
+        },
+        {
+          "relpath": "dynamics/2026-11-30 - 1276448131346595860/dynamic.json",
+          "size": 23059,
+          "sha256": "195ccd4fae532e6a11e0413df42bd77d14cce59c9cda595db70afd5a1900b2da"
+        },
+        {
+          "relpath": "dynamics/2026-11-30 - 1276448131346595860/dynamic.md",
+          "size": 1884,
+          "sha256": "bb97758b111aafe516364b930d975b8eb3ded9098fc3ac736895cf8da775c6a4"
+        },
+        {
+          "relpath": "dynamics/2026-11-30 - 1276448393347989528/dynamic.json",
+          "size": 16317,
+          "sha256": "cb91ea9508c6798932f0a8e3768cde588534133906501d9a9b3cad3fa8f5c92b"
+        },
+        {
+          "relpath": "dynamics/2026-12-02 - 1277201885227384854/dynamic.json",
+          "size": 15971,
+          "sha256": "f42cd2e93399dbbe10707e0a03fb695a954a76164ef1368c14d8003722474c3e"
+        },
+        {
+          "relpath": "dynamics/2026-12-10 - 1280153077472559113/dynamic.json",
+          "size": 16301,
+          "sha256": "a804ad85507c9b408eb8c143cdb0c9c2f3d00f6387dd33ccfde40ba3272f6512"
+        },
+        {
+          "relpath": "dynamics/2026-12-13 - 1281000758004678680/dynamic.json",
+          "size": 11918,
+          "sha256": "d22e350d1ea27e029909abbaf068e6204bc3e01fe406c9602967261272b73b2e"
+        },
+        {
+          "relpath": "dynamics/2026-12-13 - 1281000758004678680/dynamic.md",
+          "size": 390,
+          "sha256": "261aeb3c0d9cf9f15cb5bf922e55a4aace01068dcc4065e877164ca7d245ca46"
+        },
+        {
+          "relpath": "dynamics/2026-12-14 - 1281421321172942857/dynamic.json",
+          "size": 10561,
+          "sha256": "549fbfe633bfe617ed70ada6bb682f8722590ada96ee1dea2d405cd607ac252a"
+        },
+        {
+          "relpath": "dynamics/2026-12-14 - 1281421321172942857/dynamic.md",
+          "size": 418,
+          "sha256": "54c7db522a774f711dd27445ccafa475b8811ac90cfa019dec486d258d7b8e47"
+        },
+        {
+          "relpath": "dynamics/2026-12-16 - 1282122212625612809/dynamic.json",
+          "size": 12967,
+          "sha256": "4f1973122883bbd5db6d0df748131af96aaf0fae33c38a94e4beb28d3483b943"
+        },
+        {
+          "relpath": "dynamics/2026-12-16 - 1282122212625612809/dynamic.md",
+          "size": 1060,
+          "sha256": "c68fb62ced09944d0c254d3e5c9a8d2c39cd70c36c9f9532997b26c34b4ab705"
+        },
+        {
+          "relpath": "dynamics/2026-12-19 - 1283380792693620745/dynamic.json",
+          "size": 16570,
+          "sha256": "420227c2f9bb4a03d54d60f6da3cceafd4eb03da63c26a8be7991faf31a2a5eb"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1283996849893539846/dynamic.json",
+          "size": 10000,
+          "sha256": "8cc4c30a333fc8db129e0b2a281c116eeefef168ac3a0bebbcdf2a210632c255"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1283996849893539846/dynamic.md",
+          "size": 334,
+          "sha256": "a71ea544a59b49c4be468b40b832f661b1765f2b44088b3c9947d554750d781c"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284143978310008869/dynamic.json",
+          "size": 15385,
+          "sha256": "08e88b215672ebd2286b38d81c8ebfac07f50108e2174a7806e2b51aa424030f"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284143978310008869/dynamic.md",
+          "size": 584,
+          "sha256": "436db26d45e90c7e37074a8602a0179d4dd2f5e2947439b21408ed661f5fdf25"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284168489643278343/dynamic.json",
+          "size": 16539,
+          "sha256": "f47c506db81b997fc8cbddbca90801f1de39937dcca30edfb6f496dd96721dae"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284168489643278343/dynamic.md",
+          "size": 716,
+          "sha256": "1147a9eb08833e93b67430c1fe03ab3fe85ee331dda95675c30af6a778b5e27f"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284170121780133893/dynamic.json",
+          "size": 9875,
+          "sha256": "0d10113099aad498c371bc030d5fdc739a1f20acacd2b82ac9b622dd8808d41d"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284170121780133893/dynamic.md",
+          "size": 431,
+          "sha256": "0f270513da4572850fceb8bc039712fdb3aec1727e2713384fba63e4c66aa0b0"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284260552271462405/dynamic.json",
+          "size": 31833,
+          "sha256": "e328aefb9b55a2cccd5ce845a196b0954d2804f6d17d249edb007229abb43691"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284260552271462405/dynamic.md",
+          "size": 717,
+          "sha256": "2af7da05b83d2768c80ca095ee03d929e6d3fe02c5acf8b415757944aed493b3"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284305280108068884/dynamic.json",
+          "size": 11319,
+          "sha256": "7f5df0e36440a2a45c3ddbb7e6b79a02f7dcba9db7aac1e7b44dadb9e2f520c2"
+        },
+        {
+          "relpath": "dynamics/2026-12-21 - 1284305280108068884/dynamic.md",
+          "size": 543,
+          "sha256": "e6c44a866dd71506c46220fb2150cc92e2b1f83b95196b2f9cf0dfb5c2893564"
+        },
+        {
+          "relpath": "profile/history/observations.json",
+          "size": 126715,
+          "sha256": "c5c74a651a5da6f6b43691fe427d19d08c8da586d48974a944a64a80e9b1d40b"
+        },
+        {
+          "relpath": "profile/profile.json",
+          "size": 9551,
+          "sha256": "bb343a6abbe9806a9ad59fbca0b6c8dd14014bbd44fac2f9598d8dea7ee0b626"
+        },
+        {
+          "relpath": "profile/profile.md",
+          "size": 571,
+          "sha256": "d9df4ba20ca9166383a7a407499c3471462ca7aaf710a6c832920ed481c53864"
+        }
+      ]
+    }
+  ],
+  "public_mapping": [
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-06-11 - 【发明创造】色彩定位万向鞋、听说手套、足球射手模拟器 [BV13hEB63En5].info.json",
+      "public_sha256": "291a7ea42b00a40f85a3b1b150022b105ce937bac96b75c5c6e095736ec3035c",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-06-11 - 【理论指导】从缠斗论转向拟态论 [BV1DaEB66EzF].info.json",
+      "public_sha256": "9207fe0796faa9e9c0d912b8c56b41fac5d6b3ad8f18cb5abb33e418246b14c6",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-06-11 - 【项目介绍】暑期项目：模拟法庭辩论赛 [BV1haEB66Eg1].info.json",
+      "public_sha256": "3b5f3a0a9b813854646f0dbe651e1481053917ea0821133e66ad5caea93e6c3e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-06-13 - 【任务宣示】拟成立AITEM和ITEM [BV1eGJ46mEHQ].info.json",
+      "public_sha256": "d7435613c93fe3df144f87acf62b613e428474164fddc65ade5250d22cedcad7",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-06-21 - 【实践路线】拟态论阶段性总结 我们工作的八个方面 [BV1147c6sEKs].info.json",
+      "public_sha256": "794306d9a8238fe44c28cff70bec1f96d0c566d1f854773a0a9ebbf0d1be55bb",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-06-21 - 【赛事说明】凝聚共识、引导利益，锻炼政治能力——模拟法庭辩论赛的赛制及其目的 [BV1yt7c69EAx].info.json",
+      "public_sha256": "566871bbded4ada2054261498f624f0cc4aa02fe964ccd290ab87a1e10922eca",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-06-27 - 【对敌攻略】国际劳工仲裁庭，欢迎有识之士加入 [BV1wLTP6NE9h].info.json",
+      "public_sha256": "d264fe52b625283a16e24a83742e377bfeff57968c2a584f3345cd8cffc542ca",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-06-27 - 【项目预告】150元在线装配电工培训和电工论坛 [BV1aRTA6mEGF].info.json",
+      "public_sha256": "c11c2fbb37800b9f77f60d78b207fc89b0b64fdf79df9dbc59e010c475cfc8a3",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-07-09 - 【之所共适】激进政治的哲学基础 [BV1RrMj6ZEVz].info.json",
+      "public_sha256": "047c2ec30e07565f613b1b017f1000daa8fbb7399c63e156f97b9ffa2f4e1908",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-07-11 - 【实事求是】启蒙失败：知识阶层对人口的总体智性阉割 [BV1KQNx6wEVa].info.json",
+      "public_sha256": "343a9ea9bf3b29043210060b7fc3e858edc9d6ff35979dfac226c9cc1624d138",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-07-11 - 【实事求是】近二十年地下激进“左”运简史 [BV1RGN462EBs].info.json",
+      "public_sha256": "2679e99d66aa73a0306b0be63f494d0cf62339d93e1575c508cc71a83a0ff6f4",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-07-11 - 【现实观察】潮酷的作用是给真挚打掩护 [BV1CiN46cEzm].info.json",
+      "public_sha256": "1fb6c95e7c9f5704d41c680eb6dd1ebcd047cbe70a5a52d29d1fc7546469ee62",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-07-11 - 【随便聊聊】到底什么是现代、后现代、主体性 [BV1nwN46sEHv].info.json",
+      "public_sha256": "54eb16851510b2e548c5792f1a88036793b7690d6d3b17e1c00eac9277fd9237",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-07-17 - 【生活建议】年轻人如何社会化以及增长思维、沟通和行动能力 [BV1P8No6mEsB].info.json",
+      "public_sha256": "98d3d22848033e8dd41fc8977d8f85a4d7e4e258ecf894833c81cefb53d91df3",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-08-02 - 【实事求是】地下工运的唯一可行形式和它的闭环要件，以及一桩极不体面的反例 [BV1fD3o69EiP].info.json",
+      "public_sha256": "7864bd483165ee36c527ce80d206d6e5554a491d1e9f15c3f06de6ddcb317efa",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-08-27 - 【现实观察】B站键政已进入二阶段：财政独立、立场伪装、议题影射、全职运作 [BV1S8hA6MEvy].info.json",
+      "public_sha256": "e98deb659a79b321de832ca5f3d5a2e0d58ab13dcc9bcfb6ea3163b5bf5b2516",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-11-26 - 【实事求是】讲给线下激进工人 [BV1SmyCzNEqd].info.json",
+      "public_sha256": "edace2bd42fd97dbc6ff534fe6dfcc4a1fd3ab25a6dfbfee6392cb2d4fb13c4e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-12-13 - 【行动路线】三步走，创造并锻炼我们的群众基础 [BV1pcCmzFEAh].info.json",
+      "public_sha256": "af7f7c9db256d0a08aac122390d6c43f6a5a9fbe00401f7ce883d69faafd6761",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "2026-12-21 - 【现实观察】精力无产阶级、算力无产阶级和算力资本主义 [BV1LaUoztEfU].info.json",
+      "public_sha256": "0c235180bdd3ace7872874c4572b2cdade3925cbcde37122aa9de9eb7ae6fea5",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2021-09-16 - 一愚之失 [cv13213160]/article.json",
+      "public_sha256": "dc89f5f6bc3800e7972cb4af34b62ce2cc8e107af5b735e6100c02f496b8173e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-02-08 - 知乎的怪事 [cv15170836]/article.json",
+      "public_sha256": "7c3b31e1bda61c4761d16026975efdae566684dcbe825082c3a6dd7e9247136e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-02-08 - 知乎的怪事 [cv15170836]/article.md",
+      "public_sha256": "ffdc90c203116dd3d9daa564c960d21c9574aa5c2e5fe63235c92de608529869",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-02-18 - 要追求严肃性 [cv15312254]/article.json",
+      "public_sha256": "e0eeee47cd9583437c13af8eac772096f9b27fa45563a3d64c5d8fbe490bc7a0",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-02-24 - 一个无力的现代性幻想：吸收有机性与无机性的整体的无机性 [cv15396212]/article.json",
+      "public_sha256": "65c5ca3881a792424eaab95811cd4d7ed875a231972f7c2bb08985f755458d0e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-02-24 - 一个无力的现代性幻想：吸收有机性与无机性的整体的无机性 [cv15396212]/article.md",
+      "public_sha256": "c4d4f10b5475693dd6056ef46837cf44197f62ddfce7064167121127b6c5a430",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-03-07 - 等于几 [cv15559681]/article.json",
+      "public_sha256": "831b78a475a45bc1570c9aa92803ddedb9afae66816bff4f09d565fff342cba6",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-03-14 - 我不需要反动者的支持 [cv15650955]/article.json",
+      "public_sha256": "b1022772b007ab621ae38efa79976fa62d25bcf61af04c4c92ac037d0c32f920",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-05-20 - 【歌词】《英特纳雄耐尔》 [cv16713929]/article.json",
+      "public_sha256": "ac2f0888e3e29e398e0e788e764a88e8317389da52a612baf9949bd677e2d33d",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-05-24 - 要发扬真正的互联网精神 [cv16759954]/article.json",
+      "public_sha256": "22d249463bb51d294129777e6780c5046ad3bacebc948266927626d65dffe55e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-05-24 - 要发扬真正的互联网精神 [cv16759954]/article.md",
+      "public_sha256": "4b6bfa279a41343ae45d031f4bb4f8ba8a2922b2d3a8efb8ba6ce6881ce51a52",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-06-03 - 按耐冲动，告别鲁莽 [cv16925919]/article.json",
+      "public_sha256": "c674062f03db4ddb30e053a2b5f50660d316189ee78c84e396d74808f2000b9b",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-06-13 - 【旧作】审问 [cv17072058]/article.json",
+      "public_sha256": "323465969292f6c18c2640f02dad9038866e89589858e878ee4df9df4f5bb2ab",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-06-13 - 【旧作】我心中的孩子 [cv17072038]/article.json",
+      "public_sha256": "21a742bc221d18ddbce1310356a9e2aa7805c570195296736cec9ab3aa745f83",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-06-13 - 【旧作两首】奈何 当诗人遭受污蔑 [cv17072066]/article.json",
+      "public_sha256": "cba4b452e6840e786a3dc1d44f2221401fe9a3db34f444129c6f123d23d62711",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-06-18 - 【旧作】祭李君文 [cv17167253]/article.json",
+      "public_sha256": "efba85a85ad7695d42ed9f82d197e380e52a675d8c08ee25a73a7498914d82d0",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-10-05 - 引导孟什维克成为孟什维克 [cv18940140]/article.json",
+      "public_sha256": "6e458486b2704a059893185233669bb708a863b7c0088660f0578955f1b7a37a",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-10-05 - 资本时代(1) [cv18927433]/article.json",
+      "public_sha256": "a703fca66f222c23a7c8a4f14d8926d78e079aa85b36e7e589f83c8a0f0ce45a",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-10-06 - 反经济主义同样不可取 [cv18940456]/article.json",
+      "public_sha256": "c4c304d405a99647b8bba079e6a7ef0b336f13fa7e64e26d37f95503edf719ce",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2022-11-21 - 对于王小嗨所反映的情况的回应：我们一贯支持星星家园的一线工益成果和努力 [cv19933404]/article.json",
+      "public_sha256": "60af6794b8578eb665081b52d0fbc54925cd1244a6f1e5551001a28e3a7b9f53",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2023-04-14 - 【旧文】2011年农历八月十六在即将休学离开复旦前的同学聚会上的演讲 [cv23043289]/article.json",
+      "public_sha256": "83597ba0bd4e34c1a41f127f6bc177e701084c6b0ad946218b0e92671bc1c547",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2023-04-14 - 【旧文】2011年农历八月十六在即将休学离开复旦前的同学聚会上的演讲 [cv23043289]/article.md",
+      "public_sha256": "42e21d3d6123203afd20a0e1f2db680223eab745ee5cb18bc5a0f5b81de4c3d1",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2023-06-09 - 【旧文】2012年6月10日 回忆高考 [cv24248624]/article.json",
+      "public_sha256": "85e7c1ec6e3284277ac5a65c82132c86b56d20e9bd979659b3d4f969d591dcc5",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2023-06-23 - 革命就是请客吃饭 [cv24527439]/article.json",
+      "public_sha256": "f3c39466eacf8b256ba4cd9db188e2ddcb0fdfcba47277f3b5d8794290acf01f",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2023-06-24 - 成长为茁壮的保供力量 [cv24543898]/article.json",
+      "public_sha256": "672d88de5c46651dcc955773c56d36265f507aea733ede16f3a808bf88541add",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2023-11-20 - 硅胶人 [cv27836741]/article.json",
+      "public_sha256": "f1bf03f58b413f79e130112ee94e8fc69f1240d96f744753bcd68912cdbc31ac",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2023-11-20 - 硅胶人 [cv27836741]/article.md",
+      "public_sha256": "eebe508b35a2af4d4e94f7aa0952712a2b7b68561f44aa1aaab3155be4dafef1",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2023-12-10 - 某些人也有资格说我依附权力？ [cv28425016]/article.json",
+      "public_sha256": "bb92a6896c599814e77ecf6b80fdc54ac57fa08504d6525ff1abdd63983d0471",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2024-09-11 - 反对实用主义的道德：回童润中 [cv38546178]/article.json",
+      "public_sha256": "734c004da5793be159973924376d9911517e6f8557a50610ca24e83a10c95600",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-01-22 - 【旧作】水调歌头 [cv40484937]/article.json",
+      "public_sha256": "38dcce50fbe64f6b2e09ec66f5bc1ff2e45b65e3439d1ca57c4d206b7c96ae2e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-01-22 - 撰花鸟风月词而为之界说 [cv40485753]/article.json",
+      "public_sha256": "cf919bd3e08b4cb958cc212c42a1dab967811a86161d4cb368e34edce4097750",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-01 - 旧作 凝视 [cv40567763]/article.json",
+      "public_sha256": "6e8e380415f46a5a22f6d8b22dc506563cf0b50220e05b048096a6756cd52beb",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-01 - 旧作 月 [cv40567731]/article.json",
+      "public_sha256": "8b4c42f92ebea8368b46c31eb14c13115324bd4d87aa2b40025efcdb8ac4fb83",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-01 - 旧作 江城子 至人无我 [cv40567777]/article.json",
+      "public_sha256": "530dd7697f83f2dc40b89885d66908c1afec9c78c2b0cb8123eb668fad2d03b6",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-01 - 旧作 江城子 至人无我 [cv40567777]/article.md",
+      "public_sha256": "4b17e7697023701744f8b4e6a80d1dae74566b1ebbef4931dcd83e4d1fc01aa3",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-01 - 旧作 锦堂春慢 饮后作 [cv40567795]/article.json",
+      "public_sha256": "9f4cd0b440b2dd485004b9c68561f292c18bf9c8fe8a43eb9b63ff3c2460130b",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 新作 诵阳老 [cv40654030]/article.json",
+      "public_sha256": "53a3db5667173031ecc0efe6a2176550a780f5cfad79bbe9acb51b355ba98302",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧作 心花 [cv40648471]/article.json",
+      "public_sha256": "6a511663fd4418a693cf3502dea56a864cb367071ffc801519d278ede32f4112",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧作 星月夜 [cv40648490]/article.json",
+      "public_sha256": "7b6c4c8884cfada970e30244faade0d39650eafdb2c90be3c4d951a7b791a1fa",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧作 青春 [cv40648569]/article.json",
+      "public_sha256": "d1a41c45144dad809a11371a717b1c9879a670f55b1e6c2a7c305e5dfefc73b2",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧文 为什么我感到痛苦 [cv40648523]/article.json",
+      "public_sha256": "4d776d3abc54813cda74b2b36aa5381263122430c14c5f94986e42e7945e50a1",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧文 我从来没说过话 [cv40648507]/article.json",
+      "public_sha256": "251be7afa39bfd6228753a908a67292caee42586fcbc23d34055a878245b295a",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧文 祝你一路顺风 帆 [cv40648458]/article.json",
+      "public_sha256": "0e6a9b22777e615a5bb850d94440e596a1a5c127279371d810c45cea56b0dbed",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧文 自我介绍 [cv40648548]/article.json",
+      "public_sha256": "9504eaf5309687037568d2d310003cc6a4e446edcc44a0baeb20089803341414",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧文 自我介绍 [cv40648548]/article.md",
+      "public_sha256": "2fd1552f10448b26bbb226ba1e818a6f895e51fe09a4d1deb18fc737674d940a",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-02-10 - 旧文 魏晋诗三首赏析 [cv40648543]/article.json",
+      "public_sha256": "db438cdc24a871e357b177f5a861b73588f18bf91d3c0eeafd109316729bc2f2",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-04-28 - 黄牛吟 [cv41485231]/article.json",
+      "public_sha256": "0f3db69a0aed357d7ff455714b081e75ff35770300fca46d09e618a2b11f8ff1",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-04-28 - 黄牛吟 [cv41485231]/article.md",
+      "public_sha256": "be446cb06263eba9b793cace3e31a595c1d61270b021f4f5628ed3c96a3a0d4f",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-05-02 - 仙人的梦 [cv41527872]/article.json",
+      "public_sha256": "d2eecf3d12033f4eca4810e8c29ba0ced025a482b3096ca3c2afd847298a6c1b",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-05-05 - 青玉案 [cv41553408]/article.json",
+      "public_sha256": "647523d9710b5aea95892ca6dc67f022437cf9c47cd19c16d4665952dca219b2",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-05-05 - 青玉案 [cv41553408]/article.md",
+      "public_sha256": "9a2fc0b60ed530c7492d57b3fa4d8ade8af4e6369961838c2b870572ca272f70",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-07-21 - 对价 [cv42392525]/article.json",
+      "public_sha256": "0e6f70e63a0553989ebc12be8e903f8ae668ba104e4802807a97c60507029436",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-07-21 - 对价 [cv42392525]/article.md",
+      "public_sha256": "0404217d7598306d029b4e618192b56aebf13dbfe2a6814b97a3b952b31a75b6",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-07-29 - 【旧文】冷水澡 [cv42487317]/article.json",
+      "public_sha256": "8f7e896e633a8dad5a9bb99402a329723cfc520a8ef50e19ec092948213422d0",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-07-29 - 【旧文】冷水澡 [cv42487317]/article.md",
+      "public_sha256": "3d71c080d4115328c685186197f3838af9d79e2d4e7e0efc9b8f5491e9a7b5d9",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2025-12-24 - 【旧作】浇块垒 [cv44386142]/article.json",
+      "public_sha256": "496aa444ea144666888d4ef22d4318a392ad0b75ef7012f4cadb5851f6325d0d",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】他的钢笔和笔记本 [cv50661207]/article.json",
+      "public_sha256": "1a8a26c1d03094a68eabd18840e664a76a4c60337d88c11fb3b8f9f99a416306",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】他的钢笔和笔记本 [cv50661207]/article.md",
+      "public_sha256": "f192eed9da2a9f11038435bb240e790894fb24242820fd8bf0267c67ca6a9fc0",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】吠的呼应与回音 [cv50661291]/article.json",
+      "public_sha256": "7b86c0fccdb9b68171e59a6ccab00430d159fb45c8020740b5c3215ee449ab09",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】吠的呼应与回音 [cv50661291]/article.md",
+      "public_sha256": "3c8fa8646a152326101d0cd06f3440931aa60487b0780f1807ba4f247742a394",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】喧闹 [cv50661719]/article.json",
+      "public_sha256": "6ea1e5dc0dcdd133924c7136b2f5b3ffa853724d4501a7db60f14ca02dce1226",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】喧闹 [cv50661719]/article.md",
+      "public_sha256": "e2e6a07e35c6d823b2ff864b74666140a404bff4e3310f9c8794f34053aebe0f",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】怀念平静的时代 [cv50661686]/article.json",
+      "public_sha256": "7166ce547503f6487817d9c1d043ef74ab380dd5ed9bc54388492e6b765be6b8",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】怀念平静的时代 [cv50661686]/article.md",
+      "public_sha256": "5156268dac3ff98828f68c011a8c5102542d31270662ae5301f4eccc4e7f5848",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】清醒的契机 [cv50661458]/article.json",
+      "public_sha256": "01faeb9253c96a0ed75465e67fcf5a0f588238145b0e358cdd9e69bcb23bea48",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "articles/2026-06-18 - 【旧作】清醒的契机 [cv50661458]/article.md",
+      "public_sha256": "d486c7bd0d4ce504c6e56385ef2b0c843d0a25755708dbc05300a9822ac2c1e3",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-10-31 - 1265208004322525189/dynamic.json",
+      "public_sha256": "7983175a35ec4c44e98f7b889f4b398dd19a86d3a4c8e4880af9ac31fd906dfb",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-10-31 - 1265235509309866009/dynamic.json",
+      "public_sha256": "ba8a07413a862d134c7eb59fc25f6c2b77f8defc0e09786fe696b875d322266e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-18 - 1271724719553380359/dynamic.json",
+      "public_sha256": "ca7dda45237e7a4064dd0c53159859d253b2fea3821d34769772d9dbd428e26c",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-22 - 1273339279395782679/dynamic.json",
+      "public_sha256": "e9fe3a9e0398669baa8dbaeb059194872f61dc94708f36ba36a1f628b127f303",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-22 - 1273339279395782679/dynamic.md",
+      "public_sha256": "1ae6cc7698cfe7d6f96e85881a61b3586bd1d727d723600251e9f0193c67be3d",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-22 - 1273472689658396680/dynamic.json",
+      "public_sha256": "c7d5f3eb86a98ededbffd96eb0ed094d6246b688d0e5f126259d25aeb3a1af98",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-24 - 1274137649391599633/dynamic.json",
+      "public_sha256": "883b95842016ca15c1e2b57c17021e444c463d40ad54b2669afac48c1e7050ba",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-26 - 1274950931490799620/dynamic.json",
+      "public_sha256": "da179650d739259a4e4f6793bafe37c6fcde9e5a2f2f538822b32fe7106f2dd3",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-26 - 1274950931490799620/dynamic.md",
+      "public_sha256": "20f9c7615f3f02b3cc7067ca1427c3efb7f7a539efa092fd7898239e89c3b4b7",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-27 - 1275239982770946070/dynamic.json",
+      "public_sha256": "38a2bf65d6947dd9835d8f262abc1c22d03a295d7f9857b24ffd724042578906",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-30 - 1276448131346595860/dynamic.json",
+      "public_sha256": "195ccd4fae532e6a11e0413df42bd77d14cce59c9cda595db70afd5a1900b2da",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-30 - 1276448131346595860/dynamic.md",
+      "public_sha256": "bb97758b111aafe516364b930d975b8eb3ded9098fc3ac736895cf8da775c6a4",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-11-30 - 1276448393347989528/dynamic.json",
+      "public_sha256": "cb91ea9508c6798932f0a8e3768cde588534133906501d9a9b3cad3fa8f5c92b",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-02 - 1277201885227384854/dynamic.json",
+      "public_sha256": "f42cd2e93399dbbe10707e0a03fb695a954a76164ef1368c14d8003722474c3e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-10 - 1280153077472559113/dynamic.json",
+      "public_sha256": "a804ad85507c9b408eb8c143cdb0c9c2f3d00f6387dd33ccfde40ba3272f6512",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-13 - 1281000758004678680/dynamic.json",
+      "public_sha256": "d22e350d1ea27e029909abbaf068e6204bc3e01fe406c9602967261272b73b2e",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-13 - 1281000758004678680/dynamic.md",
+      "public_sha256": "261aeb3c0d9cf9f15cb5bf922e55a4aace01068dcc4065e877164ca7d245ca46",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-14 - 1281421321172942857/dynamic.json",
+      "public_sha256": "549fbfe633bfe617ed70ada6bb682f8722590ada96ee1dea2d405cd607ac252a",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-14 - 1281421321172942857/dynamic.md",
+      "public_sha256": "54c7db522a774f711dd27445ccafa475b8811ac90cfa019dec486d258d7b8e47",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-16 - 1282122212625612809/dynamic.json",
+      "public_sha256": "4f1973122883bbd5db6d0df748131af96aaf0fae33c38a94e4beb28d3483b943",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-16 - 1282122212625612809/dynamic.md",
+      "public_sha256": "c68fb62ced09944d0c254d3e5c9a8d2c39cd70c36c9f9532997b26c34b4ab705",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-19 - 1283380792693620745/dynamic.json",
+      "public_sha256": "420227c2f9bb4a03d54d60f6da3cceafd4eb03da63c26a8be7991faf31a2a5eb",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1283996849893539846/dynamic.json",
+      "public_sha256": "8cc4c30a333fc8db129e0b2a281c116eeefef168ac3a0bebbcdf2a210632c255",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1283996849893539846/dynamic.md",
+      "public_sha256": "a71ea544a59b49c4be468b40b832f661b1765f2b44088b3c9947d554750d781c",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284143978310008869/dynamic.json",
+      "public_sha256": "08e88b215672ebd2286b38d81c8ebfac07f50108e2174a7806e2b51aa424030f",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284143978310008869/dynamic.md",
+      "public_sha256": "436db26d45e90c7e37074a8602a0179d4dd2f5e2947439b21408ed661f5fdf25",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284168489643278343/dynamic.json",
+      "public_sha256": "f47c506db81b997fc8cbddbca90801f1de39937dcca30edfb6f496dd96721dae",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284168489643278343/dynamic.md",
+      "public_sha256": "1147a9eb08833e93b67430c1fe03ab3fe85ee331dda95675c30af6a778b5e27f",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284170121780133893/dynamic.json",
+      "public_sha256": "0d10113099aad498c371bc030d5fdc739a1f20acacd2b82ac9b622dd8808d41d",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284170121780133893/dynamic.md",
+      "public_sha256": "0f270513da4572850fceb8bc039712fdb3aec1727e2713384fba63e4c66aa0b0",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284260552271462405/dynamic.json",
+      "public_sha256": "e328aefb9b55a2cccd5ce845a196b0954d2804f6d17d249edb007229abb43691",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284260552271462405/dynamic.md",
+      "public_sha256": "2af7da05b83d2768c80ca095ee03d929e6d3fe02c5acf8b415757944aed493b3",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284305280108068884/dynamic.json",
+      "public_sha256": "7f5df0e36440a2a45c3ddbb7e6b79a02f7dcba9db7aac1e7b44dadb9e2f520c2",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "dynamics/2026-12-21 - 1284305280108068884/dynamic.md",
+      "public_sha256": "e6c44a866dd71506c46220fb2150cc92e2b1f83b95196b2f9cf0dfb5c2893564",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "profile/history/observations.json",
+      "public_sha256": "c5c74a651a5da6f6b43691fe427d19d08c8da586d48974a944a64a80e9b1d40b",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "profile/profile.json",
+      "public_sha256": "bb343a6abbe9806a9ad59fbca0b6c8dd14014bbd44fac2f9598d8dea7ee0b626",
+      "policy_version": 2
+    },
+    {
+      "platform": "bilibili",
+      "target_id": "bili_23191782",
+      "relpath": "profile/profile.md",
+      "public_sha256": "d9df4ba20ca9166383a7a407499c3471462ca7aaf710a6c832920ed481c53864",
+      "policy_version": 2
+    }
+  ]
+}
