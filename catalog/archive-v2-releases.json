@@ -2,45 +2,19 @@
   "format": "weimingzi-archive-v2-releases",
   "schema_version": 1,
   "repository": "chosenecho/weimingzi_archive",
-  "base_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
+  "base_tag": "archive-v2-base-2017.12.14-2026.12.22",
   "releases": [
     {
-      "tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
+      "tag": "archive-v2-base-2017.12.14-2026.12.22",
       "release_type": "base",
-      "base_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
+      "base_tag": "archive-v2-base-2017.12.14-2026.12.22",
       "parent_tag": "",
       "sequence": 0,
-      "manifest_sha256": "0f83eebee3a76a4712ebe4f48cb4359556e87b634011f53f7eb4a4faa8686cc6",
-      "created_at_utc": "2026-12-20T04:00:00+00:00",
-      "assets": 11,
-      "raw_bytes": 4494108588,
-      "archive_bytes": 1481022720
-    },
-    {
-      "tag": "archive-v2-delta-2026.12.20-2026.12.20",
-      "release_type": "delta",
-      "base_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
-      "parent_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
-      "sequence": 1,
-      "manifest_sha256": "6b181742338da30820283a2f1829bc9754deb18de56d1eddab3c1fa708877f6a",
-      "created_at_utc": "2026-12-20T10:07:06+00:00",
-      "assets": 1,
-      "raw_bytes": 36224697,
-      "archive_bytes": 5245673,
-      "files": 913
-    },
-    {
-      "tag": "archive-v2-delta-2026.12.21-2026.12.21",
-      "release_type": "delta",
-      "base_tag": "archive-v2-base-2017.12.14-2026.12.20-r2",
-      "parent_tag": "archive-v2-delta-2026.12.20-2026.12.20",
-      "sequence": 2,
-      "manifest_sha256": "2a93ad7ca007c224532348bd85437481bb65dc455a19052e64b771dbb9fe52f8",
-      "created_at_utc": "2026-12-21T16:29:59+00:00",
-      "assets": 1,
-      "raw_bytes": 5180770,
-      "archive_bytes": 3693178,
-      "files": 41
+      "manifest_sha256": "d742906527216cef9393039c9327618a3a57ef5118cb960c9d974be69e53398e",
+      "created_at_utc": "2026-12-22T04:55:57+00:00",
+      "assets": 13,
+      "raw_bytes": 5442274103,
+      "archive_bytes": 1602227624
     }
   ]
 }
