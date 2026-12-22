@@ -1039,6 +1039,34 @@ class ArchiveStore:
             (rowid, *values),
         )
 
+    @staticmethod
+    def _repair_comment_links(connection: sqlite3.Connection) -> int:
+        """Align installed observations with the current root and parent rules."""
+        if connection.execute(
+            "SELECT 1 FROM meta WHERE key='comment_links_repaired'"
+        ).fetchone():
+            return 0
+        updates = []
+        for row in connection.execute(
+            "SELECT id,rpid,root_rpid,parent_rpid,payload_json FROM comments"
+        ):
+            item = json.loads(row["payload_json"])
+            root = str(item.get("root") or item.get("root_rpid") or "")
+            parent = str(item.get("parent") or item.get("parent_rpid") or "")
+            if parent in {"", "0"}:
+                parent = row["parent_rpid"]
+            if root in {"", "0"}:
+                root = row["root_rpid"]
+                if root == "0" and not parent:
+                    root = row["rpid"]
+            if (root, parent) != (row["root_rpid"], row["parent_rpid"]):
+                updates.append((root, parent, row["id"]))
+        connection.executemany(
+            "UPDATE comments SET root_rpid=?,parent_rpid=? WHERE id=?", updates
+        )
+        connection.execute("INSERT INTO meta(key,value) VALUES('comment_links_repaired','1')")
+        return len(updates)
+
     def repair_comment_indexes(self) -> dict[str, int]:
         """Reclassify pre-fix companions and index every historical JSON version."""
         from .extract import _load_json, extract_comments
@@ -1046,6 +1074,7 @@ class ArchiveStore:
         stats = {"reclassified": 0, "json_versions": 0, "new_comments": 0,
                  "restored_bodies": 0, "search_keys": 0}
         with self.exclusive_lock(), self.connection() as connection:
+            stats["repaired_links"] = self._repair_comment_links(connection)
             # Older exports stored plain text in content. Keep repeated checks
             # cheap without reading the full history of large JSON payloads.
             connection.execute(

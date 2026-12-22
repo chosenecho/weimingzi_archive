@@ -353,6 +353,28 @@ class ArchiveV2StoreTests(unittest.TestCase):
             self.assertEqual([r[0] for r in db.execute("SELECT body FROM comments ORDER BY id")],
                              ["历史正文", "保留正文", "", "新版正文"])
 
+    def test_repair_original_thread_ids_and_preserve_inferred_parent(self) -> None:
+        self.write("dynamics/post/comments.json", json.dumps([
+            {"oid": "51", "rpid": 12, "root": 0, "replies": [
+                {"rpid": 13}, {"rpid": 14, "root": 12, "parent": 13},
+            ]},
+            {"oid": "51", "rpid": 15, "root_rpid": "12", "parent_rpid": "14"},
+        ]))
+        self.ingest("thread", 0)
+        with self.store.connection() as db:
+            db.execute("UPDATE comments SET root_rpid='0' WHERE rpid='12'")
+            db.execute("UPDATE comments SET parent_rpid='12' WHERE rpid='14'")
+            db.execute("UPDATE comments SET root_rpid='15',parent_rpid='' WHERE rpid='15'")
+            db.commit()
+        self.assertEqual(self.store.repair_comment_indexes()["repaired_links"], 3)
+        self.assertFalse(any(self.store.repair_comment_indexes().values()))
+        with self.store.connection() as db:
+            rows = db.execute("SELECT rpid,root_rpid,parent_rpid FROM comments ORDER BY rpid")
+            self.assertEqual(list(map(tuple, rows)), [
+                ("12", "12", ""), ("13", "12", "12"),
+                ("14", "12", "13"), ("15", "12", "14"),
+            ])
+
     def test_repair_historical_comments_and_preserve_newer_delta(self) -> None:
         from unittest.mock import patch
         from scripts.archive_v2.store import classify_file
@@ -380,7 +402,7 @@ class ArchiveV2StoreTests(unittest.TestCase):
         self.assertEqual(self.store.stats()["comments"], 1)
         self.assertEqual(self.store.repair_comment_indexes(), {
             "reclassified": 3, "json_versions": 2, "new_comments": 3,
-            "restored_bodies": 0, "search_keys": 2,
+            "restored_bodies": 0, "search_keys": 2, "repaired_links": 0,
         })
         self.assertFalse(any(self.store.repair_comment_indexes().values()))
         self.assertEqual(self.store.stats()["comments"], 4)
