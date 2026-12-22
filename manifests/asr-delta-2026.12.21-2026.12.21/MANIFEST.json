@@ -1,0 +1,72 @@
+{
+  "schema_version": 2,
+  "release_type": "delta",
+  "base_tag": "asr-base-2017.12.14-2026.11.26",
+  "date_range": {
+    "start": "2026-12-21",
+    "end": "2026-12-21"
+  },
+  "tag": "asr-delta-2026.12.21-2026.12.21",
+  "repo": "chosenecho/weimingzi_archive",
+  "created_at_utc": "2026-12-22T05:19:41Z",
+  "modules": [
+    "asr"
+  ],
+  "groups": [
+    "bili_23191782"
+  ],
+  "total_archive_bytes": 224755,
+  "total_raw_bytes": 1091661,
+  "assets": [
+    {
+      "name": "asr-delta-2026.12.21-2026.12.21-bili_23191782-text.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "tier": "light",
+      "kind": "text+srt",
+      "files": 2,
+      "raw_bytes": 77880,
+      "archive_bytes": 31146,
+      "sha256": "4983e9d52803b2627b8754802929dc52bd89f230c424cdd877594f50e41c3cd6"
+    },
+    {
+      "name": "asr-delta-2026.12.21-2026.12.21-bili_23191782-json.tar.gz",
+      "module": "asr",
+      "group": "bili_23191782",
+      "tier": "full",
+      "kind": "word-json",
+      "files": 1,
+      "raw_bytes": 997397,
+      "archive_bytes": 192709,
+      "sha256": "4d79fb912a0e2829a2ad89c2aeb460404119b306777031fc09dcabd164b2bd7c"
+    },
+    {
+      "name": "asr-delta-2026.12.21-2026.12.21-pipeline-db.tar.gz",
+      "module": "asr",
+      "group": "_meta",
+      "tier": "light",
+      "kind": "sqlite-db",
+      "files": 1,
+      "raw_bytes": 16384,
+      "archive_bytes": 900,
+      "sha256": "aed9acc30f450d0984754312e79b3b53120554ec70fbdb0981470f90447b42a5"
+    }
+  ],
+  "db_schema_version": 1,
+  "changes": {
+    "name": "CHANGES.jsonl",
+    "sha256": "3ec3c6859d217a61ce9185d2c8f16a247d2ad21b8fdd5238822e86ac4b306ac8"
+  },
+  "parent_tag": "asr-delta-2026.12.13-2026.12.13",
+  "sequence": 2,
+  "source_snapshot": {
+    "policy_version": 1,
+    "databases": {
+      "asr": {
+        "sha256": "9f78c6f868da2dd5b853c2439c9d71895a515f98b154d9dde6af0c8ed69b6ec8"
+      }
+    },
+    "file_count": 0,
+    "file_inventory_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  }
+}

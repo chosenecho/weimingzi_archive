@@ -13,6 +13,13 @@
           "base_tag": "asr-base-2017.12.14-2026.11.26",
           "parent_tag": "asr-base-2017.12.14-2026.11.26",
           "sequence": 1
+        },
+        {
+          "tag": "asr-delta-2026.12.21-2026.12.21",
+          "manifest_sha256": "e807f25b2296853549cfda8e5833adbedf06e25cafa7e51b6fac7dc1eabe22fe",
+          "base_tag": "asr-base-2017.12.14-2026.11.26",
+          "parent_tag": "asr-delta-2026.12.13-2026.12.13",
+          "sequence": 2
         }
       ]
     },

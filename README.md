@@ -84,10 +84,11 @@ python scripts/restore_archive_v2.py --release-dir ./archive-v2-base --release-d
 | --- | --- | --- | --- | --- |
 | **ASR 转录** (`asr`) | 基线 [`asr-base-2017.12.14-2026.11.26`](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-base-2017.12.14-2026.11.26) | 2017-12-14 ~ 2026-11-26 | 2,088 条记录、1,690.18h、2,088 份 `.txt`、2,088 份 `.srt`、1,983 份词级 `.json`；压缩 475.86 MiB；8 个分包；6,160 个文件 | [`asr_bili`](catalog/asr_bili_23191782.csv) · [`asr_yt`](catalog/asr_yt_wujixuanshi.csv) · [`MANIFEST`](manifests/asr-base-2017.12.14-2026.11.26/MANIFEST.json) |
 | **ASR 转录** (`asr`) | 增量 [`asr-delta-2026.12.13-2026.12.13`](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-delta-2026.12.13-2026.12.13) | 2026-12-13 ~ 2026-12-13 | 时间段新增或更新的发布内容与增量索引库；压缩 111.60 KiB；3 个分包；4 个文件 | [`MANIFEST`](manifests/asr-delta-2026.12.13-2026.12.13/MANIFEST.json) |
+| **ASR 转录** (`asr`) | 增量 [`asr-delta-2026.12.21-2026.12.21`](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-delta-2026.12.21-2026.12.21) | 2026-12-21 ~ 2026-12-21 | 时间段新增或更新的发布内容与增量索引库；压缩 219.49 KiB；3 个分包；4 个文件 | [`MANIFEST`](manifests/asr-delta-2026.12.21-2026.12.21/MANIFEST.json) |
 | **多平台归档** (`archive-v2`) | [当前基线与增量](catalog/archive-v2-releases.json) | 见发布索引 | 账号资料、视频信息、动态、专栏、评论和配图 | `python scripts/restore_archive_v2.py --list` |
 | **润色精校** (`polished`) | 基线 [`polished-base-2017.12.14-2026.11.26-r4`](https://github.com/chosenecho/weimingzi_archive/releases/tag/polished-base-2017.12.14-2026.11.26-r4) | 2017-12-14 ~ 2026-11-26 | 1,797 条视频、2,088 个分P、24,106,964 字；压缩 24.01 MiB；3 个分包；1,798 个文件 | [`polished_bili`](catalog/polished_bili_23191782.csv) · [`polished_yt`](catalog/polished_yt_wujixuanshi.csv) · [`MANIFEST`](manifests/polished-base-2017.12.14-2026.11.26-r4/MANIFEST.json) |
 
-> 累计覆盖（基线 + 增量）：ASR 转录共 **2,089 条记录、1,690.58h、2,089 份 `.txt`、2,089 份 `.srt`、1,984 份词级 `.json`**（`2017-12-14 ~ 2026-12-13`）；润色精校共 **1,797 条视频、2,088 个分P、24,106,964 字**（`2017-12-14 ~ 2026-11-26`）。ASR 和润色统计见 [`catalog/stats.json`](catalog/stats.json)。
+> 累计覆盖（基线 + 增量）：ASR 转录共 **2,090 条记录、1,691.29h、2,090 份 `.txt`、2,090 份 `.srt`、1,985 份词级 `.json`**（`2017-12-14 ~ 2026-12-21`）；润色精校共 **1,797 条视频、2,088 个分P、24,106,964 字**（`2017-12-14 ~ 2026-11-26`）。完整统计见 [`catalog/stats.json`](catalog/stats.json)。
 <!-- AUTO_SNAPSHOT_TABLE_END -->
 
 ## 下载选项（`--preset`）与本地文件夹说明
