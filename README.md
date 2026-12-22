@@ -52,10 +52,18 @@ python scripts/restore_archive_v2.py
 python scripts/restore.py --modules polished asr --preset light
 ```
 
-下载完之后，可以直接用下面这行命令搜某句话出自哪个视频（注意：本地搜词至少要输入 3 个字，比如 `'黑格尔'`）：
+下载后可搜索正文和视频章节标题。全文检索至少输入 3 个字。输入“开场”等一两个字的短词时，只在视频简介和章节标题中查找。
 
 ```bash
 python scripts/archive_v2.py search data/archive-v2 黑格尔 --limit 5
+python scripts/archive_v2.py search data/archive-v2 开场
+```
+
+将查询结果中的视频 `item_key`（含分 P 后缀）代入下面的命令，读取最新的完整元数据。公开库只返回脱敏后的文件。旧库首次使用章节检索前，可在本地副本上运行一次 `reindex-videos`。
+
+```bash
+python scripts/archive_v2.py metadata data/archive-v2 "<作品ID>"
+python scripts/archive_v2.py reindex-videos data/archive-v2
 ```
 
 如果只想下其中一部分，可以按需要挑着下：

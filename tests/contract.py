@@ -68,6 +68,15 @@ class Contract(unittest.TestCase):
             self.assertEqual(video["aspect_ratio"], 1.78)
             self.assertEqual(video["available_at"], 1700000000)
             self.assertEqual(video["media_type"], "video")
+            for store in (private, internal, clean):
+                metadata = store.video_metadata(video["id"])
+                self.assertEqual(metadata["extension"]["opaque"], "9007199254740993")
+                self.assertEqual(metadata["chapters"][0]["title"], "开场")
+                self.assertIs(type(metadata["aid"]), int)
+                self.assertEqual(
+                    {hit["item_key"] for hit in store.search("开场") if hit["kind"] == "video"},
+                    {"BV17x411w7KC_p1", "BV17x411w7KC_p2"},
+                )
             for kind, body in [("subtitle", "样本"), ("danmaku", "弹幕")]:
                 self.assertTrue(any(r["kind"] == kind and r["body"] == body for r in rows))
             for query, suffix in [("字幕检索样本", ".zh.srt"), ("同语异格式", ".zh.vtt"),

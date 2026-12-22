@@ -77,6 +77,8 @@ python scripts/archive_v2.py init <私有目录>
 python scripts/archive_v2.py ingest <私有目录> --source <稳定目录> --platform <平台> --target <目标> --delivery-key <固定标识> --sequence <序号> --observed-at <带时区时间>
 python scripts/archive_v2.py verify <私有目录>
 python scripts/archive_v2.py stats <私有目录>
+python scripts/archive_v2.py metadata <目录> <作品ID> --platform bilibili --target bili_23191782
+python scripts/archive_v2.py reindex-videos <本地副本目录>
 
 # 未登记对象先报告，再隔离
 python scripts/archive_v2.py audit-objects <私有目录>
@@ -157,4 +159,6 @@ python -m unittest tests.test_archive_v2 tests.test_archive_v2_release tests.tes
 
 自动化测试完全离线。真实资料验证只写隔离目录；正式发布另需授权，并分别记录离线测试、真实恢复和正式增量结果。
 
-已在上游安装离线依赖时，在下游仓库运行 `python tests/contract.py ../biliyt-archiver`。样本由上游生成，内部包恢复后交回上游逐文件核对并离线重建检索。公开包另验字段、检索、脱敏与重复恢复。测试仅使用临时目录，不得发布样本。
+旧库可在可写副本执行一次 `reindex-videos`，从已保存的视频记录刷新章节标题，无需重新采集。该操作会写入本地搜索索引，不改归档对象。请勿直接改动已发布的快照。
+
+已在上游安装离线依赖时，在下游仓库运行 `python tests/contract.py ../biliyt-archiver`。用 v0.2.1 样本核对 44 个原件、同语言 SRT/VTT、按分 P ID 读取的扩展字段，以及私有库、内部还原库和公开还原库的“开场”检索。公开包另验脱敏与重复恢复。测试仅使用临时目录，不得发布样本。

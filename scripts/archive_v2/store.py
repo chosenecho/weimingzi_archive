@@ -1042,6 +1042,20 @@ class ArchiveStore:
             (rowid, *values),
         )
 
+    @staticmethod
+    def _search_body(record: sqlite3.Row) -> str:
+        body = record["body"]
+        if record["kind"] != "video":
+            return body
+        chapters = json.loads(record["payload_json"]).get("chapters")
+        if not isinstance(chapters, list):
+            return body
+        titles = [
+            c["title"].strip() for c in chapters
+            if isinstance(c, dict) and isinstance(c.get("title"), str) and c["title"].strip()
+        ]
+        return "\n".join(filter(None, [body, *titles]))
+
     def rebuild_search(self, connection: sqlite3.Connection) -> None:
         connection.execute("DELETE FROM search_fts")
         connection.execute("DELETE FROM search_keys")
@@ -1052,6 +1066,7 @@ class ArchiveStore:
             SELECT * FROM (
               SELECT r.platform,r.target_id,r.kind,r.item_key,r.title,r.body,r.source_url,
                      r.published_at,fv.relpath,
+                     CASE WHEN r.kind='video' THEN r.payload_json END AS payload_json,
                 ROW_NUMBER() OVER (
                   PARTITION BY r.platform,r.target_id,r.kind,r.item_key
                   ORDER BY max(d.sequence) DESC, max(d.observed_at) DESC, r.id DESC
@@ -1071,7 +1086,7 @@ class ArchiveStore:
                     record["kind"],
                     record["item_key"],
                     record["title"],
-                    record["body"],
+                    self._search_body(record),
                     record["source_url"],
                     record["published_at"],
                     record["relpath"],
@@ -1278,7 +1293,7 @@ class ArchiveStore:
                         record["kind"],
                         record["item_key"],
                         record["title"],
-                        record["body"],
+                        self._search_body(record),
                         record["source_url"],
                         record["published_at"],
                         record["relpath"],
@@ -1435,8 +1450,49 @@ class ArchiveStore:
                 )
             )
 
+    def video_metadata(
+        self, video_id: str, *, platform: str | None = None, target_id: str | None = None
+    ) -> dict[str, Any]:
+        """Read the latest exact video or part from this store's own metadata blob."""
+        with self.connection(read_only=True) as db:
+            rows = db.execute(
+                """
+                SELECT r.platform,r.target_id,fv.sha256
+                FROM records r
+                JOIN file_versions fv ON fv.id=r.file_version_id
+                JOIN file_seen fs ON fs.file_version_id=fv.id
+                JOIN deliveries d ON d.id=fs.delivery_id
+                WHERE r.kind='video' AND r.item_key=?
+                  AND (? IS NULL OR r.platform=?) AND (? IS NULL OR r.target_id=?)
+                GROUP BY r.id
+                ORDER BY max(d.sequence) DESC,max(d.observed_at) DESC,r.id DESC
+                """,
+                (video_id, platform, platform, target_id, target_id),
+            ).fetchall()
+        if not rows:
+            raise ArchiveV2Error(f"No video metadata for {video_id}")
+        if len({(r["platform"], r["target_id"]) for r in rows}) > 1:
+            raise ArchiveV2Error(f"Ambiguous video ID {video_id}; specify platform and target")
+        digest = rows[0]["sha256"]
+        raw = self.blob_path(digest).read_bytes()
+        if sha256(raw).hexdigest() != digest:
+            raise ArchiveV2Error(f"Metadata checksum mismatch for {video_id}")
+        return json.loads(raw.decode("utf-8-sig"))
+
     def search(self, query: str, *, limit: int = 50) -> list[sqlite3.Row]:
         with self.connection(read_only=True) as connection:
+            # FTS5 trigram has no tokens for short chapter titles such as 开场.
+            if 0 < len(query) < 3 and query.isalnum():
+                return list(connection.execute(
+                    """
+                    SELECT f.target_id,f.kind,f.item_key,f.title,
+                           substr(f.body,max(1,instr(f.body,?)-32),68) AS snippet,
+                           f.source_url,f.published_at,f.local_path
+                    FROM search_keys k CROSS JOIN search_fts f ON f.rowid=k.fts_rowid
+                    WHERE k.kind='video' AND instr(f.body,?)>0
+                    ORDER BY f.rowid LIMIT ?
+                    """, (query, query, limit),
+                ))
             return list(
                 connection.execute(
                     """

@@ -77,6 +77,15 @@ def build_parser() -> argparse.ArgumentParser:
     search.add_argument("query")
     search.add_argument("--limit", type=int, default=20)
 
+    metadata = commands.add_parser("metadata", help="read complete video JSON by exact video or part ID")
+    metadata.add_argument("store")
+    metadata.add_argument("video_id")
+    metadata.add_argument("--platform")
+    metadata.add_argument("--target")
+
+    reindex = commands.add_parser("reindex-videos", help="refresh video search after upgrading")
+    reindex.add_argument("store")
+
     snapshot = commands.add_parser("snapshot", help="write a complete snapshot")
     snapshot.add_argument("store")
     snapshot.add_argument("destination")
@@ -217,6 +226,18 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "search":
             rows = ArchiveStore(args.store).search(args.query, limit=args.limit)
             _print([dict(row) for row in rows])
+        elif args.command == "metadata":
+            _print(ArchiveStore(args.store).video_metadata(
+                args.video_id, platform=args.platform, target_id=args.target,
+            ))
+        elif args.command == "reindex-videos":
+            store = ArchiveStore(args.store)
+            with store.exclusive_lock(), store.connection() as db, db:
+                keys = db.execute(
+                    "SELECT DISTINCT platform,target_id,kind,item_key FROM records WHERE kind='video'"
+                ).fetchall()
+                store.refresh_search_keys(db, record_keys=[tuple(row) for row in keys])
+            _print({"videos": len(keys)})
         elif args.command == "snapshot":
             root = create_snapshot(
                 ArchiveStore(args.store),

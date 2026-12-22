@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -95,6 +97,70 @@ class ArchiveV2StoreTests(unittest.TestCase):
         self.assertEqual(len(versions), 2)
         self.assertEqual([r["title"] for r in records], ["旧标题", "新标题"])
         self.assertEqual(records[0]["body"], "旧正文")
+        self.assertEqual(self.store.video_metadata("BV1demo_p2"), info)
+        with self.assertRaises(ArchiveV2Error):
+            self.store.video_metadata("BV1demo")
+
+    def test_metadata_requires_unambiguous_target_and_checks_blob(self):
+        for i, target in enumerate(("one", "two")):
+            self.write("demo.info.json", json.dumps({"id": "Demo", "extra": target}))
+            self.store.ingest_tree(
+                self.source, platform="youtube", target_id=target, delivery_key=target,
+                sequence=i, observed_at="2026-01-01T00:00:00Z",
+            )
+        with self.assertRaisesRegex(ArchiveV2Error, "Ambiguous"):
+            self.store.video_metadata("Demo")
+        with self.assertRaisesRegex(ArchiveV2Error, "No video"):
+            self.store.video_metadata("Demo", platform="bilibili")
+        self.assertEqual(self.store.video_metadata("Demo", target_id="one")["extra"], "one")
+        row, = self.store.current_file_versions(target_id="one")
+        self.store.blob_path(row["sha256"]).write_bytes(b"{}")
+        with self.assertRaisesRegex(ArchiveV2Error, "checksum"):
+            self.store.video_metadata("Demo", target_id="one")
+
+    def test_chapter_search_latest_version_rebuild_and_public_metadata(self):
+        info = {"id": "BVdemo", "description": "原始简介", "secret": "private-only",
+                "extra": {"opaque": "9007199254740993"},
+                "chapters": [None, {}, {"title": 42}, {"title": "旧章节标题"}]}
+        self.write("demo.info.json", json.dumps(info))
+        self.ingest("first", 0)
+        self.assertTrue(self.store.search("旧章节标题"))
+        info["chapters"] = [{"title": "开场"}, {"title": "历史唯物主义"}]
+        self.write("demo.info.json", json.dumps(info))
+        self.ingest("second", 1)
+        self.assertEqual(self.store.video_metadata("BVdemo"), info)
+        with self.store.connection() as db:
+            self.assertEqual(db.execute("SELECT DISTINCT body FROM records").fetchone()[0], "原始简介")
+        public, _ = build_public_store(self.store, self.root / "public")
+        metadata = public.video_metadata("BVdemo")
+        self.assertNotIn("secret", metadata)
+        self.assertEqual(metadata["extra"], info["extra"])
+        for store in (self.store, public):
+            self.assertFalse(store.search("旧章节标题"))
+            for word in ("历史唯物主义", "开场", "原始简介"):
+                hit, = store.search(word)
+                self.assertEqual((hit["kind"], hit["item_key"]), ("video", "BVdemo"))
+                self.assertIn(word, hit["snippet"])
+
+    def test_metadata_cli_and_old_video_index(self):
+        info = {"id": "BVdemo_p1", "chapters": [{"title": "章节检索样本"}], "extra": [1, False]}
+        self.write("demo.info.json", json.dumps(info))
+        self.ingest("old", 0)
+        with self.store.connection() as db, db:
+            db.execute("UPDATE search_fts SET body='' WHERE kind='video'")
+        self.assertFalse(self.store.search("章节检索样本"))
+        cli = Path(__file__).resolve().parents[1] / "scripts/archive_v2.py"
+
+        def run(command, *args):
+            return json.loads(subprocess.check_output(
+                [sys.executable, "-X", "utf8", str(cli), command, str(self.store.root), *args]
+            ))
+
+        self.assertEqual(run("metadata", "BVdemo_p1", "--target", "bili_test"), info)
+        for _ in range(2):
+            self.assertEqual(run("reindex-videos"), {"videos": 1})
+            hit, = run("search", "章节检索样本")
+            self.assertEqual(hit["item_key"], "BVdemo_p1")
 
     def test_independent_files_comments_and_new_types(self) -> None:
         video_id = "BV1independent"
