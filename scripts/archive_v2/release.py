@@ -836,6 +836,7 @@ def apply_release(
                     raise ArchiveV2Error(
                         "Applied base tag has a different manifest digest"
                     )
+                store.upgrade_search()
                 return {
                     "tag": tag,
                     "release_type": "base",
@@ -853,6 +854,7 @@ def apply_release(
             snapshot_manifest = staging / "ARCHIVE-V2.json"
             snapshot_manifest.unlink()
             store = ArchiveStore(staging)
+            store.upgrade_search()
             _record_applied(store, manifest, manifest_digest, applied_at)
             if root.exists():
                 root.rmdir()
@@ -874,6 +876,7 @@ def apply_release(
     if existing:
         if existing["manifest_sha256"] != manifest_digest:
             raise ArchiveV2Error("Applied delta tag has a different manifest digest")
+        store.upgrade_search()
         return {
             "tag": tag,
             "release_type": "delta",

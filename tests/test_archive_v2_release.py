@@ -246,6 +246,19 @@ class ArchiveV2ReleaseTests(unittest.TestCase):
         self.assertTrue(compare_stores(self.public, ArchiveStore(restored))["equal"])
         self.assertEqual(scan_public_store(ArchiveStore(restored))["findings"], [])
 
+    def test_repeat_restore_repairs_installed_unversioned_search(self):
+        destination = self.root / "installed"
+        apply_release(destination, self.base)
+        store = ArchiveStore(destination)
+        with store.connection() as db:
+            db.execute("DELETE FROM meta WHERE key='search_version'")
+            db.execute("DELETE FROM search_fts")
+            db.commit()
+        self.assertFalse(store.search("旧标题"))
+        self.assertTrue(apply_release(destination, self.base)["unchanged"])
+        self.assertEqual(len(store.search("旧标题")), 1)
+        self.assertFalse(store.upgrade_search())
+
     def test_interrupted_public_delta_resumes_without_duplicate_delivery(self) -> None:
         self.change_private("中断测试", 1)
         delta_tag = "archive-v2-delta-2026.01.01-2026.01.04"

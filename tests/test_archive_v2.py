@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from scripts.archive_v2 import ArchiveStore, ArchiveV2Error
+from scripts.archive_v2.audit import audit
 from scripts.archive_v2.snapshot import (
     build_public_store,
     bundle_snapshot,
@@ -387,6 +388,56 @@ class ArchiveV2StoreTests(unittest.TestCase):
         self.assertEqual((rows[1]["root_rpid"], rows[1]["parent_rpid"], rows[1]["is_up"]),
                          ("77", "78", 1))
         self.assertEqual(len(self.store.search("评论正文")), 1)
+
+    def test_nul_text_search_upgrade_and_audit(self):
+        text = "这是隐喻\0\0\0性的吗[哦呼]"
+        path = self.write("articles/old/comments.json", json.dumps([
+            {"oid": "101", "rpid": 1, "content": text}
+        ]))
+        raw = path.read_bytes()
+        self.write("demo [BV1test].info.json", json.dumps({
+            "id": "BV1test", "title": "测\0试标题", "description": "开头\0后半部分",
+        }))
+        self.ingest("nul", 0)
+        self.assertEqual(len(self.store.search("隐喻性")), 1)
+        self.assertEqual(len(self.store.search("测试标题")), 1)
+        self.assertEqual(len(self.store.search("后半部分")), 1)
+        with self.store.connection() as db:
+            db.execute("DELETE FROM meta WHERE key='search_version'")
+            db.execute("UPDATE search_fts SET body='这是隐喻' WHERE kind='comment'")
+            db.commit()
+        self.assertFalse(audit(self.store)["ok"])
+        self.assertTrue(self.store.upgrade_search())
+        self.assertFalse(self.store.upgrade_search())
+        self.assertEqual(len(self.store.search("性的吗")), 1)
+        with self.store.connection(read_only=True) as db:
+            self.assertEqual(db.execute("SELECT body FROM comments").fetchone()[0], text)
+            digest = db.execute("SELECT sha256 FROM file_versions WHERE role='comments'").fetchone()[0]
+            self.assertEqual(self.store.blob_path(digest).read_bytes(), raw)
+        before = self.store.database.read_bytes()
+        probes = ["隐喻性", "喻性的", "性的吗", "的吗[", "吗[哦", "[哦呼", "哦呼]"]
+        result = audit(self.store, probes=probes, baseline=self.store.database)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.store.database.read_bytes(), before)
+        self.assertEqual(result["history"]["missing_files"], 0)
+        self.store.blob_path(digest).write_bytes(b"broken")
+        self.assertIn("objects", audit(self.store)["failures"])
+
+    def test_rebuild_rollback_and_missing_keys(self):
+        self.write("demo [BV1test].info.json", '{"id":"BV1test","title":"测试标题"}')
+        self.ingest("demo", 0)
+        with self.store.connection() as db:
+            db.execute("CREATE TRIGGER reject_key BEFORE INSERT ON search_keys "
+                       "BEGIN SELECT RAISE(ABORT, 'rejected'); END")
+            db.commit()
+        import sqlite3
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.upgrade_search(force=True)
+        self.assertEqual(len(self.store.search("测试标题")), 1)
+        with self.store.connection() as db:
+            db.execute("DELETE FROM search_keys")
+            db.commit()
+        self.assertIn("search", audit(self.store)["failures"])
 
     def test_flat_comment_bodies_and_newer_versions(self) -> None:
         path = "articles/old/comments.json"

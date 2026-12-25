@@ -15,6 +15,7 @@ import traceback
 if not __package__:
     sys.path.insert(0, "/opt/weimingzi_archive")
 from scripts.archive_v2 import ArchiveStore
+from scripts.archive_v2.audit import audit as audit_store
 from scripts.archive_v2.publish import INDEX_PATH, load_index
 from scripts.archive_v2.release import CHECKSUM_FILE, RELEASE_MANIFEST, RELEASE_FORMAT
 from scripts.archive_v2.snapshot import PROJECTION_POLICY_VERSION
@@ -114,7 +115,24 @@ def check_stores(report, public, private):
         if not current[name] or any(k[:2] not in TARGETS for k in current[name]):
             errors.append(name + " unexpected or empty archive")
         if report["full"]:
-            result = store.verify_objects()
+            catalog = A / "catalog"
+            check_catalog = name == "public" and (catalog / "releases.json").exists()
+            checks = audit_store(store, catalog=catalog if check_catalog else None)
+            # Keep raw paths, queries, SQLite diagnostics and payloads out of ops logs.
+            report[name + "_integrity"] = {
+                "search_rows": checks["search"]["rows"],
+                "subtitles_without_text": checks["subtitles_without_text"],
+                "failures": checks["failures"],
+            }
+            if check_catalog:
+                report["uncovered"] = {
+                    stream: len(checks["catalog"][stream]["uncovered"])
+                    for stream in ("asr", "polished")
+                }
+            for failure in checks["failures"]:
+                if failure != "objects":
+                    errors.append(f"{name} integrity failure {failure}")
+            result = checks["objects"]
             report[name + "_objects"] = result["checked"]
             if result["failures"]:
                 errors.append(f"{name} object failures {len(result['failures'])}")

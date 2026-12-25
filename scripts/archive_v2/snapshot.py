@@ -109,6 +109,13 @@ def create_snapshot(
         target.rmdir()
     target.mkdir(parents=True)
     _backup_database(store, target / "catalog.sqlite")
+    if reset_release_state:
+        # Validate the distribution copy before pinning its checksum. Never
+        # rewrite the publisher's catalogue while preparing a baseline.
+        copy = ArchiveStore(target)
+        with copy.connection() as db:
+            if not copy._upgrade_search(db):
+                db.execute("INSERT INTO search_fts(search_fts) VALUES('integrity-check')")
     if kind == "public" or reset_release_state:
         # The publishing store keeps the private-to-public hash relation for
         # later projection updates. Distribution snapshots do not expose it.
@@ -185,6 +192,7 @@ def restore_snapshot(
     result = restored.verify_objects()
     if result["failures"]:
         raise ArchiveV2Error("Restored objects failed verification")
+    restored.upgrade_search()
     return restored
 
 

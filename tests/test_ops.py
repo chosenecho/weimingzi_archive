@@ -106,6 +106,16 @@ class OpsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "manifest digest"):
             self.inspect()
 
+    def test_weekly_checks_search_without_exposing_text(self):
+        self.make_archive(update_dynamic=True)
+        with self.private.connection() as db:
+            db.execute("UPDATE search_fts SET body='private test text'")
+            db.commit()
+        self.assertNotIn("private_integrity", self.inspect())
+        weekly = self.inspect(True)
+        self.assertIn("private integrity failure search", weekly["errors"])
+        self.assertNotIn("private test text", json.dumps(weekly))
+
     def test_detects_bad_objects_and_divergent_release_state(self):
         self.make_archive()
         digest = self.private.current_file_versions()[0]["sha256"]

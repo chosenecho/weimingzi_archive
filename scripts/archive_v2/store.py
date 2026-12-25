@@ -201,6 +201,13 @@ def classify_file(relpath: str) -> tuple[str, str, str]:
     return "unknown", suffix[1:] if suffix else "", ""
 
 
+SEARCH_SCHEMA = """
+CREATE VIRTUAL TABLE search_fts USING fts5(
+    target_id, kind, item_key, title, body, source_url, published_at, local_path,
+    tokenize='trigram'
+)
+"""
+
 SCHEMA = """
 CREATE TABLE meta (
     key TEXT PRIMARY KEY,
@@ -360,17 +367,7 @@ CREATE TABLE applied_releases (
     applied_at TEXT NOT NULL
 );
 
-CREATE VIRTUAL TABLE search_fts USING fts5(
-    target_id,
-    kind,
-    item_key,
-    title,
-    body,
-    source_url,
-    published_at,
-    local_path,
-    tokenize='trigram'
-);
+""" + SEARCH_SCHEMA + """;
 
 CREATE INDEX file_versions_target_path ON file_versions(platform, target_id, relpath);
 CREATE INDEX file_seen_delivery ON file_seen(delivery_id);
@@ -540,6 +537,7 @@ class ArchiveStore:
             connection.execute(
                 "INSERT INTO meta(key,value) VALUES('created_at',?)", (utc_now(),)
             )
+            cls._mark_search_current(connection)
             connection.commit()
         return cls(target)
 
@@ -600,6 +598,8 @@ class ArchiveStore:
         **kwargs: Any,
     ) -> dict[str, Any]:
         with self.exclusive_lock():
+            with self.connection() as db:
+                self._upgrade_search(db)
             before = self._orphan_paths()
             try:
                 return self._ingest_tree_locked(source_root, **kwargs)
@@ -1000,6 +1000,8 @@ class ArchiveStore:
     ) -> None:
         """Replace one FTS document by its stable identity without a table scan."""
 
+        if values is not None:
+            values = self._search_values(values)
         existing = connection.execute(
             """
             SELECT fts_rowid FROM search_keys
@@ -1056,9 +1058,32 @@ class ArchiveStore:
         ]
         return "\n".join(filter(None, [body, *titles]))
 
-    def rebuild_search(self, connection: sqlite3.Connection) -> None:
-        connection.execute("DELETE FROM search_fts")
-        connection.execute("DELETE FROM search_keys")
+    @staticmethod
+    def _search_values(values: tuple[str, ...]) -> tuple[str, ...]:
+        # FTS5 builds disagree about embedded NULs. Only normalize display text.
+        return (*values[:3], values[3].replace("\x00", ""),
+                values[4].replace("\x00", ""), *values[5:])
+
+    @staticmethod
+    def _mark_search_current(db: sqlite3.Connection) -> None:
+        db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('search_version','1')")
+
+    def _upgrade_search(self, db: sqlite3.Connection, *, force: bool = False) -> bool:
+        if not force and db.execute(
+            "SELECT 1 FROM meta WHERE key='search_version' AND value='1'"
+        ).fetchone():
+            return False
+        db.execute("BEGIN IMMEDIATE")
+        self.rebuild_search(db)
+        db.commit()
+        return True
+
+    def upgrade_search(self, *, force: bool = False) -> bool:
+        """Upgrade an installed catalogue once, leaving source rows untouched."""
+        with self.exclusive_lock(), self.connection() as db:
+            return self._upgrade_search(db, force=force)
+
+    def search_documents(self, connection: sqlite3.Connection) -> list[tuple[str, ...]]:
         rows: list[tuple[str, str, str, str, str, str, str, str]] = []
         identities: set[tuple[str, str, str, str]] = set()
         records = connection.execute(
@@ -1174,8 +1199,16 @@ class ArchiveStore:
                 )
             )
             identities.add(identity)
-        if not rows:
-            return
+        return [self._search_values(row) for row in rows]
+
+    def rebuild_search(self, connection: sqlite3.Connection) -> None:
+        if not connection.in_transaction:
+            connection.execute("BEGIN IMMEDIATE")
+        rows = self.search_documents(connection)
+        # Deleting through damaged postings can leave stale terms behind.
+        connection.execute("DROP TABLE search_fts")
+        connection.execute(SEARCH_SCHEMA)
+        connection.execute("DELETE FROM search_keys")
         connection.executemany(
             """
             INSERT INTO search_keys(target_id,kind,item_key,fts_rowid)
@@ -1198,6 +1231,9 @@ class ArchiveStore:
                 for index, row in enumerate(rows, start=1)
             ),
         )
+
+        connection.execute("INSERT INTO search_fts(search_fts) VALUES('integrity-check')")
+        self._mark_search_current(connection)
 
     def refresh_delivery_search(
         self,

@@ -141,6 +141,35 @@ python scripts/restore_archive_v2.py --tag <当前链标签> --dest ./data/selec
 
 下载器按索引导入基线并顺序应用增量。缓存包在恢复前重新核对清单和文件摘要。`--release-dir` 可只使用本地同链发布目录。目标目录中的 `applied_releases` 保证中断重试和重复应用不增加内容。
 
+### 全文检索修复与自动核验
+
+保持当前库在核验期间稳定，避免同时发布。普通读取、搜索及核验不会改库。旧库正常恢复和首次入库时自动升级一次。只读使用的旧安装可先在副本上运行以下命令。重建需要容纳 SQLite 回滚日志和临时排序文件的空间。不要对签名快照、发布包中的数据库或旧链原件执行重建。
+
+```powershell
+$store = ".state/current-restore"
+python scripts/archive_v2.py rebuild-search $store
+python scripts/archive_v2.py audit $store --catalog catalog
+if ($LASTEXITCODE) { throw "归档核验未通过" }
+```
+
+`audit` 默认检查对象内容和摘要、SQLite 快速检查、外键、来源投递、提取错误、检索键与逐条重算的检索文档。中文检索词逐一对照正文扫描与 FTS5 命中集合。可重复传入 `--probe` 替换默认词，使用至少三个字符的中文片段。失败返回非零退出码。文件缺失、对象校验失败、正文被清空和检索异常应调查处理，核验不会删除或隔离文件。
+
+`--catalog catalog` 适用于恢复到当前最新版本的公开库。核对当前已应用链、三条流的清单摘要和跨流覆盖。加 `--github` 时通过已登录的 gh 只读检查远端资产摘要。原站空字幕计入 `subtitles_without_text`，未覆盖的视频及分 P 列在 `catalog.asr.uncovered` 与 `catalog.polished.uncovered`。这些是覆盖提示。润色稿按作品与声明分 P 数核验，不验证每一篇稿件的正文。
+
+迁移时可以组合以下可选的只读对照输入。旧库基线必须是独立的 SQLite 副本，若已含全部历史增量则省略 `--baseline-delta`。否则按需重复提供旧增量清单，补充文件版本对照。结构化记录和评论仅与指定的旧数据库比较。早期 `biliyt.db` 通过 `--legacy-db` 单独核对原字段及其公开脱敏值。
+
+```powershell
+python scripts/archive_v2.py audit $store --catalog catalog --github `
+  --baseline .state/previous/catalog.sqlite `
+  --baseline-delta .state/previous-delta/ARCHIVE-V2-RELEASE.json `
+  --legacy-db .state/original/biliyt.db > .state/acceptance.json
+if ($LASTEXITCODE) { throw "请检查核验输出和标准错误" }
+```
+
+同版恢复验收可用 `python scripts/archive_v2.py view $store > .state/reference.json` 留存可信库摘要，再对另一个同版恢复库运行 `audit <目录> --expected-view .state/reference.json`。15 组摘要中任一变化会令检查失败。更换检索规则时应单独审查 `search` 差异，确认后再生成新版对照。
+
+周巡检 `scripts/ops/vmz_audit.py --full` 对公私两库运行核心核验。有三流目录时，公开库还检查本地发布目录与覆盖情况。周报只记录计数和错误类别。周巡检不访问 GitHub、不依赖历史库、不执行修复。日巡检保持原检查范围。
+
 ## 7. 验证
 
 修改代码后至少运行：
@@ -162,3 +191,9 @@ python -m unittest tests.test_archive_v2 tests.test_archive_v2_release tests.tes
 旧库可在可写副本执行一次 `reindex-videos`，从已保存的视频记录刷新章节标题，无需重新采集。该操作会写入本地搜索索引，不改归档对象。请勿直接改动已发布的快照。
 
 已在上游安装离线依赖时，在下游仓库运行 `python tests/contract.py ../biliyt-archiver`。用 v0.2.1 样本核对 44 个原件、同语言 SRT/VTT、按分 P ID 读取的扩展字段，以及私有库、内部还原库和公开还原库的“开场”检索。公开包另验脱敏与重复恢复。测试仅使用临时目录，不得发布样本。
+
+### 2026-12-25 全文检索修复验收
+
+从 2026-12-22 r2 公开基线和同日 r2 增量在空目录恢复。SQLite 3.49.1 快速检查、重建事务的 FTS5 自检和 SQLite 3.50.4 独立 FTS5 自检均通过。235,154 条检索文档按稳定标识比对，除去检索标题及正文中的 NUL 后与修复前逐条一致。七个已知异常词项各恢复两条命中，原命中全部保留。15 组内容摘要只有 `search` 变化。
+
+原链 25,489 个文件版本全部保留，新链增加 122 个。逐条核对前一基线的 7,896 条结构化记录，包含两个历史文件中的 670 条主页快照。早期 SQLite 库 221,621 条记录逐字段核对通过。当前 23,516 个对象校验通过，三条发布链共 31 个数据分包的 GitHub 摘要匹配。原站空字幕 1 份，ASR 未覆盖 2 个视频或分 P，润色稿未覆盖 4 个。ASR 和润色稿只核对目录与发布摘要。本次没有发布、替换资产或部署服务器。

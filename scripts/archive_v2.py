@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import json
+import sqlite3
 import sys
 
 from archive_v2 import ArchiveStore, ArchiveV2Error
@@ -71,6 +72,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify = commands.add_parser("verify", help="verify every stored object")
     verify.add_argument("store")
+
+    rebuild = commands.add_parser("rebuild-search", help="rebuild and validate the FTS5 index")
+    rebuild.add_argument("store")
+    audit = commands.add_parser("audit", help="read-only archive completeness checks")
+    audit.add_argument("store")
+    audit.add_argument("--baseline", type=Path, help="previous catalog.sqlite for comparison only")
+    audit.add_argument("--baseline-delta", type=Path, action="append", default=[],
+                       help="previous delta manifest, repeat for each delta")
+    audit.add_argument("--legacy-db", type=Path, help="original biliyt.db")
+    audit.add_argument("--catalog", type=Path, help="public catalog directory")
+    audit.add_argument("--github", action="store_true", help="verify release digests via gh")
+    audit.add_argument("--expected-view", type=Path, help="pinned store_view JSON")
+    audit.add_argument("--probe", action="append", help="Chinese literal of at least 3 characters")
 
     search = commands.add_parser("search")
     search.add_argument("store")
@@ -181,6 +195,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan_public.add_argument("store")
 
+    view = commands.add_parser("view", help="emit content digests for a future audit")
+    view.add_argument("store")
+
     return parser
 
 
@@ -223,6 +240,21 @@ def main(argv: list[str] | None = None) -> int:
             result = ArchiveStore(args.store).verify_objects()
             _print(result)
             return 0 if not result["failures"] else 1
+        elif args.command == "view":
+            from archive_v2.release import store_view
+            _print(store_view(ArchiveStore(args.store)))
+        elif args.command == "rebuild-search":
+            store = ArchiveStore(args.store)
+            _print({"rebuilt": store.upgrade_search(force=True)})
+        elif args.command == "audit":
+            from archive_v2.audit import DEFAULT_PROBES, audit
+            result = audit(
+                ArchiveStore(args.store), baseline=args.baseline, deltas=args.baseline_delta,
+                legacy_db=args.legacy_db, catalog=args.catalog, github=args.github,
+                expected_view=args.expected_view, probes=args.probe or DEFAULT_PROBES,
+            )
+            _print(result)
+            return 0 if result["ok"] else 1
         elif args.command == "search":
             rows = ArchiveStore(args.store).search(args.query, limit=args.limit)
             _print([dict(row) for row in rows])
@@ -320,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
             _print(scan_public_store(ArchiveStore(args.store)))
         else:  # pragma: no cover - argparse enforces the command set.
             raise ArchiveV2Error(f"Unknown command: {args.command}")
-    except (ArchiveV2Error, OSError, ValueError, KeyError) as exc:
+    except (ArchiveV2Error, OSError, ValueError, KeyError, sqlite3.Error) as exc:
         print(f"archive-v2: {exc}", file=sys.stderr)
         return 1
     return 0
