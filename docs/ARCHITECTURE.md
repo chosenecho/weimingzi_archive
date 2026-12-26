@@ -96,11 +96,16 @@ ASR、polished 从各自基线开始，按发布索引中的父版本和序号�
 
 `archive_v2/audit.py` 只读检查对象、数据库关联、检索文档和实际查询。迁移对照按平台、目标、相对路径、摘要和大小核验文件。记录还比较类型与逐条标识，只有已改用路径键的字幕按来源文件版本匹配。评论按来源文件、载体、回复标识及内容核验。`archive_v2/audit_catalog.py` 负责发布链、跨流覆盖和可选的 GitHub 摘要检查。旧库与旧清单只作为对照输入。
 
-采集文件遵循上游 biliyt-archiver 的 DATA_CONTRACT.md。私有库保留接收范围内的文件字节和未知字段。公开库单独脱敏。播放列表、候选媒体格式和字幕列表不代表文件已下载。音视频与运行状态不进入发布包。
+采集文件遵循 [biliyt-archiver v0.2.2 数据契约](https://github.com/chosenecho/biliyt-archiver/blob/ec0b5a34364e8fd2d559f4d088c8063e2b3cd043/DATA_CONTRACT.md)。私有库保留接收范围内的文件字节和未知字段。公开库单独脱敏。播放列表、候选媒体格式和字幕列表不代表文件已下载。音视频与运行状态不进入发布包。
+
+`archive_v2/contract.py` 固定契约文档的版本、提交和换行归一化后的 SHA-256。日、周巡检分别检查采集机工作树的文档、上游 main 的文档和公私库的 `meta.contract_sha256`。任何一项缺失、无法读取或不一致都会报错。文档检查无法发现上游未写入契约的行为变化，跨仓样本测试和历史数据核验仍须执行。
+
+旧库首次恢复、写入或显式升级时，在写锁和同一事务内核对待处理对象摘要、重算受影响的派生记录、核对历史评论、重建 FTS5 并写入契约标记。原始对象、投递链与历史数据库观察不参与重写。未知契约标记阻止升级。查询和巡检不触发写入。归档格式仍为 2。
 
 `ArchiveStore.video_metadata(video_id)` 按完整作品或分 P ID 选择最新视频记录，核对对象摘要后解析本库的 JSON。跨目标重名时用 `platform`、`target_id` 限定。章节标题只追加到视频的检索正文，原始简介和结构化记录不变。增量写入和重建共用同一规则。FTS5 使用 trigram，一两个字的纯文字或数字查询改用视频检索正文的字面匹配。
 
-- extract.py 读取视频、播放列表、评论及字幕正文。视频采用元数据 id，缺失时回退 display_id。单条评论保留原始回复字段。
-- attachments.py 按完整相对路径区分字幕格式、弹幕和图片。按同目录完整文件名关联，元数据晚到时补关联。保留独立文件和完整分 P 标识。
-- content.py 分别保存动态及转发来源。专栏依次提取 Opus 和 HTML 正文，用 body_source 标记来源。只有摘要时可检索摘要，正文留空。
-- details.py 保存主页、合集、收藏夹和成员。comment_bundle 记录评论包的采集时间、策略、平台总量及实际保存数，允许空包。
+- `extract.py` 先识别任意媒体前缀下的 `*.info.json`。视频保留完整分 P ID，评论区优先使用 aid，再从 bvid、id 或 display_id 的完整 BV 号换算。SRT/VTT 保留纯数字台词，过滤时间码、提示标识和 VTT 控制块。
+- `attachments.py` 按完整相对路径区分字幕格式、弹幕和图片。元数据晚到时补关联。动态及专栏配图只关联条目 images 目录下非空的 JPG、JPEG、PNG、WebP、GIF 和 AVIF 文件。
+- `content.py` 按目标、路径与投递顺序关联专栏。Markdown 有正文时优先，并在 payload 保留 `json_body`、`json_body_source` 与 Markdown 摘要。仅交付 Markdown 时可更新现有专栏，不创建新专栏。缺少有效 Markdown 时依次尝试 opus_detail、view.opus、html_text、view.content 和 meta.summary。只有摘要时可检索摘要，正文留空。
+- `details.py` 保存主页、合集、收藏夹和成员。只有一个有效的 season_id 或 series_id 才能确定类型。双有或双缺时按来源文件版本和位置保留原对象。相同的主页与旁置合集数组仅生成一套条目。
+- `comments` 保留每次观察，`comment_flags` 保存各次置顶及 UP 主参与标记。`current_comment_flags` 按平台、目标、载体、类型、oid 和 rpid 汇总历史标记。只有一个明确载体时，检索和标记视图合并相同评论区、相同回复 ID 的空载体历史。多载体歧义保留，旧快照中其余评论仍可检索。历史比对单独统计可由原回复 oid 和 rtype 逐条证明的旧视频评论空 ID 修正，修正后仍须匹配原始回复和其余字段。

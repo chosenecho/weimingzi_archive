@@ -32,7 +32,8 @@ def extract_profile(
         return ""
     relation = _dict(value.get("relation_stat"))
     upstat = _dict(value.get("upstat"))
-    collections = _list(value.get("collections"))
+    sidecar = _collection_sidecar(store, connection, row)
+    collections = _list(sidecar if value.get("collections") is None else value["collections"])
     payload = {
         "uid": key,
         "mid": _string(user.get("mid")),
@@ -67,7 +68,7 @@ def extract_profile(
         payload=payload,
         method="archive-v2/profile-json",
     )
-    if collections and not _has_matching_sidecar(store, connection, row, collections):
+    if collections and collections != sidecar:
         _collection_items(store, connection, row, collections)
     return key
 
@@ -138,7 +139,7 @@ def extract_favorites(
     return key
 
 
-def _has_matching_sidecar(store, connection, row, collections):
+def _collection_sidecar(store, connection, row):
     path = PurePosixPath(row["relpath"]).with_name("collections.json")
     sibling = connection.execute(
         """
@@ -152,7 +153,7 @@ def _has_matching_sidecar(store, connection, row, collections):
         """,
         (row["id"], row["platform"], row["target_id"], path.as_posix()),
     ).fetchone()
-    return sibling is not None and _load_json(store, sibling) == collections
+    return _load_json(store, sibling) if sibling is not None else None
 
 
 def _collection_items(store, connection, row, collections):
@@ -162,12 +163,15 @@ def _collection_items(store, connection, row, collections):
         meta = raw["meta"] if isinstance(raw.get("meta"), dict) else raw
         season = _string(meta.get("season_id"))
         series = _string(meta.get("series_id"))
+        valid_season = season.isascii() and season.isdigit() and bool(season.strip("0"))
+        valid_series = series.isascii() and series.isdigit() and bool(series.strip("0"))
+        known = valid_season != valid_series
         key = (
             f"season:{season}"
-            if season
+            if known and valid_season
             else f"series:{series}"
-            if series
-            else f"position:{position}"
+            if known and valid_series
+            else f"unknown:{row['relpath']}:{row['sha256']}:{position}"
         )
         name = _string(meta.get("name"))
         title = _string(meta.get("title"))
@@ -180,6 +184,8 @@ def _collection_items(store, connection, row, collections):
             title=name or title,
             body=description,
             payload={
+                "kind": key.split(":")[0],
+                **({} if known else {"raw": raw}),
                 "season_id": season,
                 "series_id": series,
                 "position": position,
@@ -251,7 +257,7 @@ def extract_comment_bundle(store, connection, row, value, *, target_uid):
                 if missing and fallback:
                     inferred[field] = (
                         "adjacent-json"
-                        if field != "carrier_kind" or adjacent == "video"
+                        if field != "carrier_kind" or (adjacent == "video" and (heading or link or key))
                         else "path"
                     )
             kind, title, url = kind or adjacent, title or heading, url or link
@@ -260,9 +266,9 @@ def extract_comment_bundle(store, connection, row, value, *, target_uid):
                 rtype = code
         if not kind:
             kind = {1: "video", 12: "article", 11: "dynamic", 17: "dynamic"}.get(
-                rtype, "unknown"
+                rtype, ""
             )
-            if kind != "unknown":
+            if kind:
                 inferred["carrier_kind"] = "comment-type"
         if not _string(bundle.get("up_uid")) and target_uid:
             inferred["up_uid"] = "target"

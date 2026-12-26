@@ -132,6 +132,8 @@ def extract_attachment(
     store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row
 ):
     path = row["relpath"]
+    if row["role"] in {"inline_image", "profile_image", "image"} and not row["size"]:
+        return
     payload = {
         "relpath": path,
         "format": row["format"],

@@ -166,9 +166,22 @@ python scripts/archive_v2.py audit $store --catalog catalog --github `
 if ($LASTEXITCODE) { throw "请检查核验输出和标准错误" }
 ```
 
-同版恢复验收可用 `python scripts/archive_v2.py view $store > .state/reference.json` 留存可信库摘要，再对另一个同版恢复库运行 `audit <目录> --expected-view .state/reference.json`。15 组摘要中任一变化会令检查失败。更换检索规则时应单独审查 `search` 差异，确认后再生成新版对照。
+同版恢复验收可用 `python scripts/archive_v2.py view $store > .state/reference.json` 留存可信库摘要，再对另一个同版恢复库运行 `audit <目录> --expected-view .state/reference.json`。任一组摘要变化都会令检查失败。v0.2.2 增加 `comment_flags` 摘要。跨版本先核对历史记录、派生字段与检索差异，确认后再生成新版对照。
 
-周巡检 `scripts/ops/vmz_audit.py --full` 对公私两库运行核心核验。有三流目录时，公开库还检查本地发布目录与覆盖情况。周报只记录计数和错误类别。周巡检不访问 GitHub、不依赖历史库、不执行修复。日巡检保持原检查范围。
+周巡检 `scripts/ops/vmz_audit.py --full` 对公私两库运行核心核验。有三流目录时，公开库还检查本地发布目录与覆盖情况。日、周巡检都只读检查采集端文档、公私库契约标记和 GitHub 上游 main 的契约文档。定时巡检不下载发布包，不依赖历史库，不执行修复。
+
+### 上游契约检查和旧库升级
+
+```powershell
+python scripts/archive_v2.py check-contract --upstream ../biliyt-archiver --online
+python tests/contract.py ../biliyt-archiver
+python scripts/archive_v2.py upgrade-contract $store
+python scripts/archive_v2.py audit $store --baseline $previousCatalog
+```
+
+`check-contract` 省略 `--online` 时只读本地文档。巡检报告的 `contract.local` 对应采集机，`contract.main` 对应上游。仅归一化 CRLF 后核对 SHA-256。`changed` 表示内容不同，`unavailable` 表示无法核验，两者均使巡检返回非零，其他项目继续检查。核对标签、契约差异、实际写入和样本后再更新实现与固定摘要，禁止自动采纳新摘要。
+
+`$store` 指向可写隔离副本，`$previousCatalog` 指向升级前只读的 catalog.sqlite。升级需留足数据库事务日志及 FTS 重建空间。成功后重复执行应返回 `updated=false`。空目录恢复旧基线、应用增量或首次入库也会自动检查。生产部署时需同步 archive 代码和巡检脚本，分别检查公私库。不要修改既有基线或清单。遇到未知契约标记先确认代码版本，禁止手工删除标记。
 
 ## 7. 验证
 
@@ -190,10 +203,20 @@ python -m unittest tests.test_archive_v2 tests.test_archive_v2_release tests.tes
 
 旧库可在可写副本执行一次 `reindex-videos`，从已保存的视频记录刷新章节标题，无需重新采集。该操作会写入本地搜索索引，不改归档对象。请勿直接改动已发布的快照。
 
-已在上游安装离线依赖时，在下游仓库运行 `python tests/contract.py ../biliyt-archiver`。用 v0.2.1 样本核对 44 个原件、同语言 SRT/VTT、按分 P ID 读取的扩展字段，以及私有库、内部还原库和公开还原库的“开场”检索。公开包另验脱敏与重复恢复。测试仅使用临时目录，不得发布样本。
+已在上游安装离线依赖时，在下游仓库运行 `python tests/contract.py ../biliyt-archiver`。先核对契约摘要，再用 v0.2.2 样本核对 44 个原件、同语言 SRT/VTT、按分 P ID 读取的扩展字段，以及私有库、内部还原库和公开还原库的“开场”检索。公开包另验脱敏与重复恢复。测试仅使用临时目录，不得发布样本。
 
 ### 2026-12-25 全文检索修复验收
 
 从 2026-12-22 r2 公开基线和同日 r2 增量在空目录恢复。SQLite 3.49.1 快速检查、重建事务的 FTS5 自检和 SQLite 3.50.4 独立 FTS5 自检均通过。235,154 条检索文档按稳定标识比对，除去检索标题及正文中的 NUL 后与修复前逐条一致。七个已知异常词项各恢复两条命中，原命中全部保留。15 组内容摘要只有 `search` 变化。
 
 原链 25,489 个文件版本全部保留，新链增加 122 个。逐条核对前一基线的 7,896 条结构化记录，包含两个历史文件中的 670 条主页快照。早期 SQLite 库 221,621 条记录逐字段核对通过。当前 23,516 个对象校验通过，三条发布链共 31 个数据分包的 GitHub 摘要匹配。原站空字幕 1 份，ASR 未覆盖 2 个视频或分 P，润色稿未覆盖 4 个。ASR 和润色稿只核对目录与发布摘要。本次没有发布、替换资产或部署服务器。
+
+### 2026-12-26 上游 v0.2.2 契约验收
+
+使用 2026-12-22 r2 公开基线及增量恢复库的隔离副本，以已修复 FTS 的旧目录库为历史对照。核对 25,611 个文件版本、23,516 个对象、17,379 条结构化记录、221,523 条评论观察及早期 SQLite 的 221,621 条记录。另对 335 个历史主页快照 ID 核对成对文件和统计，带时间的版本均有对应统计记录。没有重写原始文件或历史发布。
+
+直接调用上游 v0.2.2 字幕和 Markdown 解析器复算。1,908 份 SRT 和 271 个专栏版本与新派生文本逐条一致。187 条字幕正文改变，恢复 257 行纯数字文本。271 份原 JSON 正文均保留。2,457 个有效配图版本均有关联。原站字幕 `BV18L4y1E7qs_p2` 仅 34 字节，无有效台词。
+
+12 个历史视频评论包中，659 条原回复带有 oid 和 rtype，旧索引遗漏了 oid。用原回复和上游 BV 转换函数交叉验证了修正。659 个修正后标识均可检索，其中 649 个已存在。合并 649 个重复评论键与 12 个重复评论包键后，FTS 文档由 235,154 条变为 234,493 条。历史观察仍全部保留。
+
+全量测试 241 项通过，archive-v2 专项 28 项通过，上游 44 个样本原件往返通过。上游 main 和本地 v0.2.2 的契约摘要相同。只读检查生产环境时，采集端文档与固定摘要不同，公私库都尚未写入新版标记。本次未在生产部署或发布。

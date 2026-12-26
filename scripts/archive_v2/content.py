@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from html.parser import HTMLParser
+import json
 import re
 import sqlite3
 from typing import Any
 
-from .extract import _dict, _integer, _list, _platform_time, _string
-from .store import ArchiveStore
+from .extract import _dict, _integer, _list, _platform_time, _string, _text, article_id
+from .store import ArchiveStore, canonical_json
 
 
 def _url(value: Any) -> str:
@@ -282,10 +283,70 @@ class _ArticleHTML(HTMLParser):
         return "\n".join(line.strip() for line in lines if line.strip())
 
 
+def markdown_text(md: str) -> str:
+    md = md.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", md)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"^\s*#{1,6}\s+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def refresh_articles(store, db, delivery_id=None):
+    """Resolve Markdown edits within the lifetime of each article JSON version."""
+    touched = set()
+    paths = db.execute("""
+        SELECT DISTINCT f.platform,f.target_id,f.relpath FROM file_versions f
+        JOIN file_seen s ON s.file_version_id=f.id
+        WHERE (? IS NULL OR s.delivery_id=?) AND
+              (f.relpath LIKE '%/article.json' OR f.relpath LIKE '%/article.md')
+    """, (delivery_id, delivery_id))
+    for platform, target, stem in {(p, t, path.rsplit(".", 1)[0]) for p, t, path in paths}:
+        current = markdown = article_key = None
+        versions = {}
+        for row in db.execute("""
+            SELECT f.id,f.sha256,f.role,r.item_key FROM file_versions f
+            LEFT JOIN records r ON r.file_version_id=f.id AND r.kind='article'
+            JOIN file_seen s ON s.file_version_id=f.id JOIN deliveries d ON d.id=s.delivery_id
+            WHERE f.platform=? AND f.target_id=? AND f.relpath IN (?,?)
+            ORDER BY d.sequence,d.id,f.role
+        """, (platform, target, stem + ".json", stem + ".md")):
+            if row["role"] == "json":
+                if current is not None and article_key != row["item_key"]:
+                    markdown = None
+                article_key = row["item_key"]
+                current = row["id"]
+            elif row["role"] == "markdown":
+                markdown = row
+            if current is not None:
+                versions[current] = markdown
+        for version, sidecar in versions.items():
+            record = db.execute("""
+                SELECT id,item_key,payload_json FROM records
+                WHERE file_version_id=? AND kind='article'
+            """, (version,)).fetchone()
+            if not record:
+                continue
+            data = json.loads(record["payload_json"])
+            if data.get("markdown_sha256") == (sidecar and sidecar["sha256"]):
+                continue
+            data["body"] = data.pop("json_body", data["body"])
+            data["body_source"] = data.pop("json_body_source", data["body_source"])
+            data.pop("markdown_sha256", None)
+            text = markdown_text(_text(store, sidecar)) if sidecar else ""
+            if text:
+                data.update(json_body=data["body"], json_body_source=data["body_source"],
+                            body=text, body_source="markdown", markdown_sha256=sidecar["sha256"])
+            db.execute("UPDATE records SET body=?,payload_json=? WHERE id=?",
+                       (data["body"] or data["summary"], canonical_json(data), record["id"]))
+            touched.add((platform, target, "article", record["item_key"]))
+    return touched
+
+
 def extract_article(
     store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row, value: Any
 ) -> str:
-    key = _string(_dict(value).get("cv_id"))
+    key = article_id(_dict(value))
     if not key:
         return ""
     meta = _dict(value.get("meta"))
@@ -293,26 +354,30 @@ def extract_article(
     author = _dict(meta.get("author"))
     stats = _dict(meta.get("stats"))
     images, links = [], []
-    detail = _dict(value.get("opus_detail")) or _dict(view.get("opus"))
     languages = []
-    body = _opus(detail, images, links, languages)
-    html = _ArticleHTML()
-    try:
-        html.feed(
-            _string(value.get("html_text")).strip() or _string(view.get("content"))
-        )
-        html.close()
-    except AssertionError:
-        # HTMLParser rejects malformed marked sections on older Python versions.
-        html = _ArticleHTML()
-    if html.priority or not html.page:
-        images.extend(html.images)
     source = "opus"
-    if not body:
-        body = html.body()
-        source = "html"
-        if body:
-            links.extend(html.links)
+    for detail in (value.get("opus_detail"), view.get("opus")):
+        body = _opus(_dict(detail), images, links, languages)
+        if body.strip():
+            break
+    for fragment in (value.get("html_text"), view.get("content")):
+        if not _string(fragment).strip():
+            continue
+        html = _ArticleHTML()
+        try:
+            html.feed(_string(fragment))
+            html.close()
+        except AssertionError:
+            continue
+        if html.priority or not html.page:
+            images.extend(html.images)
+        if not body.strip():
+            body = html.body()
+            source = "html"
+            if body:
+                links.extend(html.links)
+        if body.strip():
+            break
     summary = _string(meta.get("summary"))
     if not body:
         source = "summary" if summary.strip() else "metadata"

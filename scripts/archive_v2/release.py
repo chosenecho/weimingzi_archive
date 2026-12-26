@@ -1264,6 +1264,15 @@ def store_view(store: ArchiveStore) -> dict[str, dict[str, Any]]:
                 _digest_rows(tuple(row)[:-1] for row in cursor),
             )
         )
+        from .contract import contract_current
+        if contract_current(connection):
+            cursor = connection.execute("""
+                SELECT platform,target_id,item_key,is_pinned,has_up_reply
+                FROM current_comment_flags ORDER BY platform,target_id,item_key
+            """)
+            result["comment_flags"] = dict(
+                zip(("count", "sha256"), _digest_rows(tuple(row) for row in cursor))
+            )
         cursor = connection.execute(
             """
             SELECT target_id,kind,item_key,title,body,source_url,published_at,

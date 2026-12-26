@@ -90,6 +90,34 @@ def _compact_lines(values: Iterable[str]) -> str:
     return "\n".join(result)
 
 
+def video_identity(data):
+    """Resolve a Bilibili comment section without changing the video/part key."""
+    aid = _string(data.get("aid")).strip()
+    if not (aid.isascii() and aid.isdigit() and aid.strip("0")):
+        aid = ""
+    alphabet = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
+    for field in ("bvid", "id", "display_id"):
+        match = re.fullmatch(r"(BV1[A-Za-z0-9]{9})(?:_p[0-9]+)?", _string(data.get(field)))
+        if not match:
+            continue
+        bv = match[1]
+        if not aid:
+            # Same BV digit permutation as biliyt/bilibili/identifiers.py.
+            number = 0
+            try:
+                for i in (9, 7, 5, 6, 4, 8, 3, 10, 11):
+                    number = number * 58 + alphabet.index(bv[i])
+            except ValueError:
+                continue
+            aid = str((number & 2251799813685247) ^ 23442827791579)
+        return aid, bv
+    return aid, ""
+
+
+def article_id(data):
+    return _string(data.get("cv_id") or _dict(data.get("meta")).get("id")).removeprefix("cv")
+
+
 def extract_video(
     store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row, value: Any
 ) -> str:
@@ -100,7 +128,7 @@ def extract_video(
         _string(value.get("id"))
         or _string(value.get("display_id"))
     )
-    if object_type in {"playlist", "multi_video"}:
+    if object_type in {"playlist", "multi_video"} or value.get("entries") is not None:
         if not key:
             return ""
         store.add_record(
@@ -140,7 +168,7 @@ def extract_video(
         "id": key,
         "display_id": _string(value.get("display_id")),
         "bvid": _string(value.get("bvid")),
-        "aid": _string(value.get("aid")),
+        "aid": video_identity(value)[0] if row["platform"] == "bilibili" else _string(value.get("aid")),
         "cid": _string(value.get("cid")),
         "title": _string(value.get("title") or value.get("fulltitle")),
         "description": _string(value.get("description")),
@@ -195,29 +223,25 @@ def _json_role(row: sqlite3.Row) -> str:
 def subtitle_text(text: str, file_format: str) -> str:
     text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     lines: list[str] = []
-    if file_format == "srt":
-        for block in re.split(r"\n\s*\n", text):
-            block_lines = block.splitlines()
-            content = [
-                line
-                for line in block_lines
-                if line.strip()
-                and not line.strip().isdigit()
-                and "-->" not in line
-            ]
-            lines.extend(content)
-    elif file_format == "vtt":
-        for line in text.splitlines():
-            stripped = line.strip()
-            if (
-                not stripped
-                or stripped == "WEBVTT"
-                or stripped.startswith(("NOTE", "STYLE", "REGION"))
-                or "-->" in stripped
-                or stripped.isdigit()
-            ):
+    if file_format in {"srt", "vtt"}:
+        vtt = file_format == "vtt" or text.startswith("WEBVTT")
+        stamp = r"(?:\d{2,}:)?\d{2}:\d{2}[,.]\d{3}"
+        cue = re.compile(rf"{stamp}\s*-->\s*{stamp}")
+        for block in re.split(r"\n[ \t]*\n", text):
+            parts = [line.strip() for line in block.strip().splitlines()]
+            if not parts:
                 continue
-            lines.append(unescape(HTML_TAG.sub("", stripped)))
+            if vtt and parts[0].startswith("WEBVTT"):
+                parts.pop(0)
+                while parts and parts[0].startswith(("Kind:", "Language:", "X-TIMESTAMP-MAP=")):
+                    parts.pop(0)
+            if not parts or (vtt and re.match(r"^(NOTE|STYLE|REGION)(?:\s|$)", parts[0])):
+                continue
+            if len(parts) > 1 and (vtt or parts[0].isdigit()) and cue.match(parts[1]):
+                parts.pop(0)
+            for line in parts:
+                if not cue.match(line):
+                    lines.append(unescape(HTML_TAG.sub("", line)))
     elif file_format in {"ass", "ssa"}:
         in_events = False
         columns = 10
@@ -274,10 +298,6 @@ def _adjacent_carrier(
         JOIN file_seen fs ON fs.file_version_id=fv.id
         JOIN deliveries d ON d.id=fs.delivery_id
         WHERE fv.platform=? AND fv.target_id=? AND fv.relpath=?
-          AND (? != 'video' OR EXISTS (
-            SELECT 1 FROM file_seen same_batch
-            WHERE same_batch.file_version_id=? AND same_batch.delivery_id=d.id
-          ))
           AND d.sequence <= (
             SELECT min(first.sequence) FROM file_seen seen
             JOIN deliveries first ON first.id=seen.delivery_id
@@ -285,7 +305,7 @@ def _adjacent_carrier(
           )
         ORDER BY d.sequence DESC, fv.id DESC LIMIT 1
         """,
-        (row["platform"], row["target_id"], companion.as_posix(), kind, row["id"], row["id"]),
+        (row["platform"], row["target_id"], companion.as_posix(), row["id"]),
     ).fetchone()
     data = _dict(_load_json(store, version)) if version else {}
     if kind == "dynamic":
@@ -298,15 +318,16 @@ def _adjacent_carrier(
             _string(basic.get("comment_id_str")) or key,
         )
     if kind == "article":
-        key = _string(data.get("cv_id"))
+        key = article_id(data)
         return (
             kind, _string(_dict(data.get("meta")).get("title")),
             f"https://www.bilibili.com/read/cv{key}" if key else "", 12, key,
         )
-    # A video-style suffix alone is not enough to override another stated type.
     if not data:
-        return "", "", "", None, ""
-    return kind, _string(data.get("title")), _string(data.get("webpage_url")), 1, _string(data.get("aid"))
+        return "video", "", "", 1, ""
+    aid, bv = video_identity(data)
+    url = _string(data.get("webpage_url")) or (f"https://www.bilibili.com/video/{bv}" if bv else "")
+    return kind, _string(data.get("title")), url, 1, aid
 
 
 def _normal_carrier(value: Any) -> str:
@@ -405,7 +426,9 @@ def extract_comments(
         kind, title, url, adjacent_type, adjacent_oid = _adjacent_carrier(store, connection, row)
         if not carrier_kind and kind:
             carrier_kind = kind
-            inferred["carrier_kind"] = "adjacent-json" if kind == "video" else "path"
+            inferred["carrier_kind"] = (
+                "adjacent-json" if kind == "video" and (url or title or adjacent_oid) else "path"
+            )
         if not carrier_title and title:
             carrier_title = title
             inferred["carrier_title"] = "adjacent-json"
@@ -453,6 +476,20 @@ def extract_comments(
                 existing["root"] = existing["root"] or root
                 existing["parent"] = existing["parent"] or parent
 
+    pinned = {_string(v.get("rpid_str") or v.get("rpid"))
+              for v in _list(bundle.get("pinned")) if isinstance(v, dict)}
+    involved = set()
+    for group, items in groups:
+        for root in items:
+            if not isinstance(root, dict):
+                continue
+            rid = _string(root.get("rpid_str") or root.get("rpid"))
+            parent = _string(root.get("root") or root.get("root_rpid"))
+            if group == "up_replied" or (parent in ("", "0", rid) and up_uid and any(
+                _string(_dict(v.get("member")).get("mid") or v.get("author_mid")) == up_uid
+                for v in [root, *_list(root.get("replies"))] if isinstance(v, dict)
+            )):
+                involved.add(rid)
     inserted = 0
     for rpid, enough in combined.items():
         item = enough["item"]
@@ -467,7 +504,7 @@ def extract_comments(
         if isinstance(payload["_archive_v2"], dict):
             payload["_archive_v2"].update(
                 {
-                    "carrier_kind": carrier_kind or "unknown",
+                    "carrier_kind": carrier_kind,
                     "carrier_title": carrier_title,
                     "source_url": source_url,
                     "up_uid": up_uid,
@@ -478,7 +515,7 @@ def extract_comments(
         if store.add_comment(
             connection,
             row=row,
-            carrier_kind=carrier_kind or "unknown",
+            carrier_kind=carrier_kind,
             rtype=rtype,
             oid=oid,
             rpid=rpid,
@@ -493,6 +530,9 @@ def extract_comments(
             ctime=_integer(item.get("ctime")),
             payload=payload,
             inferred=inferred,
+            is_pinned=rpid in pinned or bool(item.get("is_pinned")),
+            has_up_reply=(rpid in involved or bool(item.get("has_up_reply"))
+                          or bool(_dict(item.get("up_action")).get("reply"))),
         ):
             inserted += 1
     return inserted
@@ -540,6 +580,7 @@ def extract_version(
     platform: str,
     target_id: str,
     target_uid: str | None,
+    strict: bool = False,
 ) -> None:
     """Extract from one immutable version.
 
@@ -596,6 +637,8 @@ def extract_version(
         elif role in {"markdown", "text"}:
             _extract_text_document(store, connection, row)
     except (ArchiveV2Error, OSError, UnicodeError, ValueError, TypeError) as exc:
+        if strict:
+            raise
         # A malformed optional projection must not prevent the original file
         # from being retained. Store the extraction failure on the file.
         try:

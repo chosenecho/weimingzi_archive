@@ -109,6 +109,13 @@ def create_snapshot(
         target.rmdir()
     target.mkdir(parents=True)
     _backup_database(store, target / "catalog.sqlite")
+    object_root = target / "objects"
+    object_root.mkdir()
+    with store.connection() as connection:
+        rows = list(connection.execute("SELECT sha256 FROM blobs ORDER BY sha256"))
+    for row in rows:
+        digest = row["sha256"]
+        _copy_object(store.blob_path(digest), object_root / digest[:2] / digest)
     if reset_release_state:
         # Validate the distribution copy before pinning its checksum. Never
         # rewrite the publisher's catalogue while preparing a baseline.
@@ -126,13 +133,6 @@ def create_snapshot(
                 connection.execute("DELETE FROM applied_releases")
             connection.commit()
             connection.execute("VACUUM")
-    object_root = target / "objects"
-    object_root.mkdir()
-    with store.connection() as connection:
-        rows = list(connection.execute("SELECT sha256 FROM blobs ORDER BY sha256"))
-    for row in rows:
-        digest = row["sha256"]
-        _copy_object(store.blob_path(digest), object_root / digest[:2] / digest)
     stamp = validate_time(created_at) if created_at else utc_now()
     manifest = {
         "format": "weimingzi-archive-v2",

@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any
 
 from .snapshot import sanitize_value
-from .store import ArchiveStore, ArchiveV2Error
+from .store import ArchiveStore, ArchiveV2Error, canonical_json
 
 DEFAULT_PROBES = ("未明子", "马克思", "哲学家", "主体性", "资本主义", "辩证法",
                   "精神分析", "黑格尔", "社会主义", "性的吗")
@@ -45,14 +45,27 @@ def _records(db):
         yield identity, (key, sha256(body.encode()).digest() if body else None)
 
 
-def _comments(db):
+def _comments(db, corrections=None):
     # Use the original file and carrier identity, never local SQLite row IDs.
     for row in db.execute("""
         SELECT f.platform,f.target_id,f.relpath,f.sha256,c.carrier_kind,c.rtype,
                c.oid,c.rpid,c.body,c.root_rpid,c.parent_rpid,c.payload_json
         FROM comments c JOIN file_versions f ON f.id=c.file_version_id
     """):
-        yield sha256(json.dumps(tuple(row), ensure_ascii=False).encode()).digest()
+        digest = sha256(json.dumps(tuple(row), ensure_ascii=False).encode()).digest()
+        if corrections is not None and row[4:7] == ("video", 1, ""):
+            # Early sidecars used the path as a bundle key despite having a
+            # numeric oid and rtype in each raw reply. Permit ONLY this repair.
+            payload = json.loads(row[-1])
+            oid = str(payload.get("oid", ""))
+            inferred = payload.get("_archive_v2", {}).get("inferred", {})
+            if (oid.isascii() and oid.isdigit() and payload.get("rtype") == 1
+                    and "oid" not in inferred and inferred.get("type") == "adjacent-json"):
+                inferred.update(type="comment", oid="comment")
+                expected = (*row[:6], oid, *row[7:-1], canonical_json(payload))
+                corrected = sha256(json.dumps(expected, ensure_ascii=False).encode()).digest()
+                corrections[digest] = (corrected, ("/".join(row[:3]), row[3]), "video:1:" + oid)
+        yield digest
 
 
 def compare_history(db, baseline: Path, deltas: list[Path]) -> dict:
@@ -61,7 +74,8 @@ def compare_history(db, baseline: Path, deltas: list[Path]) -> dict:
         before = _files(old)
         records = dict(_records(old))
         original_count = len(records)
-        comments = Counter(_comments(old))
+        corrections = {}
+        comments = Counter(_comments(old, corrections))
         if len(records) != old.execute("SELECT count(*) FROM records").fetchone()[0]:
             raise ArchiveV2Error("Ambiguous baseline record identities")
     for path in deltas:
@@ -71,10 +85,22 @@ def compare_history(db, baseline: Path, deltas: list[Path]) -> dict:
         before.update((f["path"], f["file_sha256"], f["file_size"])
                       for asset in manifest["assets"] for f in asset["files"])
     after = _files(db)
+    comments.subtract(_comments(db))
+    corrected = 0
+    bundle_keys = {}
+    for old_digest, (new_digest, source, new_key) in corrections.items():
+        if comments[old_digest] > 0 and comments[new_digest] < 0:
+            comments[old_digest] -= 1
+            comments[new_digest] += 1
+            corrected += 1
+            bundle_keys.setdefault(source, set()).add(new_key)
     keys, bodies = Counter(), Counter()
     emptied = 0
     for identity, (key, body) in _records(db):
         previous = records.pop(identity, None)
+        if (previous is None and identity[2] == "comment_bundle"
+                and bundle_keys.get(identity[:2]) == {key}):
+            previous = records.pop((*identity[:3], identity[0].split("/", 2)[2]), None)
         if previous is None:
             continue
         if previous[0] != key:
@@ -82,8 +108,8 @@ def compare_history(db, baseline: Path, deltas: list[Path]) -> dict:
         if previous[1] != body:
             bodies[identity[2]] += 1
             emptied += body is None
-    comments.subtract(_comments(db))
     return dict(previous=len(before), previous_records=original_count, added=len(after - before),
+                corrected_comment_oids=corrected,
                 missing_or_changed_comments=sum((+comments).values()),
                 missing_files=len(before - after), missing_records=len(records),
                 emptied=emptied, changed_keys=dict(keys), changed_bodies=dict(bodies))
@@ -181,6 +207,10 @@ def audit(store: ArchiveStore, *, baseline=None, deltas=(), legacy_db=None,
     report = {"failures": failures}
     with store.connection(read_only=True) as db:
         db.execute("BEGIN")
+        from .contract import contract_current
+        report["contract_current"] = contract_current(db)
+        if not report["contract_current"]:
+            failures.append("contract_upgrade_required")
         checks = [r[0] for r in db.execute("PRAGMA quick_check")]
         report["sqlite"] = checks
         if checks != ["ok"]:
@@ -194,6 +224,11 @@ def audit(store: ArchiveStore, *, baseline=None, deltas=(), legacy_db=None,
             "extract_errors": """SELECT count(*) FROM file_versions
                                 WHERE metadata_json LIKE '%extract_error%'""",
         }
+        if report["contract_current"]:
+            queries["missing_comment_flags"] = """
+                SELECT count(*) FROM comments c LEFT JOIN comment_flags f ON c.id=f.comment_id
+                WHERE f.comment_id IS NULL
+            """
         for name in ("records", "comments"):
             queries[name + "_target"] = f"""
                 SELECT count(*) FROM {name} r JOIN file_versions f ON f.id=r.file_version_id

@@ -33,6 +33,10 @@ TEMPORARY_SUFFIXES = (
     ".ytdl",
     ".tmp",
     ".lock",
+    ".db-journal",
+    ".sqlite-wal",
+    ".sqlite-shm",
+    ".sqlite-journal",
     ".db-wal",
     ".db-shm",
 )
@@ -168,6 +172,8 @@ def classify_file(relpath: str) -> tuple[str, str, str]:
     lowered = name.lower()
     companion = path.parent.parent.name in {"articles", "dynamics"}
     standalone = path.parent.name == "comments"
+    if lowered.endswith(".info.json"):
+        return "video_metadata", "json", ""
     if (lowered.endswith(".comments.json")
             or (companion and lowered == "comments.json")
             or (standalone and path.suffix.lower() == ".json")):
@@ -176,8 +182,6 @@ def classify_file(relpath: str) -> tuple[str, str, str]:
             or (companion and lowered == "comments.md")
             or (standalone and re.fullmatch(r"\d+-.+\.md", lowered))):
         return "comment_markdown", "md", ""
-    if lowered.endswith(".info.json"):
-        return "video_metadata", "json", ""
     if lowered.endswith(".danmaku.xml"):
         return "danmaku", "xml", ""
     suffix = path.suffix.lower()
@@ -187,9 +191,10 @@ def classify_file(relpath: str) -> tuple[str, str, str]:
         language = parts[-1] if len(parts) == 2 else ""
         return "subtitle", suffix[1:], language
     if suffix in IMAGE_SUFFIXES:
-        if "profile/assets" in relpath:
+        if relpath.startswith("profile/assets/"):
             return "profile_image", suffix[1:], ""
-        if "/images/" in f"/{relpath}":
+        if (len(path.parts) == 4 and path.parts[0] in {"articles", "dynamics"}
+                and path.parent.name == "images"):
             return "inline_image", suffix[1:], ""
         return "image", suffix[1:], ""
     if suffix == ".md":
@@ -538,6 +543,9 @@ class ArchiveStore:
                 "INSERT INTO meta(key,value) VALUES('created_at',?)", (utc_now(),)
             )
             cls._mark_search_current(connection)
+            from .contract import mark_current, prepare_flags
+            prepare_flags(connection)
+            mark_current(connection)
             connection.commit()
         return cls(target)
 
@@ -827,9 +835,11 @@ class ArchiveStore:
                 sequence=sequence,
                 observed_at=observed_at,
             )
+            from .content import refresh_articles
+            articles = refresh_articles(self, connection, delivery_id)
             if update_search:
                 self.refresh_delivery_search(
-                    connection, delivery_id, only_missing=sequence < 0
+                    connection, delivery_id, only_missing=sequence < 0, articles=articles
                 )
             connection.commit()
             return {
@@ -957,6 +967,8 @@ class ArchiveStore:
         ctime: int | None,
         payload: Any,
         inferred: dict[str, Any] | None = None,
+        is_pinned: bool = False,
+        has_up_reply: bool = False,
     ) -> bool:
         cursor = connection.execute(
             """
@@ -987,6 +999,9 @@ class ArchiveStore:
                 canonical_json(inferred or {}),
             ),
         )
+        if cursor.rowcount:
+            connection.execute("INSERT INTO comment_flags VALUES (?,?,?)",
+                               (cursor.lastrowid, int(is_pinned), int(has_up_reply)))
         return cursor.rowcount > 0
 
     def put_search_row(
@@ -1069,21 +1084,27 @@ class ArchiveStore:
         db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('search_version','1')")
 
     def _upgrade_search(self, db: sqlite3.Connection, *, force: bool = False) -> bool:
-        if not force and db.execute(
+        from .contract import contract_current, reproject
+        current = contract_current(db)
+        if current and not force and db.execute(
             "SELECT 1 FROM meta WHERE key='search_version' AND value='1'"
         ).fetchone():
             return False
         db.execute("BEGIN IMMEDIATE")
+        if not current:
+            reproject(self, db)
         self.rebuild_search(db)
         db.commit()
         return True
 
     def upgrade_search(self, *, force: bool = False) -> bool:
-        """Upgrade an installed catalogue once, leaving source rows untouched."""
+        """Upgrade derived rows and FTS once, leaving original files untouched."""
         with self.exclusive_lock(), self.connection() as db:
             return self._upgrade_search(db, force=force)
 
     def search_documents(self, connection: sqlite3.Connection) -> list[tuple[str, ...]]:
+        from .contract import ambiguous_keys
+        hidden = ambiguous_keys(connection)
         rows: list[tuple[str, str, str, str, str, str, str, str]] = []
         identities: set[tuple[str, str, str, str]] = set()
         records = connection.execute(
@@ -1147,6 +1168,8 @@ class ArchiveStore:
                 f"{comment['carrier_kind']}:{comment['rtype']}:"
                 f"{comment['oid']}:{comment['rpid']}"
             )
+            if hidden.get((comment["platform"], comment["target_id"], item_key)):
+                continue
             rows.append(
                 (
                     comment["target_id"],
@@ -1186,6 +1209,10 @@ class ArchiveStore:
             if identity in identities:
                 continue
             result_kind = item["kind"]
+            if result_kind == "comment" and hidden.get(
+                (item["platform"], item["target_id"], item["item_key"])
+            ):
+                continue
             rows.append(
                 (
                     item["target_id"],
@@ -1241,6 +1268,7 @@ class ArchiveStore:
         delivery_id: int,
         *,
         only_missing: bool = False,
+        articles=(),
     ) -> None:
         """Refresh only entities whose files or legacy facts were touched."""
 
@@ -1297,6 +1325,7 @@ class ArchiveStore:
                 for key in comment_keys
                 if (key[1], "comment", key[2]) not in existing
             }
+        record_keys.update(articles)
         self.refresh_search_keys(
             connection, record_keys=record_keys, comment_keys=comment_keys
         )
@@ -1376,7 +1405,14 @@ class ArchiveStore:
                     item_key=item_key,
                     values=None,
                 )
-        for platform, target_id, item_key in set(comment_keys):
+        from .contract import ambiguous_keys
+        keys = set(comment_keys)
+        hidden = ambiguous_keys(connection) if keys else {}
+        for platform, target_id, item_key in keys | hidden.keys():
+            if hidden.get((platform, target_id, item_key)):
+                self.put_search_row(connection, target_id=target_id, kind="comment",
+                                    item_key=item_key, values=None)
+                continue
             carrier_kind, rtype, oid, rpid = item_key.split(":", 3)
             comment = connection.execute(
                 """

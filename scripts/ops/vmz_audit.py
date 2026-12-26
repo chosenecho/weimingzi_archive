@@ -16,6 +16,7 @@ if not __package__:
     sys.path.insert(0, "/opt/weimingzi_archive")
 from scripts.archive_v2 import ArchiveStore
 from scripts.archive_v2.audit import audit as audit_store
+from scripts.archive_v2.contract import check_contract, contract_current
 from scripts.archive_v2.publish import INDEX_PATH, load_index
 from scripts.archive_v2.release import CHECKSUM_FILE, RELEASE_MANIFEST, RELEASE_FORMAT
 from scripts.archive_v2.snapshot import PROJECTION_POLICY_VERSION
@@ -108,6 +109,10 @@ def check_stores(report, public, private):
         }
     current = {}
     for name, store in (("public", public), ("private", private)):
+        with store.connection(read_only=True) as db:
+            report[name + "_contract_current"] = contract_current(db)
+            if not report[name + "_contract_current"]:
+                errors.append(name + " contract upgrade required")
         current[name] = {
             (r["platform"], r["target_id"], r["relpath"]): r["sha256"]
             for r in store.current_file_versions()
@@ -437,6 +442,8 @@ def run(report):
 def main(full=False):
     report = {"timestamp": int(time.time()), "full": full, "errors": [], "pending": []}
     try:
+        report["contract"] = check_contract(B, online=True)
+        report["errors"].extend(report["contract"]["errors"])
         run(report)
     except Exception as exc:
         report["errors"].append(

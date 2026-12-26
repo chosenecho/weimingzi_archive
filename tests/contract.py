@@ -15,6 +15,7 @@ from scripts.archive_v2.release import (  # noqa: E402
     ArchiveStore, apply_release, pack_base_release, scan_public_store,
 )
 from scripts.archive_v2.snapshot import build_public_store  # noqa: E402
+from scripts.archive_v2.contract import check_contract  # noqa: E402
 
 UPSTREAM = Path(sys.argv[1]).resolve() if __name__ == "__main__" else None
 
@@ -28,6 +29,7 @@ def upstream(*args):
 
 class Contract(unittest.TestCase):
     def test_roundtrip(self):
+        self.assertEqual(check_contract(UPSTREAM)["errors"], [])
         scratch = Path(__file__).resolve().parents[1] / ".state"
         scratch.mkdir(exist_ok=True)
         with TemporaryDirectory(dir=scratch) as work:

@@ -67,6 +67,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="recognize but omit a file role without reading its bytes",
     )
 
+    contract = commands.add_parser("check-contract", help="compare upstream contract to pinned digest")
+    contract.add_argument("--upstream", required=True, type=Path)
+    contract.add_argument("--online", action="store_true", help="also check upstream main")
+    upgrade = commands.add_parser("upgrade-contract", help="upgrade derived records and FTS once")
+    upgrade.add_argument("store")
     stats = commands.add_parser("stats")
     stats.add_argument("store")
 
@@ -234,6 +239,14 @@ def main(argv: list[str] | None = None) -> int:
                 omit_roles=args.omit_role,
             )
             _print(result)
+        elif args.command == "check-contract":
+            from archive_v2.contract import check_contract
+            result = check_contract(args.upstream, online=args.online)
+            _print(result)
+            return int(bool(result["errors"]))
+        elif args.command == "upgrade-contract":
+            from archive_v2.contract import VERSION
+            _print({"contract": VERSION, "updated": ArchiveStore(args.store).upgrade_search()})
         elif args.command == "stats":
             _print(ArchiveStore(args.store).stats())
         elif args.command == "verify":

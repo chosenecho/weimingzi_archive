@@ -187,6 +187,7 @@ class OpsTests(unittest.TestCase):
     def test_weekly_failure_updates_both_reports_without_exception_text(self):
         with (
             patch.object(audit, "run", side_effect=ValueError("sensitive")),
+            patch.object(audit, "check_contract", return_value={"errors": []}),
             redirect_stdout(StringIO()) as output,
         ):
             self.assertEqual(audit.main(True), 1)
