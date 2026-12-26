@@ -16,6 +16,75 @@ TARGET_ID = "bili_23191782"
 METRICS = ("follower", "following", "archive_views", "likes")
 
 
+def prepare_samples(db):
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS profile_samples(
+            platform TEXT, target_id TEXT, sample_key TEXT, snapshot_id TEXT,
+            fetched_at TEXT, follower INTEGER, following INTEGER, archive_views INTEGER,
+            likes INTEGER, file_version_id INTEGER REFERENCES file_versions(id),
+            PRIMARY KEY(platform,target_id,sample_key)
+        )
+    """)
+
+
+def sample(db, row, value):
+    """Keep named historical samples distinct even when their times coincide."""
+    from .extract import _dict, _integer, _string
+
+    if not isinstance(value, dict):
+        return
+    named = row["relpath"].startswith("profile/snapshots/")
+    identity = _string(value.get("snapshot_id")) if named else ""
+    stamp = _string(value.get("fetched_at"))
+    if (named and not identity) or not stamp or not (value.get("uid") or _dict(value.get("user_info")).get("mid")):
+        return
+    try:
+        validate_time(stamp)
+    except (ArchiveV2Error, ValueError):
+        return
+    relation, stats = _dict(value.get("relation_stat")), _dict(value.get("upstat"))
+    values = [_integer(x) for x in (relation.get("follower"), relation.get("following"),
+                                    _dict(stats.get("archive")).get("view"), stats.get("likes"))]
+    key = "id:" + identity if named else canonical_json([stamp, *values])
+    db.execute("""
+        INSERT INTO profile_samples VALUES(?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(platform,target_id,sample_key) DO UPDATE SET
+            fetched_at=excluded.fetched_at,follower=excluded.follower,following=excluded.following,
+            archive_views=excluded.archive_views,likes=excluded.likes,file_version_id=excluded.file_version_id
+        WHERE julianday(excluded.fetched_at)>julianday(profile_samples.fetched_at)
+    """, (row["platform"], row["target_id"], key, identity or None, stamp, *values, row["id"]))
+
+
+def refresh_fallback(store, db):
+    from .details import extract_profile
+    from .extract import _load_json
+
+    touched = set()
+    for platform, target in db.execute("SELECT DISTINCT platform,target_id FROM profile_samples"):
+        args = (platform, target)
+        old = db.execute("""
+            SELECT item_key,file_version_id FROM records WHERE platform=? AND target_id=?
+            AND kind='profile' AND method='archive-v2/profile-fallback'
+        """, args).fetchone()
+        latest = db.execute("""
+            SELECT f.* FROM profile_samples p JOIN file_versions f ON f.id=p.file_version_id
+            WHERE p.platform=? AND p.target_id=? AND p.snapshot_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM records WHERE platform=p.platform AND target_id=p.target_id
+                AND kind='profile' AND method!='archive-v2/profile-fallback')
+            ORDER BY julianday(p.fetched_at) DESC,p.sample_key DESC LIMIT 1
+        """, args).fetchone()
+        if old and latest and old[1] == latest["id"]:
+            continue
+        if old:
+            db.execute("DELETE FROM records WHERE file_version_id=? AND method='archive-v2/profile-fallback'",
+                       (old[1],))
+            touched.add((*args, "profile", old[0]))
+        if latest:
+            key = extract_profile(store, db, latest, _load_json(store, latest), fallback=True)
+            touched.add((*args, "profile", key))
+    return touched
+
+
 def _observations(value: Any) -> list[dict[str, Any]]:
     """Validate the complete batch before creating a file or any records."""
     if not isinstance(value, list) or not value:

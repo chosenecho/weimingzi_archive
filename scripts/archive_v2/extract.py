@@ -365,8 +365,8 @@ def _walk_comments(
         rpid = _string(value.get("rpid_str")) or _string(value.get("rpid"))
         if not rpid:
             continue
-        root = _string(value.get("root") or value.get("root_rpid"))
-        parent = _string(value.get("parent") or value.get("parent_rpid"))
+        root = _string(value.get("root_str") or value.get("root") or value.get("root_rpid"))
+        parent = _string(value.get("parent_str") or value.get("parent") or value.get("parent_rpid"))
         current_root = root if root and root != "0" else root_rpid or rpid
         current_parent = parent if parent and parent != "0" else parent_rpid
         yield rpid, current_root, current_parent, value, set(labels)
@@ -378,6 +378,11 @@ def _walk_comments(
                 root_rpid=current_root,
                 parent_rpid=rpid,
             )
+
+
+def author_id(item):
+    return _string(item.get("mid_str") or _dict(item.get("member")).get("mid")
+                   or item.get("mid") or item.get("author_mid"))
 
 
 def extract_comments(
@@ -394,7 +399,7 @@ def extract_comments(
     carrier_kind = _normal_carrier(bundle.get("carrier_kind"))
     carrier_title = _string(bundle.get("carrier_title"))
     source_url = _string(bundle.get("source_url"))
-    oid = _string(bundle.get("oid"))
+    oid = _string(bundle.get("oid_str") or bundle.get("oid"))
     rtype = _integer(bundle.get("type", bundle.get("rtype")))
     inferred: dict[str, str] = {}
     path = PurePosixPath(row["relpath"])
@@ -413,8 +418,8 @@ def extract_comments(
             for item in items:
                 if not isinstance(item, dict):
                     continue
-                if not oid and _string(item.get("oid")):
-                    oid = _string(item["oid"])
+                if not oid and _string(item.get("oid_str") or item.get("oid")):
+                    oid = _string(item.get("oid_str") or item.get("oid"))
                     inferred["oid"] = "comment"
                 if rtype is None:
                     rtype = _integer(item.get("type", item.get("rtype")))
@@ -484,9 +489,9 @@ def extract_comments(
             if not isinstance(root, dict):
                 continue
             rid = _string(root.get("rpid_str") or root.get("rpid"))
-            parent = _string(root.get("root") or root.get("root_rpid"))
+            parent = _string(root.get("root_str") or root.get("root") or root.get("root_rpid"))
             if group == "up_replied" or (parent in ("", "0", rid) and up_uid and any(
-                _string(_dict(v.get("member")).get("mid") or v.get("author_mid")) == up_uid
+                author_id(v) == up_uid
                 for v in [root, *_list(root.get("replies"))] if isinstance(v, dict)
             )):
                 involved.add(rid)
@@ -494,7 +499,7 @@ def extract_comments(
     for rpid, enough in combined.items():
         item = enough["item"]
         member = _dict(item.get("member"))
-        author_mid = _string(member.get("mid", item.get("author_mid")))
+        author_mid = author_id(item)
         content = item.get("content")
         message = _string(_dict(content).get("message", item.get("message", item.get("body"))))
         if not message and isinstance(content, str):
@@ -618,6 +623,11 @@ def extract_version(
                 extract_comment_bundle(store, connection, row, value, target_uid=target_uid)
             else:
                 json_role = _json_role(row)
+                if row["relpath"].startswith("profile/snapshots/") or row["relpath"] == "profile/profile.json":
+                    from .profile_history import sample
+                    sample(connection, row, value)
+                    if row["relpath"].startswith("profile/snapshots/"):
+                        return
                 if row["relpath"] == "profile/history/observations.json":
                     from .profile_history import extract_history
 

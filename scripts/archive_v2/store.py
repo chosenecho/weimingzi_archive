@@ -150,6 +150,9 @@ def excluded_reason(relpath: str) -> str | None:
     path = PurePosixPath(relpath)
     lowered = relpath.lower()
     name = path.name.lower()
+    if (path.parts[:2] == (".biliyt", "manifests") and path.suffix == ".json"
+            and not any(part in PRIVATE_DIRECTORIES for part in path.parts[2:-1])):
+        return None
     if any(part.lower() in PRIVATE_DIRECTORIES for part in path.parts[:-1]):
         return "private-or-operational-directory"
     if name in PRIVATE_FILENAMES:
@@ -172,6 +175,8 @@ def classify_file(relpath: str) -> tuple[str, str, str]:
     lowered = name.lower()
     companion = path.parent.parent.name in {"articles", "dynamics"}
     standalone = path.parent.name == "comments"
+    if path.parts[:2] == (".biliyt", "manifests"):
+        return "private_manifest", "json", ""
     if lowered.endswith(".info.json"):
         return "video_metadata", "json", ""
     if (lowered.endswith(".comments.json")
@@ -836,10 +841,12 @@ class ArchiveStore:
                 observed_at=observed_at,
             )
             from .content import refresh_articles
-            articles = refresh_articles(self, connection, delivery_id)
+            extra_records = refresh_articles(self, connection, delivery_id)
+            from .profile_history import refresh_fallback
+            extra_records.update(refresh_fallback(self, connection))
             if update_search:
                 self.refresh_delivery_search(
-                    connection, delivery_id, only_missing=sequence < 0, articles=articles
+                    connection, delivery_id, only_missing=sequence < 0, extra_records=extra_records
                 )
             connection.commit()
             return {
@@ -1103,8 +1110,7 @@ class ArchiveStore:
             return self._upgrade_search(db, force=force)
 
     def search_documents(self, connection: sqlite3.Connection) -> list[tuple[str, ...]]:
-        from .contract import ambiguous_keys
-        hidden = ambiguous_keys(connection)
+        from .comment_search import comment_documents
         rows: list[tuple[str, str, str, str, str, str, str, str]] = []
         identities: set[tuple[str, str, str, str]] = set()
         records = connection.execute(
@@ -1146,45 +1152,7 @@ class ArchiveStore:
                     record["item_key"],
                 )
             )
-        comments = connection.execute(
-            """
-            SELECT * FROM (
-              SELECT c.platform,c.target_id,c.carrier_kind,c.rtype,c.oid,c.rpid,c.body,fv.relpath,
-                ROW_NUMBER() OVER (
-                  PARTITION BY c.platform,c.target_id,c.carrier_kind,
-                               c.rtype,c.oid,c.rpid
-                  ORDER BY max(d.sequence) DESC, max(d.observed_at) DESC, c.id DESC
-                ) AS rank
-              FROM comments c
-              JOIN file_versions fv ON fv.id=c.file_version_id
-              JOIN file_seen fs ON fs.file_version_id=fv.id
-              JOIN deliveries d ON d.id=fs.delivery_id
-              GROUP BY c.id
-            ) WHERE rank=1
-            """
-        )
-        for comment in comments:
-            item_key = (
-                f"{comment['carrier_kind']}:{comment['rtype']}:"
-                f"{comment['oid']}:{comment['rpid']}"
-            )
-            if hidden.get((comment["platform"], comment["target_id"], item_key)):
-                continue
-            rows.append(
-                (
-                    comment["target_id"],
-                    "comment",
-                    item_key,
-                    "",
-                    comment["body"],
-                    "",
-                    "",
-                    comment["relpath"],
-                )
-            )
-            identities.add(
-                (comment["platform"], comment["target_id"], "comment", item_key)
-            )
+        rows.extend(comment_documents(connection))
         legacy = connection.execute(
             """
             SELECT * FROM (
@@ -1195,7 +1163,7 @@ class ArchiveStore:
                   ORDER BY lo.source_id DESC,lo.id DESC
                 ) AS rank
               FROM legacy_observations lo
-              WHERE lo.kind!='profile_snapshot'
+              WHERE lo.kind NOT IN ('profile_snapshot','comment')
             ) WHERE rank=1
             """
         )
@@ -1209,19 +1177,15 @@ class ArchiveStore:
             if identity in identities:
                 continue
             result_kind = item["kind"]
-            if result_kind == "comment" and hidden.get(
-                (item["platform"], item["target_id"], item["item_key"])
-            ):
-                continue
             rows.append(
                 (
                     item["target_id"],
                     result_kind,
                     item["item_key"],
-                    "" if result_kind == "comment" else item["title"],
+                    item["title"],
                     item["body"],
-                    "" if result_kind == "comment" else item["source_url"],
-                    "" if result_kind == "comment" else item["published_at"],
+                    item["source_url"],
+                    item["published_at"],
                     f"legacy-db:{item['source_id']}",
                 )
             )
@@ -1268,7 +1232,7 @@ class ArchiveStore:
         delivery_id: int,
         *,
         only_missing: bool = False,
-        articles=(),
+        extra_records=(),
     ) -> None:
         """Refresh only entities whose files or legacy facts were touched."""
 
@@ -1325,7 +1289,7 @@ class ArchiveStore:
                 for key in comment_keys
                 if (key[1], "comment", key[2]) not in existing
             }
-        record_keys.update(articles)
+        record_keys.update(extra_records)
         self.refresh_search_keys(
             connection, record_keys=record_keys, comment_keys=comment_keys
         )
@@ -1405,84 +1369,10 @@ class ArchiveStore:
                     item_key=item_key,
                     values=None,
                 )
-        from .contract import ambiguous_keys
-        keys = set(comment_keys)
-        hidden = ambiguous_keys(connection) if keys else {}
-        for platform, target_id, item_key in keys | hidden.keys():
-            if hidden.get((platform, target_id, item_key)):
-                self.put_search_row(connection, target_id=target_id, kind="comment",
-                                    item_key=item_key, values=None)
-                continue
-            carrier_kind, rtype, oid, rpid = item_key.split(":", 3)
-            comment = connection.execute(
-                """
-                SELECT c.target_id,c.body,fv.relpath
-                FROM comments c
-                JOIN file_versions fv ON fv.id=c.file_version_id
-                JOIN file_seen fs ON fs.file_version_id=fv.id
-                JOIN deliveries d ON d.id=fs.delivery_id
-                WHERE c.platform=? AND c.target_id=?
-                  AND c.carrier_kind=? AND c.rtype=? AND c.oid=? AND c.rpid=?
-                GROUP BY c.id
-                ORDER BY max(d.sequence) DESC, max(d.observed_at) DESC, c.id DESC
-                LIMIT 1
-                """,
-                (
-                    platform,
-                    target_id,
-                    carrier_kind,
-                    int(rtype),
-                    oid,
-                    rpid,
-                ),
-            ).fetchone()
-            if comment:
-                values = (
-                        comment["target_id"],
-                        "comment",
-                        item_key,
-                        "",
-                        comment["body"],
-                        "",
-                        "",
-                        comment["relpath"],
-                )
-                self.put_search_row(
-                    connection,
-                    target_id=target_id,
-                    kind="comment",
-                    item_key=item_key,
-                    values=values,
-                )
-                continue
-            legacy = connection.execute(
-                """
-                SELECT * FROM legacy_observations
-                WHERE platform=? AND target_id=? AND kind='comment' AND item_key=?
-                ORDER BY source_id DESC,id DESC LIMIT 1
-                """,
-                (platform, target_id, item_key),
-            ).fetchone()
-            if legacy:
-                values = (
-                        legacy["target_id"],
-                        "comment",
-                        legacy["item_key"],
-                        "",
-                        legacy["body"],
-                        "",
-                        "",
-                        f"legacy-db:{legacy['source_id']}",
-                )
-            else:
-                values = None
-            self.put_search_row(
-                connection,
-                target_id=target_id,
-                kind="comment",
-                item_key=item_key,
-                values=values,
-                )
+        if comment_keys:
+            from .comment_search import refresh_comments
+            refresh_comments(self, connection, comment_keys)
+
     def current_file_versions(
         self,
         *,

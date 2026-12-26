@@ -88,6 +88,45 @@ class Contract(unittest.TestCase):
                 self.assertTrue(any(hit["local_path"].endswith(suffix)
                                     for hit in clean.search(query)), query)
 
+    def test_upstream_shapes(self):
+        sample = json.loads((UPSTREAM / "tests/fixtures/archive_shapes.json").read_bytes())
+        with TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / ".state") as work:
+            root = Path(work)
+            store = ArchiveStore.initialize(root / "archive")
+            post = dict(type=1, oid="52", fetched_at="2025-02-01T00:00:00Z")
+            files = {
+                "series.info.json": {"_type": "playlist", "id": "series", "title": "观测系列",
+                                     "aid": 52, "webpage_url": "https://example.invalid/series"},
+                "series.comments.json": dict(post, top=[sample["comment"]]),
+                "dynamics/a/comments.json": dict(post, fetched_at="2025-01-01T00:00:00Z",
+                                                  pinned=[{"rpid": 101, "content": "过期片段"}]),
+                "dynamics/a/dynamic.json": sample["dynamic"],
+                "dynamics/b/dynamic.json": sample["forward"],
+                "articles/a/article.json": sample["article"],
+                "articles/a/article.md": "人工批注\n普通段落",
+                "profile/snapshots/a.json": dict(sample["profile"], snapshot_id="s1"),
+                ".biliyt/manifests/profile/a.json": sample["manifest"],
+            }
+            for name, value in files.items():
+                path = root / "source" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
+            store.ingest_tree(root / "source", platform="bilibili", target_id="bili_23191782",
+                              sequence=1, delivery_key="shapes", observed_at="2026-01-01T00:00:00Z")
+            for term in ("人工批注", "潮汐观测", "检查水位", "观星直播间", "望远镜指南",
+                         "评论图片", "潮位变化图", "测试伙伴", "现场笔记"):
+                self.assertTrue(store.search(term), term)
+            self.assertFalse(store.search("过期片段"))
+            with store.connection(read_only=True) as db:
+                self.assertEqual(tuple(db.execute("SELECT item_key,is_pinned FROM current_comment_flags")
+                                       .fetchone()), ("video:1:52:101", 1))
+                self.assertEqual(db.execute("SELECT count(*) FROM comments").fetchone()[0], 2)
+                self.assertEqual(db.execute("SELECT count(*) FROM records WHERE kind='profile'").fetchone()[0], 1)
+                self.assertEqual(db.execute("SELECT count(*) FROM file_versions WHERE role='private_manifest'")
+                                 .fetchone()[0], 1)
+            public, _ = build_public_store(store, root / "public")
+            self.assertFalse(any(".biliyt/" in r["relpath"] for r in public.current_file_versions()))
+
     def restore(self, root, store, kind):
         package = root / (kind + "-package")
         destination = root / (kind + "-restore")

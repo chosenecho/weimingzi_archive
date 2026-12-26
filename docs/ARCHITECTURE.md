@@ -96,7 +96,7 @@ ASR、polished 从各自基线开始，按发布索引中的父版本和序号�
 
 `archive_v2/audit.py` 只读检查对象、数据库关联、检索文档和实际查询。迁移对照按平台、目标、相对路径、摘要和大小核验文件。记录还比较类型与逐条标识，只有已改用路径键的字幕按来源文件版本匹配。评论按来源文件、载体、回复标识及内容核验。`archive_v2/audit_catalog.py` 负责发布链、跨流覆盖和可选的 GitHub 摘要检查。旧库与旧清单只作为对照输入。
 
-采集文件遵循 [biliyt-archiver v0.2.2 数据契约](https://github.com/chosenecho/biliyt-archiver/blob/ec0b5a34364e8fd2d559f4d088c8063e2b3cd043/DATA_CONTRACT.md)。私有库保留接收范围内的文件字节和未知字段。公开库单独脱敏。播放列表、候选媒体格式和字幕列表不代表文件已下载。音视频与运行状态不进入发布包。
+采集文件遵循 [biliyt-archiver ec8eb00 数据契约](https://github.com/chosenecho/biliyt-archiver/blob/ec8eb0046f9ba138046d5ab3aa2aa03d276a3e8d/DATA_CONTRACT.md)。这是 v0.2.2 之后的主分支提交，报告中用 `v0.2.2+ec8eb00` 标识。上游 SQLite 升到 3，archive 分发格式仍为 2。私有库保留接收范围内的文件字节和未知字段。公开库单独脱敏。播放列表、候选媒体格式和字幕列表不代表文件已下载。音视频与运行状态不进入发布包。
 
 `archive_v2/contract.py` 固定契约文档的版本、提交和换行归一化后的 SHA-256。日、周巡检分别检查采集机工作树的文档、上游 main 的文档和公私库的 `meta.contract_sha256`。任何一项缺失、无法读取或不一致都会报错。文档检查无法发现上游未写入契约的行为变化，跨仓样本测试和历史数据核验仍须执行。
 
@@ -108,4 +108,7 @@ ASR、polished 从各自基线开始，按发布索引中的父版本和序号�
 - `attachments.py` 按完整相对路径区分字幕格式、弹幕和图片。元数据晚到时补关联。动态及专栏配图只关联条目 images 目录下非空的 JPG、JPEG、PNG、WebP、GIF 和 AVIF 文件。
 - `content.py` 按目标、路径与投递顺序关联专栏。Markdown 有正文时优先，并在 payload 保留 `json_body`、`json_body_source` 与 Markdown 摘要。仅交付 Markdown 时可更新现有专栏，不创建新专栏。缺少有效 Markdown 时依次尝试 opus_detail、view.opus、html_text、view.content 和 meta.summary。只有摘要时可检索摘要，正文留空。
 - `details.py` 保存主页、合集、收藏夹和成员。只有一个有效的 season_id 或 series_id 才能确定类型。双有或双缺时按来源文件版本和位置保留原对象。相同的主页与旁置合集数组仅生成一套条目。
-- `comments` 保留每次观察，`comment_flags` 保存各次置顶及 UP 主参与标记。`current_comment_flags` 按平台、目标、载体、类型、oid 和 rpid 汇总历史标记。只有一个明确载体时，检索和标记视图合并相同评论区、相同回复 ID 的空载体历史。多载体歧义保留，旧快照中其余评论仍可检索。历史比对单独统计可由原回复 oid 和 rtype 逐条证明的旧视频评论空 ID 修正，修正后仍须匹配原始回复和其余字段。
+- `comments` 逐次保留观察，`comment_flags` 保存各次置顶及 UP 主参与标记。`current_comment_flags` 按平台、目标、rtype、oid 和 rpid 合并共享评论区。已有载体优先，再比较抓取时间，同一时刻优先视频或专栏。历史标记取并集，未覆盖的旧回复继续保留。展示键仍含代表载体。评论正文保持原消息，检索另纳入图片标记、链接标题、表情、提及和代表载体标题。独立评论包、播放列表和分 P 都能提供上下文。
+- 专栏只在派生文本中补入旧 Markdown 漏掉的 Opus 标题、列表和扩展节点。无法渲染的段落可由 HTML 补足，候选来源包含 `opus_detail.h5_content`。动态解析直播推荐、直播、音乐和附加视频卡片。失效的转发保留转发标记，不把 0 当作原动态标识。
+- `profile_samples` 按目标和快照 ID 保存历史主页统计，普通主页按时间和四项统计识别。当前主页优先，缺失时使用最近的有效历史快照。`profile/history/observations.json` 的时间序列和旧数据库观察继续独立保留。
+- `.biliyt/manifests/` 内的历史 JSON 仅作为私有原件保留，不提取业务记录或恢复进度。公开投影策略 3 移除视频位置、可选个人资料和关系字段。YouTube 格式布局及字幕请求选项留在元数据中。同步报告和状态数据库仍在上游管理。

@@ -1,42 +1,18 @@
 """Pinned upstream contract and transactional refresh of derived catalogue rows."""
 
-import hashlib
-from http.client import HTTPException
 from pathlib import Path
-import urllib.request
 
+from .contract_check import check_sources
 from .store import ArchiveV2Error, _digest_file, classify_file
 
-VERSION = "v0.2.2"
-COMMIT = "ec0b5a34364e8fd2d559f4d088c8063e2b3cd043"
-DIGEST = "fbeb137d1435cb1ce7db23cf11fa41bfdf2ebad2e2df9ad0ced1818c7c821d41"
-URL = "https://raw.githubusercontent.com/chosenecho/biliyt-archiver/main/DATA_CONTRACT.md"
-MAX_BYTES = 2 * 1024 * 1024
-
-
-def _check_document(stream):
-    with stream:
-        raw = stream.read(MAX_BYTES + 1)
-    if not raw or len(raw) > MAX_BYTES:
-        raise ValueError("Invalid contract size")
-    digest = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
-    return {"status": "ok" if digest == DIGEST else "changed", "sha256": digest}
+VERSION = "v0.2.2+ec8eb00"
+COMMIT = "ec8eb0046f9ba138046d5ab3aa2aa03d276a3e8d"
+DIGEST = "718095e672e0cdfefb4fc9f66b33a9525bf3337e81e1424c7e3cd5381e6a77bc"
+PREVIOUS = "fbeb137d1435cb1ce7db23cf11fa41bfdf2ebad2e2df9ad0ced1818c7c821d41"
 
 
 def check_contract(upstream: Path, *, online=False):
-    """Compare each source independently. Never leak file paths or HTTP diagnostics."""
-    sources = {"local": lambda: (upstream / "DATA_CONTRACT.md").open("rb")}
-    if online:
-        sources["main"] = lambda: urllib.request.urlopen(URL, timeout=15)
-    result = {"expected": VERSION, "commit": COMMIT, "sha256": DIGEST, "errors": []}
-    for name, read in sources.items():
-        try:
-            result[name] = _check_document(read())
-        except (OSError, HTTPException, ValueError):
-            result[name] = {"status": "unavailable"}
-        if result[name]["status"] != "ok":
-            result["errors"].append("contract " + name + " " + result[name]["status"])
-    return result
+    return check_sources(upstream, online=online, expected=DIGEST, version=VERSION, commit=COMMIT)
 
 
 def contract_current(db):
@@ -50,66 +26,46 @@ def mark_current(db):
 
 
 def prepare_flags(db):
+    from .profile_history import prepare_samples
+    prepare_samples(db)
     db.execute("""
         CREATE TABLE IF NOT EXISTS comment_flags (
             comment_id INTEGER PRIMARY KEY REFERENCES comments(id) ON DELETE CASCADE,
             is_pinned INTEGER NOT NULL, has_up_reply INTEGER NOT NULL
         )
     """)
+    db.execute("DROP VIEW IF EXISTS current_comment_flags")
     db.execute("""
-        CREATE VIEW IF NOT EXISTS current_comment_flags AS
+        CREATE VIEW current_comment_flags AS
         WITH facts AS (
-            SELECT platform,target_id,carrier_kind AS carrier,
-                   rtype||':'||oid||':'||rpid AS section_key,is_pinned,has_up_reply
+            SELECT c.platform,c.target_id,c.carrier_kind AS carrier,
+                   c.rtype||':'||c.oid||':'||c.rpid AS section_key,
+                   f.is_pinned,f.has_up_reply,b.published_at AS fetched,
+                   max(d.sequence) AS seq, c.id AS observation,0 AS legacy
             FROM comments c JOIN comment_flags f ON f.comment_id=c.id
+            JOIN file_seen s ON s.file_version_id=c.file_version_id
+            JOIN deliveries d ON d.id=s.delivery_id
+            LEFT JOIN records b ON b.file_version_id=c.file_version_id AND b.kind='comment_bundle'
+            GROUP BY c.id
             UNION ALL
             SELECT platform,target_id,substr(item_key,1,instr(item_key,':')-1),
                    substr(item_key,instr(item_key,':')+1),
                    coalesce(json_extract(payload_json,'$.is_pinned'),0),
-                   coalesce(json_extract(payload_json,'$.has_up_reply'),0)
+                   coalesce(json_extract(payload_json,'$.has_up_reply'),0),
+                   json_extract(payload_json,'$.fetched_at'),source_id,id,1
             FROM legacy_observations WHERE kind='comment'
-        ), resolved AS (
-            SELECT platform,target_id,section_key,min(carrier) AS carrier
-            FROM facts WHERE carrier NOT IN ('','unknown')
-            GROUP BY platform,target_id,section_key HAVING count(DISTINCT carrier)=1
+        ), ranked AS (
+            SELECT platform,target_id,carrier||':'||section_key AS item_key,observation,legacy,
+                   max(is_pinned) OVER identity AS is_pinned,
+                   max(has_up_reply) OVER identity AS has_up_reply,
+                   row_number() OVER (identity ORDER BY carrier NOT IN ('','unknown') DESC,
+                       julianday(fetched) DESC,carrier IN ('video','article') DESC,
+                       legacy,seq DESC,observation DESC) AS priority
+            FROM facts WINDOW identity AS (PARTITION BY platform,target_id,section_key)
         )
-        SELECT platform,target_id,
-               (CASE WHEN f.carrier IN ('','unknown') THEN coalesce(r.carrier,f.carrier)
-                     ELSE f.carrier END)||':'||section_key AS item_key,
-               max(is_pinned) AS is_pinned,max(has_up_reply) AS has_up_reply
-        FROM facts f LEFT JOIN resolved r USING(platform,target_id,section_key)
-        GROUP BY platform,target_id,item_key
+        SELECT platform,target_id,item_key,is_pinned,has_up_reply,observation,legacy
+        FROM ranked WHERE priority=1
     """)
-
-
-def ambiguous_keys(db):
-    """Map untyped history keys to whether a unique explicit carrier supersedes them."""
-    result = {}
-    for platform, target in db.execute("SELECT platform,target_id FROM targets"):
-        keys = [r[0] for r in db.execute("""
-            SELECT carrier_kind||':'||rtype||':'||oid||':'||rpid FROM comments
-            WHERE platform=? AND target_id=? AND carrier_kind IN ('','unknown')
-        """, (platform, target))]
-        for prefix in (":*", "unknown:*"):
-            keys.extend(r[0] for r in db.execute("""
-                SELECT item_key FROM legacy_observations
-                WHERE platform=? AND target_id=? AND kind='comment' AND item_key GLOB ?
-            """, (platform, target, prefix)))
-        if not keys:
-            continue
-        candidates = {key.partition(":")[2]: set() for key in keys}
-        for carrier, section in db.execute("""
-            SELECT carrier_kind,rtype||':'||oid||':'||rpid FROM comments
-            WHERE platform=? AND target_id=?
-            UNION ALL
-            SELECT substr(item_key,1,instr(item_key,':')-1),substr(item_key,instr(item_key,':')+1)
-            FROM legacy_observations WHERE platform=? AND target_id=? AND kind='comment'
-        """, (platform, target, platform, target)):
-            if carrier not in ("", "unknown") and section in candidates:
-                candidates[section].add(carrier)
-        for key in keys:
-            result[platform, target, key] = len(candidates[key.partition(":")[2]]) == 1
-    return result
 
 
 def reproject(store, db):
@@ -117,13 +73,14 @@ def reproject(store, db):
     from .content import refresh_articles
     from .extract import extract_version
 
-    if db.execute("SELECT 1 FROM meta WHERE key='contract_sha256'").fetchone():
+    if db.execute("SELECT 1 FROM meta WHERE key='contract_sha256' AND value<>?", (PREVIOUS,)).fetchone():
         raise ArchiveV2Error("Unrecognized catalogue contract. Check the archive version.")
     prepare_flags(db)
     rows = db.execute("""
         SELECT f.*,t.platform_uid FROM file_versions f JOIN targets t USING(platform,target_id)
         WHERE role IN ('video_metadata','comments','inline_image','profile_image','image')
            OR (role='subtitle' AND format IN ('srt','vtt'))
+           OR relpath LIKE '%/dynamic.json' OR relpath GLOB 'profile/snapshots/*.json'
            OR relpath LIKE '%/article.json' OR relpath LIKE '%/article.md'
            OR relpath IN ('profile/profile.json','profile/collections.json')
         ORDER BY CASE WHEN role IN ('video_metadata','json') THEN 0 ELSE 1 END,f.id
@@ -174,4 +131,6 @@ def reproject(store, db):
             if not new or (body and not new[0]):
                 raise ArchiveV2Error(f"Missing historical {kind} during contract upgrade")
     refresh_articles(store, db)
+    from .profile_history import refresh_fallback
+    refresh_fallback(store, db)
     mark_current(db)

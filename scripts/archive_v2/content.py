@@ -60,12 +60,21 @@ def _dynamic_part(value: dict) -> dict:
     images = _pictures(opus.get("pics"))
     images.extend(_pictures(_dict(major.get("draw")).get("items"), "src"))
     cards = []
-    for kind in ("archive", "article", "common"):
-        card = _dict(major.get(kind))
+    live = _dict(major.get("live_rcmd")).get("content")
+    if isinstance(live, str):
+        try:
+            live = json.loads(live)
+        except ValueError:
+            live = {}
+    sources = {k: major.get(k) for k in ("archive", "article", "common", "live", "music")}
+    sources["live_rcmd"] = _dict(live).get("live_play_info")
+    sources["ugc"] = _dict(dynamic.get("additional")).get("ugc")
+    for kind, raw in sources.items():
+        card = _dict(raw)
         if not card:
             continue
         bvid = _string(card.get("bvid"))
-        url = _url(card.get("jump_url"))
+        url = _url(card.get("jump_url") or card.get("link"))
         if not url and kind == "archive" and bvid:
             url = f"https://www.bilibili.com/video/{bvid}"
         if url:
@@ -88,7 +97,9 @@ def _dynamic_part(value: dict) -> dict:
     tips = _string(_dict(major.get("none")).get("tips"))
     chunks.append(tips)
     return {
-        "id_str": _string(value.get("id_str")),
+        "id_str": "" if value.get("type") == "DYNAMIC_TYPE_NONE" or
+                  _string(value.get("id_str")) == "0" else _string(value.get("id_str")),
+        "visible": value.get("visible"),
         "type": _string(value.get("type")),
         "author": _string(author.get("name")),
         "author_mid": _string(author.get("mid")),
@@ -135,6 +146,7 @@ def extract_dynamic(
             "comment_oid": _string(basic.get("comment_id_str")) or key,
             "comment_type": _integer(basic.get("comment_type")) or 17,
             "has_original": bool(originals),
+            "is_forward": bool(originals) or value.get("type") == "DYNAMIC_TYPE_FORWARD",
             "original": originals[0] if originals else None,
             "forwarded_ancestors": originals[1:],
             "image_urls": _urls(images),
@@ -170,7 +182,21 @@ def _nodes(items: Any, links: list[str]) -> str:
     return "".join(chunks)
 
 
-def _opus(detail: dict, images: list, links: list[str], languages: list[str]) -> str:
+def _supplement_node(node):
+    word = _dict(node.get("word"))
+    text = _string(word.get("words")).replace("\r\n", "\n").replace("\r", "")
+    if text:
+        for name, marker in (("bold", "**"), ("italic", "*"), ("strikethrough", "~~")):
+            if _dict(word.get("style")).get(name):
+                text = marker + text + marker
+        return text
+    if formula := _string(_dict(node.get("formula")).get("latex_content")).strip():
+        return "$" + formula + "$"
+    return _nodes([node], [])
+
+
+def _opus(detail: dict, images: list, links: list[str], languages: list[str],
+          supplements: list[str], incomplete: list[bool]) -> str:
     paragraphs = _dict(detail.get("content")).get("paragraphs")
     if not isinstance(paragraphs, list):
         paragraphs = []
@@ -189,8 +215,26 @@ def _opus(detail: dict, images: list, links: list[str], languages: list[str]) ->
     for item in paragraphs:
         para = _dict(item)
         text = para.get("text")
-        if text:
-            lines.append(_nodes(_dict(text).get("nodes"), links) or _string(text))
+        nodes = _list(_dict(text).get("nodes"))
+        rendered = _nodes(nodes, links) or _string(text)
+        extra = "".join(_supplement_node(_dict(n)) for n in nodes).strip()
+        known = (1, 2, 3, 4, 5, 6, 7, "PARA_TYPE_TEXT", "PARA_TYPE_PIC", "PARA_TYPE_LINE",
+                 "PARA_TYPE_QUOTE", "PARA_TYPE_LIST", "PARA_TYPE_LINK_CARD", "PARA_TYPE_CODE")
+        if (not extra and para.get("para_type") not in known) or any(
+            isinstance(node, dict) and not isinstance(node.get("word"), dict)
+            and not _supplement_node(node).strip() for node in nodes
+        ):
+            incomplete.append(True)
+        if rendered:
+            fmt = _dict(para.get("format"))
+            listing_format = _dict(fmt.get("list_format"))
+            if listing_format:
+                order = _integer(listing_format.get("order"))
+                level = max(1, min(16, _integer(listing_format.get("level")) or 1))
+                rendered = "  " * (level - 1) + (f"{order}. " if order else "- ") + rendered
+            lines.append(rendered)
+            if para.get("para_type") not in (1, 4, "PARA_TYPE_TEXT", "PARA_TYPE_QUOTE"):
+                supplements.append(markdown_text(extra))
         images.extend(_pictures(_dict(para.get("pic")).get("pics")))
         listing = _dict(para.get("list"))
         for index, entry in enumerate(_list(listing.get("items")), 1):
@@ -292,6 +336,14 @@ def markdown_text(md: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
+def _complete(text, additions):
+    for line in additions:
+        plain = line.strip()
+        if plain and plain not in text:
+            text = (text + "\n" + line).strip()
+    return text
+
+
 def refresh_articles(store, db, delivery_id=None):
     """Resolve Markdown edits within the lifetime of each article JSON version."""
     touched = set()
@@ -335,6 +387,7 @@ def refresh_articles(store, db, delivery_id=None):
             data.pop("markdown_sha256", None)
             text = markdown_text(_text(store, sidecar)) if sidecar else ""
             if text:
+                text = _complete(text, data.get("supplements", []))
                 data.update(json_body=data["body"], json_body_source=data["body_source"],
                             body=text, body_source="markdown", markdown_sha256=sidecar["sha256"])
             db.execute("UPDATE records SET body=?,payload_json=? WHERE id=?",
@@ -357,10 +410,12 @@ def extract_article(
     languages = []
     source = "opus"
     for detail in (value.get("opus_detail"), view.get("opus")):
-        body = _opus(_dict(detail), images, links, languages)
+        supplements, incomplete = [], []
+        body = _opus(_dict(detail), images, links, languages, supplements, incomplete)
         if body.strip():
             break
-    for fragment in (value.get("html_text"), view.get("content")):
+    for fragment in (value.get("html_text"), view.get("content"),
+                     _dict(value.get("opus_detail")).get("h5_content")):
         if not _string(fragment).strip():
             continue
         html = _ArticleHTML()
@@ -371,12 +426,17 @@ def extract_article(
             continue
         if html.priority or not html.page:
             images.extend(html.images)
+        if incomplete and html.body():
+            extras = html.body().splitlines()
+            supplements.extend(extras)
+            if body.strip():
+                body = _complete(body, extras)
         if not body.strip():
             body = html.body()
             source = "html"
             if body:
                 links.extend(html.links)
-        if body.strip():
+        if body.strip() and (not incomplete or html.body()):
             break
     summary = _string(meta.get("summary"))
     if not body:
@@ -388,6 +448,7 @@ def extract_article(
         "cv_id": key,
         "opus_id": _string(
             value.get("opus_id")
+            or _dict(value.get("opus_detail")).get("opus_id")
             or meta.get("dyn_id_str")
             or meta.get("opus_id")
             or view.get("dyn_id_str")
@@ -402,6 +463,7 @@ def extract_article(
         "summary": summary,
         "body": body,
         "body_source": source,
+        "supplements": supplements,
         "code_languages": languages,
         "cover_urls": covers,
         "image_urls": _urls(images + covers),

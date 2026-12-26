@@ -22,7 +22,7 @@ from .store import ArchiveStore
 
 
 def extract_profile(
-    store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row, value: Any
+    store: ArchiveStore, connection: sqlite3.Connection, row: sqlite3.Row, value: Any, *, fallback=False
 ) -> str:
     if not isinstance(value, dict):
         return ""
@@ -66,9 +66,9 @@ def extract_profile(
         source_url=f"https://space.bilibili.com/{key}",
         published_at=payload["fetched_at"],
         payload=payload,
-        method="archive-v2/profile-json",
+        method="archive-v2/profile-fallback" if fallback else "archive-v2/profile-json",
     )
-    if collections and collections != sidecar:
+    if not fallback and collections and collections != sidecar:
         _collection_items(store, connection, row, collections)
     return key
 
@@ -231,7 +231,7 @@ def extract_comment_bundle(store, connection, row, value, *, target_uid):
         kind = _normal_carrier(bundle.get("carrier_kind"))
         title = _string(bundle.get("carrier_title"))
         url = _string(bundle.get("source_url"))
-        oid = _string(bundle.get("oid"))
+        oid = _string(bundle.get("oid_str") or bundle.get("oid"))
         rtype = _integer(bundle.get("type", bundle.get("rtype")))
         inferred = {}
         path = PurePosixPath(row["relpath"])

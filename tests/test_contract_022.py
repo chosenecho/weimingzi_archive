@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stdout
 from io import BytesIO, StringIO
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -9,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.archive_v2 import ArchiveStore, ArchiveV2Error
-from scripts.archive_v2 import contract
+from scripts.archive_v2 import contract, contract_check
 from scripts.archive_v2.audit import compare_history
 from scripts.archive_v2.content import markdown_text
 from scripts.archive_v2.store import canonical_json
@@ -154,8 +155,8 @@ class ContractTests(unittest.TestCase):
         self.store.upgrade_search(force=True)
         self.assertFalse(self.store.search("旧评论"))
         self.deliver({"comments/77-55.json": dict(bundle, carrier_kind="video")})
-        self.assertEqual(len(self.store.search("旧评论")), 1)
-        self.assertEqual(len(self.store.search("新评论")), 2)
+        self.assertFalse(self.store.search("旧评论"))
+        self.assertEqual(len(self.store.search("新评论")), 1)
 
     def test_upgrade_atomic_and_idempotent(self):
         self.deliver({"v.srt": "1\n00:01,000 --> 00:02,000\n2026\n"})
@@ -176,7 +177,7 @@ class ContractTests(unittest.TestCase):
     def test_contract_change_and_network_failure(self):
         doc = self.root / "DATA_CONTRACT.md"
         doc.write_bytes(b"test\r\n")
-        with patch.object(contract, "DIGEST", contract.hashlib.sha256(b"test\n").hexdigest()), \
+        with patch.object(contract, "DIGEST", hashlib.sha256(b"test\n").hexdigest()), \
                 patch("urllib.request.urlopen", return_value=BytesIO(b"changed")):
             result = contract.check_contract(self.root, online=True)
             self.assertEqual(result["errors"], ["contract main changed"])
@@ -184,6 +185,63 @@ class ContractTests(unittest.TestCase):
             result = contract.check_contract(self.root, online=True)
             self.assertEqual(result["errors"], ["contract local changed", "contract main unavailable"])
             self.assertNotIn("sensitive", str(result))
+
+    def test_github_api_and_raw_fallback(self):
+        with patch("urllib.request.urlopen", side_effect=[OSError(), BytesIO(b"contract")]) as read:
+            self.assertEqual(contract_check._remote_document(contract.DIGEST)["source"], "raw")
+            self.assertEqual(read.call_args_list[0].args[0].full_url, contract_check.API)
+        with patch("urllib.request.urlopen", return_value=BytesIO(b"changed")) as read:
+            self.assertEqual(contract_check._remote_document(contract.DIGEST)["status"], "changed")
+            read.assert_called_once()
+
+    def test_private_manifests_and_shared_threads(self):
+        from scripts.archive_v2.snapshot import create_snapshot
+        post = dict(type=1, oid="52", fetched_at="2025-02-01T00:00:00Z")
+        self.deliver({".biliyt/manifests/legacy.comments.json": dict(post, top=[{"rpid": 4}]),
+                      "series.comments.json": dict(post, top=[{"rpid": 1, "content": "视频原话"}]),
+                      "dynamics/a/comments.json": dict(post, top=[{"rpid": 1, "content": "动态内容"}]),
+                      "comments/17-52.json": dict(post, type=17, top=[{"rpid": 1, "content": "另一话题"}])})
+        with self.assertRaises(ArchiveV2Error):
+            create_snapshot(self.store, self.root / "unsafe", kind="public")
+        self.assertEqual(self.rows("SELECT count(*) FROM comments"), [(3,)])
+        self.assertTrue(self.store.search("视频原话"))
+        self.assertFalse(self.store.search("动态内容"))
+        self.deliver({"dynamics/a/comments.json": dict(post, fetched_at="2025-02-02T00:00:00Z",
+                                                       top=[{"rpid": 1, "content": "动态更新"}])})
+        self.assertFalse(self.store.search("视频原话"))
+        self.assertTrue(self.store.search("动态更新"))
+        self.assertTrue(self.store.search("另一话题"))
+        self.store.upgrade_search(force=True)
+        self.assertEqual(self.rows("SELECT count(*) FROM search_keys WHERE kind='comment'"), [(2,)])
+
+    def test_profile_history_fallback_and_current(self):
+        from scripts.archive_v2.snapshot import build_public_store
+        a = dict(uid=42, user_info={"name": "旧名称", "birthday": "private-date"},
+                 fetched_at="2025-01-01T00:00:00Z", snapshot_id="a")
+        b = dict(a, fetched_at="2025-01-02T00:00:00Z", snapshot_id="b")
+        self.deliver({"profile/snapshots/b.json": b, "profile/snapshots/a.json": a})
+        self.assertEqual(self.rows("SELECT published_at FROM records WHERE kind='profile'"),
+                         [(b["fetched_at"],)])
+        self.deliver({"profile/profile.json": dict(a, user_info={"name": "新名称"})})
+        self.assertEqual(self.rows("SELECT title FROM records WHERE kind='profile'"), [("新名称",)])
+        self.assertEqual(self.rows("SELECT count(*) FROM profile_samples"), [(3,)])
+        public, _ = build_public_store(self.store, self.root / "public")
+        for row in public.current_file_versions():
+            self.assertNotIn(b"private-date", public.blob_path(row["sha256"]).read_bytes())
+
+    def test_partial_opus_and_string_reply_ids(self):
+        self.deliver({"articles/a/article.json": {"cv_id": 2, "opus_detail": {
+            "opus_id": 9007199254740993, "content": {"paragraphs": [
+                {"para_type": 9, "text": {"nodes": [{"node_type": 90}]}},
+                {"para_type": 1, "text": {"nodes": [{"text": "普通段落"}]}}]},
+            "h5_content": "<h2>潮汐观测</h2><p>普通段落</p>"}},
+            "comments/14-12.json": {"top": [{"rpid": 1, "replies": [
+                {"rpid_str": "2", "mid_str": "42", "root_str": "1", "parent_str": "3"}]}]}})
+        self.assertTrue(self.store.search("潮汐观测"))
+        self.assertEqual(self.rows("SELECT root_rpid,parent_rpid,is_up FROM comments WHERE rpid='2'"),
+                         [("1", "3", 1)])
+        self.assertEqual(self.rows("SELECT has_up_reply FROM current_comment_flags ORDER BY item_key"),
+                         [(1,), (0,)])
 
     def test_both_schedules_fail_on_drift_and_continue_other_checks(self):
         for full in (False, True):

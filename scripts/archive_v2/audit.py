@@ -247,10 +247,15 @@ def audit(store: ArchiveStore, *, baseline=None, deltas=(), legacy_db=None,
         report["objects"] = store.verify_objects()
         if report["objects"]["failures"]:
             failures.append("objects")
-        search = check_search(store, db, probes)
-        report["search"] = search
-        if any(v for k, v in search.items() if k not in ("rows", "probes")):
-            failures.append("search")
+        if report["contract_current"]:
+            search = check_search(store, db, probes)
+            report["search"] = search
+            if any(v for k, v in search.items() if k not in ("rows", "probes")):
+                failures.append("search")
+        else:
+            # The previous schema may lack the winner view used by current search.
+            report["search"] = {"rows": db.execute("SELECT count(*) FROM search_keys").fetchone()[0],
+                                "skipped": "contract_upgrade_required"}
         if baseline:
             history = compare_history(db, baseline, deltas)
             report["history"] = history

@@ -425,6 +425,8 @@ def pack_delta_release(
         files: list[tuple[Path, str]] = []
         for operation in operations:
             for item in operation["files"]:
+                if item["relpath"].lower().startswith(".biliyt/"):
+                    raise ArchiveV2Error("Private collection manifests cannot enter public deltas")
                 source = (
                     delta_root
                     / operation["platform"]
@@ -1266,6 +1268,14 @@ def store_view(store: ArchiveStore) -> dict[str, dict[str, Any]]:
         )
         from .contract import contract_current
         if contract_current(connection):
+            samples = connection.execute("""
+                SELECT platform,target_id,sample_key,snapshot_id,fetched_at,
+                       follower,following,archive_views,likes
+                FROM profile_samples ORDER BY platform,target_id,sample_key
+            """)
+            result["profile_samples"] = dict(
+                zip(("count", "sha256"), _digest_rows(tuple(row) for row in samples))
+            )
             cursor = connection.execute("""
                 SELECT platform,target_id,item_key,is_pinned,has_up_reply
                 FROM current_comment_flags ORDER BY platform,target_id,item_key

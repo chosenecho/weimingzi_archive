@@ -16,7 +16,11 @@ if not __package__:
     sys.path.insert(0, "/opt/weimingzi_archive")
 from scripts.archive_v2 import ArchiveStore
 from scripts.archive_v2.audit import audit as audit_store
-from scripts.archive_v2.contract import check_contract, contract_current
+from scripts.archive_v2.contract import COMMIT, DIGEST, VERSION, contract_current
+if not __package__ and Path(__file__).with_name("contract_check.py").is_file():
+    from contract_check import check_sources
+else:
+    from scripts.archive_v2.contract_check import check_sources
 from scripts.archive_v2.publish import INDEX_PATH, load_index
 from scripts.archive_v2.release import CHECKSUM_FILE, RELEASE_MANIFEST, RELEASE_FORMAT
 from scripts.archive_v2.snapshot import PROJECTION_POLICY_VERSION
@@ -31,6 +35,10 @@ BASE = Path("/opt/vmz-ops")
 UID = 23191782
 G = f"bili_{UID}"
 TARGETS = {("bilibili", G), ("youtube", "yt_wujixuanshi")}
+
+
+def check_contract(upstream, *, online):
+    return check_sources(upstream, online=online, expected=DIGEST, version=VERSION, commit=COMMIT)
 
 
 def timestamp(value):

@@ -27,7 +27,7 @@ from .store import (
 
 
 MANIFEST_NAME = "ARCHIVE-V2.json"
-PROJECTION_POLICY_VERSION = 2
+PROJECTION_POLICY_VERSION = 3
 SENSITIVE_KEY = re.compile(
     r"(cookie|authorization|proxy_authorization|password|passwd|"
     r"access[_-]?token|refresh[_-]?token|api[_-]?key|secret|credential|"
@@ -102,6 +102,11 @@ def create_snapshot(
     immutable, so hard links are safe when the destination is local.
     """
 
+    if kind == "public":
+        with store.connection(read_only=True) as db:
+            if db.execute("SELECT 1 FROM file_versions WHERE role='private_manifest' "
+                          "OR relpath LIKE '.biliyt/%' LIMIT 1").fetchone():
+                raise ArchiveV2Error("Private collection manifests cannot enter public snapshots")
     target = Path(destination).resolve()
     if target.exists():
         if not target.is_dir() or any(target.iterdir()):
@@ -324,7 +329,7 @@ def sanitize_value(value: Any) -> Any:
     return value
 
 
-def _sanitized_bytes(role: str, file_format: str, raw: bytes) -> bytes | None:
+def _sanitized_bytes(role: str, file_format: str, raw: bytes, relpath="") -> bytes | None:
     if role not in PUBLIC_TEXT_ROLES:
         return None
     if role in {"video_metadata", "comments", "json"}:
@@ -332,6 +337,18 @@ def _sanitized_bytes(role: str, file_format: str, raw: bytes) -> bytes | None:
             value = json.loads(raw.decode("utf-8-sig"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             return None
+        if isinstance(value, dict):
+            if role == "video_metadata":
+                value.pop("location", None)
+            if relpath == "profile/profile.json" or relpath.startswith("profile/snapshots/"):
+                for group, fields in (
+                    ("user_info", "sex birthday official vip live_room school profession tags "
+                     "fans_medal pendant nameplate sys_notice"),
+                    ("relation_stat", "whisper black"), ("upstat", "article"),
+                ):
+                    if isinstance(value.get(group), dict):
+                        for field in fields.split():
+                            value[group].pop(field, None)
         return (
             json.dumps(sanitize_value(value), ensure_ascii=False, indent=2) + "\n"
         ).encode("utf-8")
@@ -423,7 +440,7 @@ def build_public_store(
                     projected = raw
                 else:
                     projected = _sanitized_bytes(
-                        version["role"], version["format"], raw
+                        version["role"], version["format"], raw, version["relpath"]
                     )
                 if projected is None:
                     reason = (
@@ -592,7 +609,7 @@ def update_public_store(
                     )
                 else:
                     projected = _sanitized_bytes(
-                        version["role"], version["format"], raw
+                        version["role"], version["format"], raw, version["relpath"]
                     )
                 if projected is None:
                     mappings.append(
