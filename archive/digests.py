@@ -76,7 +76,14 @@ def pin(path, value):
         write(path, value)
 
 
-def prepare(root, work, tag, expected=None):
+def _accept(stage, key):
+    # Independent ledgers avoid sharing counters and preserve stable merge order.
+    item = ingest.Intake(stage.root, stage.work)
+    item.accept(key, True)
+    return item
+
+
+def prepare(root, work, tag, expected=None, jobs=4):
     require(tag.startswith("archive-base-"), "只接受基线标签")
     m.tag_order(tag)
     m.disjoint(root, work)
@@ -95,11 +102,19 @@ def prepare(root, work, tag, expected=None):
     copies = direct(work / "copies")
     copies.mkdir(exist_ok=True)
     stage = ingest.Intake(root, copies)
-    for i, key in enumerate(sorted(states)):
-        if i % 1000 == 0:
-            print("intake", i, flush=True)
-            capacity(work, 128 << 20)
-        stage.accept(key, True)
+    keys = sorted(states)
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for i in range(0, len(keys), 256):
+            if i % 1024 == 0:
+                capacity(work, 256 << 20)
+            for item in pool.map(lambda k: _accept(stage, k), keys[i:i + 256]):
+                stage.files.update(item.files)
+                stage.sources.update(item.sources)
+                stage.originals.update(item.originals)
+                stage.decisions.update(item.decisions)
+                stage.deferred += item.deferred
+                stage.scanned += item.scanned
+            print("intake", stage.scanned, flush=True)
     stage.associate()
     require(not stage.blocked and all(v[0] in ("original", "redacted", "temporary")
             for v in stage.decisions.values()), "接收存在待处理或排除项")

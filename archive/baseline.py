@@ -66,7 +66,7 @@ def run(args):
         if not (work / "input.json").exists():
             require(shutil.disk_usage(work).free >= d.LIMIT + d.RESERVE, "启动时需要至少 36 GiB 可用空间")
             require({p.name for p in work.iterdir()} == {"owner.lock"}, "请使用空工作目录")
-        stage, states, plan, stamp = d.prepare(root, work, args.tag, expected)
+        stage, states, plan, stamp = d.prepare(root, work, args.tag, expected, args.jobs)
         if args.keep is not None:
             require(1 <= args.keep <= len(plan), "批次越界")
         d.pin(work / "revision.json", dict(revision=args.revision, stamp=stamp))
