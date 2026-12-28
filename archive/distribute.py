@@ -171,7 +171,7 @@ def run(work, digest):
                 sources[key] = direct(root / key)
             elif row["role"] == "video":
                 path = direct(root / key)
-                sources[key] = ingest.PublicMKV(path, tuple(sorted(privacy.mkv_edits(path))))
+                sources[key] = ingest.PublicMKV(path, tuple(privacy.mkv_edits(path, replay=True)))
             else:
                 sources[key] = copies[row["sha256"]]
         d.capacity(work, sum(v["size_bound"] for v in batch) + (128 << 20))

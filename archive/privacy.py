@@ -655,7 +655,7 @@ def _crc_edit(stream, crc: int, end: int, edits: list[tuple[int, bytes]]) -> byt
         return zlib.crc32(updated).to_bytes(4, "little")
 
 
-def _screen_mkv(stream, size: int, *, prepare=False) -> list[tuple[int, bytes]]:
+def _screen_mkv(stream, size: int, *, prepare=False, replay=False) -> list[tuple[int, bytes]]:
     remaining = _META_LIMIT
     count = 0
     edits = []
@@ -703,6 +703,10 @@ def _screen_mkv(stream, size: int, *, prepare=False) -> list[tuple[int, bytes]]:
                 raise ValueError("unknown_attachment")
             if kind in _MASTERS:
                 walk(start, pos, kind, depth + 1)
+                # Only rebuild an already verified public file. Its entire byte
+                # stream must still match the frozen SHA-256 before any upload.
+                if replay and parent == _SEGMENT and kind == _ATTACHMENTS and edits:
+                    break
                 continue
             if parent in (0, _SEGMENT) or kind in (0x4485, 0x6944):
                 raise ValueError("unknown_metadata")
@@ -737,17 +741,19 @@ def _screen_mkv(stream, size: int, *, prepare=False) -> list[tuple[int, bytes]]:
     return sorted(edits)
 
 
-def mkv_edits(path: Path) -> list[tuple[int, bytes]]:
+def mkv_edits(path: Path, *, replay=False) -> list[tuple[int, bytes]]:
     """Plan same-length FileData and CRC edits only. Caller must recheck the copy.
 
     Return [] for a clean, supported file. Reject ambiguous metadata, unknown
     attachments, invalid initial checksums and unknown or oversized CRC ranges.
+    replay=True is only for reproducing a pinned, fully screened snapshot.
+    It stops after the attachments and does not authorize new content.
     """
     try:
         if path.is_symlink() or not path.is_file():
             raise ValueError("not_regular")
         with path.open("rb") as stream:
-            return _screen_mkv(stream, stream.seek(0, 2), prepare=True)
+            return _screen_mkv(stream, stream.seek(0, 2), prepare=True, replay=replay)
     except (ValueError, OSError, OverflowError, RecursionError, zlib.error):
         raise ValueError("unsafe_mkv_edit") from None
 
