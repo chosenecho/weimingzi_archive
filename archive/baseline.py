@@ -66,7 +66,8 @@ def run(args):
         if not (work / "input.json").exists():
             require(shutil.disk_usage(work).free >= d.LIMIT + d.RESERVE, "启动时需要至少 36 GiB 可用空间")
             require({p.name for p in work.iterdir()} == {"owner.lock"}, "请使用空工作目录")
-        stage, states, plan, stamp = d.prepare(root, work, args.tag, expected, args.jobs)
+        stage, states, plan, stamp = d.prepare(root, work, args.tag, expected, args.jobs,
+                                               args.reviewed_media, args.review_sha256)
         if args.keep is not None:
             require(1 <= args.keep <= len(plan), "批次越界")
         d.pin(work / "revision.json", dict(revision=args.revision, stamp=stamp))
@@ -116,6 +117,8 @@ if __name__ == "__main__":
     parser.add_argument("--revision", required=True)
     parser.add_argument("--inventory", type=Path, help="expected map of relative paths to [size, mtime_ns]")
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--reviewed-media", type=Path, help="trusted local media disposition ledger")
+    parser.add_argument("--review-sha256", help="pinned SHA-256 of the reviewed ledger")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify", action="store_true", help="write, read back and discard verification scratch")
     mode.add_argument("--keep", type=int, help="materialize a single numbered batch and retain it")

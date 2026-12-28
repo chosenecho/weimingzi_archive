@@ -97,7 +97,10 @@ class PublicMKV:
 
     def open(self, mode):
         require(mode == "rb", "公开视图只读")
-        return io.BufferedReader(_PublicStream(self))
+        # A part can end mid-buffer. Never attribute a read-ahead from the next
+        # part to the private original fingerprint.
+        raw = _PublicStream(self)
+        return raw if self.original is not None else io.BufferedReader(raw)
 
     def lstat(self):
         return self.path.lstat()

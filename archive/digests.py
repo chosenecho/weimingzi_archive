@@ -11,6 +11,8 @@ import tempfile
 import zlib
 
 import ingest
+import privacy
+import relations
 import manifest as m
 import package
 import rolling
@@ -83,7 +85,37 @@ def _accept(stage, key):
     return item
 
 
-def prepare(root, work, tag, expected=None, jobs=4):
+def _reviewed(stage, media):
+    """Reuse screened media dispositions, never import old payloads or hashes."""
+    for line in media.read_bytes().splitlines():
+        entry = decode(line)
+        key, old = entry["key"], entry["row"]
+        platform, target, relative = m.split_key(key)
+        role, language = relations.classify(key)
+        decision, reasons = entry["disposition"]
+        require(role in ("audio", "video") and role == old["role"]
+                and key not in stage.files and key == m.file_key(old)
+                and decision in ("original", "redacted")
+                and old["redacted"] == (decision == "redacted")
+                and (role == "video" or not old["redacted"]), "媒体处置记录无效")
+        stage.files[key] = dict(platform=platform, target_id=target, path=relative,
+            role=role, language=language or "", size=old["size"], sha256="",
+            redacted=old["redacted"], parts=[])
+        stage.sources[key] = stage.root / key
+        stage.decision(key, decision, reasons)
+        stage.scanned += 1
+        stage.deferred += 1
+
+
+def media_source(stage, key):
+    source, row = stage.sources[key], stage.files[key]
+    if row["role"] in ("video", "audio") and row["redacted"] and isinstance(source, Path):
+        source = ingest.PublicMKV(source, tuple(privacy.mkv_edits(source)))
+        stage.sources[key] = source
+    return source
+
+
+def prepare(root, work, tag, expected=None, jobs=4, media=None, media_digest=None):
     require(tag.startswith("archive-base-"), "只接受基线标签")
     m.tag_order(tag)
     m.disjoint(root, work)
@@ -102,7 +134,12 @@ def prepare(root, work, tag, expected=None, jobs=4):
     copies = direct(work / "copies")
     copies.mkdir(exist_ok=True)
     stage = ingest.Intake(root, copies)
-    keys = sorted(states)
+    if media:
+        require(expected is not None and m.sha(media) == media_digest, "缺少匹配的媒体审阅记录或盘点")
+        _reviewed(stage, media)
+        require(all(k in states and states[k][2] == r["size"] for k, r in stage.files.items()),
+                "媒体长度或路径已变化")
+    keys = sorted(states.keys() - stage.files.keys())
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for i in range(0, len(keys), 256):
             if i % 1024 == 0:
@@ -128,7 +165,7 @@ def prepare(root, work, tag, expected=None, jobs=4):
     for keys in groups.values():
         if len(keys) > 1:
             for key in keys:
-                source = stage.sources[key]
+                source = media_source(stage, key)
                 if isinstance(source, ingest.PublicMKV):
                     original, public = source.hashes()
                 else:
@@ -161,7 +198,7 @@ def compute(stage, states, work, tag, plan, stamp, jobs):
                     "批次回执损坏或不属于本计划")
         else:
             rows = {k: dict(stage.files[k]) for k in keys}
-            sources = {k: stage.sources[k] for k in keys}
+            sources = {k: media_source(stage, k) for k in keys}
             for key in missing:
                 if isinstance(sources[key], ingest.PublicMKV):
                     sources[key] = replace(sources[key], original=hashlib.sha256())
@@ -191,6 +228,7 @@ def compute(stage, states, work, tag, plan, stamp, jobs):
                     row = stage.files[key]
                     row["sha256"] = public
                     stage.originals[key] = dict(size=row["size"], sha256=raw)
+                    media_source(stage, key)
                 parts.update(record["parts"])
                 volumes.extend(record["volumes"])
                 total += sum(x["size"] for x in record["volumes"])
