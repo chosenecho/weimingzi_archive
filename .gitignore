@@ -1,37 +1,31 @@
-# OS generated files
-.DS_Store
-Thumbs.db
-desktop.ini
-
-# Editor / IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Python
 __pycache__/
 *.py[cod]
 .venv/
-.pytest_cache/
 .ruff_cache/
-
-# Environment & secrets
-.env
-.env.*
-!.env.example
-cookies/
-
-# Restored archive data & release staging (hosted via GitHub Releases)
-data/
-release_dist/
+.pytest_cache/
 .state/
-.weimingzi-restore.json
-.weimingzi-restore.lock
-.archify/
-
-# Logs & temporary files
-*.log
-*.tmp
-*.temp
+.archive-restore/
+.building-*/
+data/
+downloads/
+release_dist/
+*.db
+*.db-*
+*.sqlite*
+*.tar
+*.tar.gz
+*.zip
+*.part
+*.mkv
+*.mp4
+*.m4a
+*.webm
+*.mp3
+*.flac
+*.wav
+*.opus
+*.jsonl.gz
+.env*
+cookies/
+*cookie*.txt
+config.yaml
