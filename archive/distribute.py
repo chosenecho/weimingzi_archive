@@ -18,6 +18,18 @@ import rolling
 REPO = public_release.REPO
 
 
+def release_warning():
+    """Use the same notice as the standalone reader, with links valid on Releases."""
+    intro = Path(__file__).with_name("README.md").read_text(encoding="utf-8")
+    warning = intro.split("\n\n", 2)[1]
+    require(warning.startswith("> [!WARNING]\n") and "免责声明与二创警告" in warning
+            and "](LICENSE)" in warning and "](CONTENT-RIGHTS.md)" in warning,
+            "归档说明缺少版权与二创警告")
+    prefix = f"https://github.com/{REPO}/blob/main/archive/"
+    return (warning.replace("](LICENSE)", f"]({prefix}LICENSE)")
+            .replace("](CONTENT-RIGHTS.md)", f"]({prefix}CONTENT-RIGHTS.md)"))
+
+
 def read(path):
     return m.decode(direct(path).read_bytes())
 
@@ -70,7 +82,7 @@ class Transfer:
             saved = read(self.progress)
             require(all(saved.get(k) == v for k, v in self.state.items()), "任务身份冲突")
             self.state = saved
-        self.body = (
+        self.body = release_warning() + "\n\n" + (
             f"原始采集成果基线，共 {len(snap.files):,} 个公开文件，{len(snap.volumes)} 个数据卷。\n\n"
             "视频、音轨、字幕、弹幕、评论、图文和元数据共用一份完整快照。"
             "评论以采集时可见内容为准。已清除识别到的私有运行信息。\n\n"
