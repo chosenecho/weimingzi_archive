@@ -1,5 +1,6 @@
 """Publish a verified local baseline in one GitHub Release, with resumable batches."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import tempfile
 import time
@@ -127,23 +128,29 @@ class Transfer:
         require(self.state["verified"].keys() <= self.rows.keys(), "已验证附件丢失")
         d.write(self.progress, self.state)
 
-    def send(self, path):
-        if path.name in self.rows:
-            return
-        require(self.draft and path.name in self.refs, "拒绝改写已发布版本")
+    def send(self, paths):
+        """Only the owner writes receipts. Reconcile after all in-flight POSTs settle."""
         for attempt in range(7):
-            try:
-                self.remember(self.api.upload(self.rid, path))
-                d.write(self.progress, self.state)
-                print("uploaded", path.name, len(self.rows), "/", len(self.refs), flush=True)
+            missing = [p for p in paths if p.name not in self.rows]
+            if not missing:
                 return
-            except OSError:
-                if attempt == 6:
-                    raise
-                time.sleep(min(600, 15 * 2 ** attempt))
-                self.refresh()
-                if path.name in self.rows:
-                    return
+            require(self.draft and all(p.name in self.refs for p in missing), "拒绝改写已发布版本")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                tasks = {pool.submit(self.api.upload, self.rid, p):p for p in missing}
+                for job in as_completed(tasks):
+                    path = tasks[job]
+                    try:
+                        self.remember(job.result())
+                    except OSError as exc:
+                        print("reconcile", path.name, str(exc), flush=True)
+                        continue
+                    d.write(self.progress, self.state)
+                    print("uploaded", path.name, len(self.rows), "/", len(self.refs), flush=True)
+            if all(p.name in self.rows for p in paths):
+                return
+            time.sleep(min(300, 15 * 2 ** attempt))
+            self.refresh()
+        require(all(p.name in self.rows for p in paths), "上传未完成，保留本批次")
 
     def finish(self):
         self.refresh()
@@ -153,7 +160,7 @@ class Transfer:
                 current["target_commitish"] == self.state["revision"], "发布目标不符")
         if current["draft"]:
             require(self.draft, "发布状态改变")
-            self.api.publish(self.rid)
+            self.api.publish(self.rid, self.snap.tag)
         public = self.api.get(self.rid)
         require(not public["draft"] and not public["prerelease"] and
                 public["tag_name"] == self.snap.tag, "公开状态异常")
@@ -173,8 +180,26 @@ def run(work, digest):
     copies = {}
     for path in direct(work / "copies").iterdir():
         copies[m.sha(direct(path))] = path
+    pending = direct(work / "inflight.json")
     for i, batch in enumerate(batches, 1):
-        if all(v["name"] in transfer.rows for v in batch):
+        saved = read(pending) if pending.exists() else None
+        if all(v["name"] in transfer.rows for v in batch) and (not saved or saved["batch"] != i):
+            continue
+        if saved:
+            require(saved["batch"] == i and saved["digest"] == digest, "待上传批次不符")
+            dest = direct(work / saved["directory"])
+            require(dest.parent == work and dest.name.startswith(f"upload-{i:03}-"),
+                    "待上传目录错误")
+            paths = [direct(dest / v["name"]) for v in batch]
+            for p in paths:
+                if p.exists() or p.name not in transfer.rows:
+                    m._verify(p, refs[p.name])
+            transfer.send(paths)
+            for p in paths:
+                p.unlink(missing_ok=True)
+            if dest.exists():
+                dest.rmdir()
+            pending.unlink()
             continue
         sources = {}
         for key in {e["key"] for v in batch for e in v["entries"]}:
@@ -191,14 +216,15 @@ def run(work, digest):
         parts, volumes = rolling.render(batch, snap.tag, snap.files, sources, dest)
         require(volumes == [refs[v["name"]] for v in batch] and
                 all(snap.files[k]["parts"] == p for k, p in parts.items()), "复建卷不符")
-        for v in volumes:
-            transfer.send(dest / v["name"])
+        d.write(pending, dict(batch=i, digest=digest, directory=dest.name))
+        transfer.send([dest / v["name"] for v in volumes])
         require(all(v["name"] in transfer.rows for v in volumes), "当前批次未完成")
         for v in volumes:
             direct(dest / v["name"]).unlink()
         dest.rmdir()
+        pending.unlink()
     for name in controls:
-        transfer.send(direct(work / "control" / snap.tag / name))
+        transfer.send([direct(work / "control" / snap.tag / name)])
     require(d.inventory(root) == source["states"], "来源变化，停止正式公开")
     transfer.finish()
     d.capacity(work, 2 * d.GIB)

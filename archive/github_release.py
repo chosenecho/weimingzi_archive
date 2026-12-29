@@ -42,8 +42,12 @@ def _request(method: str, endpoint: str, *, payload: dict | None = None,
         args.extend(["-H", "Content-Type: application/json", "--input", "-"])
         data = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
-    result = subprocess.run(args, input=data, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, env=_environment())
+    try:
+        result = subprocess.run(args, input=data, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=_environment(),
+                                timeout=2400 if file is not None else 120)
+    except subprocess.TimeoutExpired:
+        raise OSError("GitHub request timed out") from None
     if result.returncode:
         # Never propagate raw CLI diagnostics, request bodies or signed URLs.
         status = re.search(rb"\bHTTP (\d{3})\b", result.stderr)
@@ -168,9 +172,9 @@ class GitHub:
         if not isinstance(digest, str) or digest.lower() != "sha256:" + sha.lower():
             raise ValueError(f"Asset SHA-256 mismatch for {name}")
 
-    def publish(self, rid: int) -> dict:
+    def publish(self, rid: int, tag: str) -> dict:
         endpoint = f"{self._root}/{_positive_id(rid)}"
-        row = _release(_request("PATCH", endpoint, payload={"draft": False}), rid)
+        row = _release(_request("PATCH", endpoint, payload={"draft": False, "tag_name": tag}), rid)
         if row["draft"] or row.get("prerelease") is not False:
             raise ValueError("Expected a published, non-prerelease release")
         return row
