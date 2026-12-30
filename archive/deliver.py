@@ -9,7 +9,7 @@ import sys
 import tarfile
 import tempfile
 
-from delta import BASE, BASE_END, CONTROL, REPO, asset, validate
+from delta import BASE, CONTROL, REPO, asset, validate
 from github_release import GitHub
 from storage import require
 
@@ -53,7 +53,6 @@ def fetch(dest):
 
 def description(m):
     a,b = m['date_range']['start'],m['date_range']['end']
-    label='历史补件' if b<=BASE_END else '增量'
     additions=[]
     for role, name in [('dynamic','动态文件'),('article','专栏文件'),('metadata','元数据'),('subtitle','字幕'),
                        ('danmaku','弹幕'),('comment','评论文件'),('profile','主页文件'),('image','图片'),
@@ -61,7 +60,7 @@ def description(m):
         if role in m['by_role']:
             additions.append(f"{name} {m['by_role'][role]:,} 份")
     breakdown='、'.join(additions)
-    title=f'[归档 · 非音视频资料{label}] {a} ~ {b}'
+    title=f'[归档 · 非音视频资料增量] {a} ~ {b}'
     base=f'https://github.com/{REPO}/releases/tag/'
     top=Path(__file__).resolve().parent.parent
     warning=(top/'README.md').read_text(encoding='utf8').split('> [!WARNING]',1)[1].split('\n\n',1)[0]

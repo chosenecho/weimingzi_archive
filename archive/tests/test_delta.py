@@ -97,13 +97,22 @@ class Delta(unittest.TestCase):
         self.assertEqual(self.cycle(seed=self.seed),'unchanged')
         self.assertFalse(self.out.exists())
 
+    def test_one_delivery_keeps_one_parent_across_baseline_date(self):
+        self.video('BVolder','20261124')
+        self.video('BVnewer','20261230')
+        self.assertEqual(self.cycle(seed=self.seed),'archive-delta-2026.11.24-2026.12.30')
+        m=delta.validate(self.out)
+        self.assertEqual((m['parent'],m['sequence'],m['files']),(delta.BASE,1,2))
+        self.assertIn('非音视频资料增量',deliver.description(m)[0])
+        self.assertEqual(self.cycle(confirm=lambda _:True),'unchanged')
+
     def test_batch_retry_late_arrival_and_revision(self):
         self.video('BVolder','20261124')
-        self.video()
-        self.assertEqual(self.cycle(seed=self.seed,backfill=True),'archive-delta-2026.11.24-2026.11.24')
+        self.assertEqual(self.cycle(seed=self.seed),'archive-delta-2026.11.24-2026.11.24')
         m = delta.validate(self.out)
         self.assertEqual(m['files'],1)
-        self.assertIn('历史补件',deliver.description(m)[0])
+        self.assertIn('非音视频资料增量',deliver.description(m)[0])
+        self.video()
         self.assertEqual(self.cycle(confirm=lambda _:False),'pending')
         self.assertEqual(self.cycle(confirm=lambda _:True),'archive-delta-2026.12.27-2026.12.27')
         self.assertEqual(self.cycle(confirm=lambda _:True),'unchanged')
@@ -172,17 +181,14 @@ class Delta(unittest.TestCase):
         self.assertEqual(delta.validate(self.out)['files'],1)
 
     def test_profile_change_waits_for_content_and_registries_stay_with_images(self):
-        self.video('BVolder','20261124')
         profile=self.book/'profile/profile.json'
         profile.parent.mkdir()
         profile.write_bytes(delta.encode(dict(uid=23191782,fetched_at='2026-12-27T01:00:00Z')))
         registry=self.book/'card_images/links.json'
         registry.parent.mkdir()
         registry.write_bytes(b'{}')
-        self.assertEqual(self.cycle(seed=self.seed,backfill=True),'archive-delta-2026.11.24-2026.11.24')
-        self.assertEqual(delta.validate(self.out)['by_role'],{'metadata':1})
         self.video()
-        self.assertEqual(self.cycle(confirm=lambda _:True),'archive-delta-2026.12.27-2026.12.27')
+        self.assertEqual(self.cycle(seed=self.seed),'archive-delta-2026.12.27-2026.12.27')
         self.assertEqual(delta.validate(self.out)['by_role'],{'profile':1,'metadata':1,'registry':1})
         profile.write_bytes(delta.encode(dict(uid=23191782,fetched_at='2026-12-28T01:00:00Z')))
         self.assertEqual(self.cycle(confirm=lambda _:True),'unchanged')

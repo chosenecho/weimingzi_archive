@@ -37,17 +37,16 @@
 
 ## 从公开基线恢复及首次增量
 
-首次部署以 [biliyt-archiver 的 main 提交 ce3a5ff](https://github.com/chosenecho/biliyt-archiver/commit/ce3a5ff05d1350b80e97f01da3c978d6d9f02af6) 运行 B 站采集。逐页核对 2,817 条可见动态、71 篇专栏和 1,694 个可见 BV。基线以外的 6 条可见动态已收录。另核验并接收 19 条已保留的上游动态原件。基线中未在本次列表出现的 41 个 BV 继续留存。
+首次部署以 [biliyt-archiver 的 main 提交 ce3a5ff](https://github.com/chosenecho/biliyt-archiver/commit/ce3a5ff05d1350b80e97f01da3c978d6d9f02af6) 运行 B 站采集。逐页核对 2,817 条可见动态、71 篇专栏和 1,694 个可见 BV。基线中的 2,811 条动态全部匹配。新增的 6 条可见动态和上游已交付的 3 条同期直播通知归入首批增量。基线中未在本次列表出现的 41 个 BV 继续留存。
 
-基线的评论 JSON 可重建 2,809 个不同的评论区编号。按类型和编号核对后，27 组在新目录中以独立文件出现的已有评论区没有重复计入补件。YouTube 另行比对了频道视频和直播列表与此前的候选清单，未发现新增编号。ECS 只启用 B 站采集。
+基线的评论 JSON 可重建 2,809 个不同的评论区编号。按类型和编号核对后，27 组在新目录中以独立文件出现的已有评论区没有重复收录。YouTube 另行比对了频道视频和直播列表与此前的候选清单，未发现新增编号。ECS 只启用 B 站采集。
 
 | 公开批次 | 实际内容 | 附件数 | 附件字节 |
 | --- | --- | ---: | ---: |
-| [历史补件 · 2026-11-24 ~ 2026-12-26](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.11.24-2026.12.26) | 16 条动态及其评论共 64 份、335 组主页快照共 670 份、1 张封面和 1 张主页图片 | 5 | 32,060,092 |
-| [增量 · 2026-12-27 ~ 2026-12-30](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.12.27-2026.12.30) | 9 条动态及其评论共 36 份、4 张图片、3 份主页文件和 4 份图片登记表 | 5 | 33,213,171 |
+| [增量 · 2026-12-27 ~ 2026-12-30](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.12.27-2026.12.30) | 9 条动态及其评论共 36 份、4 张图片、3 份主页文件和 4 份图片登记表 | 5 | 32,463,602 |
 
-两次发布均核对了 GitHub 公开附件的文件名、大小和 SHA-256。按基线、补件、增量的顺序，从公开链接重新下载 27 个附件，向空目录依次解压 15 个 ZIP。最新目录中有 25,669 份当前文件，另有 7 份保留旧版。合计 25,676 份文件、4,307,535,255 字节，整库核对损坏 0 份、未登记 0 份。最新目录的 SHA-256 为 `4b2b21d82b2683cf377bc58fbed1d363d5e7eea514df9fb0ffef53257401fb68`。
+核对了 GitHub 公开附件的文件名、大小和 SHA-256。使用基线及首批增量共 22 个公开附件，向空目录依次解压 14 个 ZIP。最新目录中有 24,933 份当前文件，另有 7 份保留旧版。合计 24,940 份文件、4,303,939,535 字节，整库核对损坏 0 份、未登记 0 份。最新目录的 SHA-256 为 `281c77f6650c0fdceac55d8b28f0a5425828ed2a06442712925fb2127728c181`。
 
-按上游原路径向独立空目录取回 25,669 份当前文件，共 4,305,867,762 字节。重复取回时逐件核对目标文件，全部复用，无需再次复制。
+按上游原路径向独立空目录取回 24,933 份当前文件，共 4,302,272,042 字节。重复取回时逐件核对目标文件，全部复用，无需再次复制。
 
-归档程序 35 项隔离测试通过。第二次实际采集只更新了主页，打包服务没有生成新批次。[历史补件发布](https://github.com/chosenecho/weimingzi_archive/actions/runs/52734632100)、[首批增量发布](https://github.com/chosenecho/weimingzi_archive/actions/runs/52734949311) 和 [空队列复查](https://github.com/chosenecho/weimingzi_archive/actions/runs/52735443907) 均通过。空队列未生成 Release。
+归档程序 36 项隔离测试通过。同一次上游交付中，跨越基线截止日的文件仍按一次增量处理。第二次实际采集只更新了主页，打包服务没有生成新批次。[首批增量发布](https://github.com/chosenecho/weimingzi_archive/actions/runs/52734949311) 和 [空队列复查](https://github.com/chosenecho/weimingzi_archive/actions/runs/52735443907) 均通过。空队列未生成 Release。

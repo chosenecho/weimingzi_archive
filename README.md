@@ -14,10 +14,9 @@
 | 首次收集顺序 | 资料起止日期 | 本批文件数 |
 | --- | --- | ---: |
 | [非音视频资料基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2017.12.14-2026.12.26) | 2017-12-14 ~ 2026-12-26 | 24,893 |
-| [历史补件](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.11.24-2026.12.26) | 2026-11-24 ~ 2026-12-26 | 736 |
 | [首批增量](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.12.27-2026.12.30) | 2026-12-27 ~ 2026-12-30 | 47 |
 
-后续批次见 [Releases](https://github.com/chosenecho/weimingzi_archive/releases)。日期取自作品发表时间及独立快照记录。历史补件可能早于上一批的截止日，接续时请按每批的“上一批”链接查找。
+后续批次见 [Releases](https://github.com/chosenecho/weimingzi_archive/releases)。日期取自作品发表时间及独立快照记录。接续时请按每批的“上一批”链接查找。
 
 ## 直接使用
 

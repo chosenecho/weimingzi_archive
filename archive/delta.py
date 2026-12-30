@@ -23,7 +23,6 @@ from storage import require
 
 REPO = 'chosenecho/weimingzi_archive'
 BASE = 'archive-base-2017.12.14-2026.12.26'
-BASE_END = '2026-12-26'
 BASE_SHA = 'a171c706fad363561151a89f08faf1943b422ca1b8119579c6268ae6d3143681'
 THREAD_SHA = '7422e87ad59493c4fb727a5a8b5695cee5ad5aa69a3ce1c654a49fdc58d9c19b'
 PART_LIMIT = 450 * 1024**2
@@ -81,7 +80,7 @@ def sources(src):
             and Path(k).suffix.lower() not in filing.AUDIO | filing.VIDEO}
 
 
-def collect(src, live, work, state, backfill=False):
+def collect(src, live, work, state):
     """Bootstrap previously covered ECS objects once. Later compare bytes, even for late arrivals."""
     stamps = sources(src)
     seen = state['seen']
@@ -110,16 +109,7 @@ def collect(src, live, work, state, backfill=False):
                                    work_id).fetchone()
                 seen[key] = sha
                 prior = library._current(db, platform, target, rel)
-                # The new collector's shared indexes describe the new delivery only.
-                # Keep them alongside its objects, never in the historical catch-up.
-                if backfill and (entry.kind == 'attachments' or rel in
-                                 ('profile/profile.json','profile/profile.md','profile/collections.json')):
-                    del seen[key]
-                    continue
-                if state['bootstrap'] and prior:
-                    continue
-                if backfill and entry.published > BASE_END:
-                    del seen[key]
+                if state['bootstrap'] and prior and entry.role not in ('registry','profile'):
                     continue
                 if entry.kind == 'dynamic' and rel.startswith('dynamics/'):
                     doc = src/platform/target/Path(rel).parts[0]/Path(rel).parts[1]/'dynamic.json'
@@ -304,7 +294,7 @@ def covered_threads(src, index):
     return seen
 
 
-def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, backfill=False, thread_index=None):
+def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, thread_index=None):
     root=fs.root_path(root)
     src=fs.root_path(src)
     fs.separate(root,src)
@@ -342,8 +332,7 @@ def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, backfil
         require(not public.exists() and fs.digest(live)==state['catalog'], '发布进度与目录不符')
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             work=Path(tmp)
-            require(not backfill or state['bootstrap'], '仅首次接入时可单列历史补件')
-            changes=collect(src,live,work,state,backfill)
+            changes=collect(src,live,work,state)
             if not changes:
                 save(marker,state)
                 return 'unchanged'
@@ -369,7 +358,6 @@ if __name__=='__main__':
     parser.add_argument('--seed',type=Path)
     parser.add_argument('--thread-index',type=Path)
     parser.add_argument('--ack-only',action='store_true')
-    parser.add_argument('--backfill',action='store_true')
     args=parser.parse_args()
-    print(cycle(args.source,args.state,seed=args.seed,ack_only=args.ack_only,backfill=args.backfill,
+    print(cycle(args.source,args.state,seed=args.seed,ack_only=args.ack_only,
                 thread_index=args.thread_index))
