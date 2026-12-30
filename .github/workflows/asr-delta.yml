@@ -1,0 +1,37 @@
+name: ASR 转写增量发布
+on:
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: 仅取件和验证
+        type: boolean
+        default: true
+  schedule:
+    - cron: "37 2,10,18 * * *"
+
+permissions:
+  contents: write
+concurrency:
+  group: wmz-asr-delivery
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 验证打包、断点恢复与空批次
+        working-directory: archive
+        run: python3 -B -m unittest discover -s tests -p test_asr_delta.py -v
+      - name: 接收并核验 ASR 成品
+        env:
+          WMZ_ASR_SSH: ${{ secrets.WMZ_ASR_SSH }}
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ (github.event_name == 'schedule' || !inputs.verify_only) && 'publish' || 'verify' }}
+        run: python3 -B archive/asr_delta.py "$MODE"

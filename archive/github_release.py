@@ -172,9 +172,12 @@ class GitHub:
         if not isinstance(digest, str) or digest.lower() != "sha256:" + sha.lower():
             raise ValueError(f"Asset SHA-256 mismatch for {name}")
 
-    def publish(self, rid: int, tag: str) -> dict:
+    def publish(self, rid: int, tag: str, *, latest: bool = True) -> dict:
         endpoint = f"{self._root}/{_positive_id(rid)}"
-        row = _release(_request("PATCH", endpoint, payload={"draft": False, "tag_name": tag}), rid)
+        payload = {"draft": False, "tag_name": tag}
+        if not latest:
+            payload["make_latest"] = "false"
+        row = _release(_request("PATCH", endpoint, payload=payload), rid)
         if row["draft"] or row.get("prerelease") is not False:
             raise ValueError("Expected a published, non-prerelease release")
         return row
