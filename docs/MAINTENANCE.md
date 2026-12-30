@@ -4,7 +4,7 @@
 
 ## 使用公开资料
 
-从 [GitHub Releases](https://github.com/chosenecho/weimingzi_archive/releases) 下载同一标签的 `catalog.sqlite` 和所需 ZIP。把 ZIP 解压到放置数据库的目录，保留包内的 `馆藏/` 路径。不同分包共用上层目录，每个文件只在一个包内。只下载部分资料时按作品或角色核对。完整核对需要全部 ZIP。
+从 [GitHub Releases](https://github.com/chosenecho/weimingzi_archive/releases) 选择所需批次。仅看目录时打开该批的 `catalog.sqlite`。从最新批次的 `MANIFEST.json` 沿 `parent` 回到 `base`，按基线、补件、增量的顺序将各批 ZIP 解压到同一空目录，保留包内的 `馆藏/` 路径。每一批的校验和及清单分目录保存。只把最后一批的目录库放到 `馆藏/` 旁。已收藏过前几批时只需补其后的包。请勿混用历史发布链或本地工作库。
 
 ```powershell
 python -B archive.py status ../library
@@ -53,3 +53,20 @@ python -B -m unittest discover -s tests -v
 ```
 
 单元测试使用隔离样本。正式交付另行核对完整解压、逐件摘要、按源路径取回及远端附件。
+
+## ECS 独立部署
+
+以下路径对应仓库根目录下的 `deploy/` 服务文件。上游环境独立使用 Python 3.12 和自身锁文件。归档环境使用系统 Python 3.10+ 标准库。两个服务及系统计时器只管理本项目。
+
+1. 核对 [biliyt-archiver 的 main](https://github.com/chosenecho/biliyt-archiver/tree/main) 的完整提交号。导出该提交到 `/opt/wmz-collector/releases/<提交号>`，安装与其 `uv.lock` 一致的独立 `venv`，检查依赖与 `biliyt sync --help`，再将 `current` 指向该版本。归档的五个模块 `delta.py`、`filing.py`、`library.py`、`privacy.py` 和 `storage.py` 放在独立的 `/opt/wmz-release/`。安装服务前保留原始资料，停用本项目旧计时器。
+2. 仅首次接入时，核验公开基线并在仓库根运行 `python deploy/thread_index.py <已解压的基线根目录> <新文件路径>`。将结果和公开目录分别安装为采集数据根 `/var/lib/wmz-collector/` 下的 `.state/threads.json` 和 `baseline.sqlite`。采集认证文件单独放在受限的 `auth/` 内，仅留给采集服务。用上游虚拟环境运行 `deploy/init_collector.py`，不复制历史运行状态。现有基线索引仅适用于本次基线。
+3. 安装 `deploy/wmz-*.service` 和 `deploy/wmz-*.timer` 后执行 `systemctl daemon-reload`。手动运行 `wmz-collect.service`。用同一上游环境运行 `deploy/reconcile.py` 逐页核对首次清单，结果在采集数据根的 `.state/` 内。此脚本复用已完成的单项结果。再次核查前先单独留存旧结果。缺项只接收上游交付的实际原件。历史快照、图片与动态须核对主体、相对路径及摘要。
+4. 在独立的首次交付目录放入核对过的补件及新采集完成品。发布数据根为 `/var/lib/wmz-release/.state/live`，目录及上级只授予读取端路径穿越权限，私有文件使用 `umask 077`。首次运行 `python3 -B delta.py <首次交付目录> <发布数据根> --seed <基线库> --thread-index <评论区索引> --backfill`。后续均不再指定初始化参数。已有公开增量时应从已确认的发布状态恢复，避免重新生成已发布批次。
+5. 配置单独的只读 SSH 账号 `wmzfeed`，密钥强制命令为 `deploy/export-batch.sh` 安装后的绝对路径，使用 `restrict`。家目录、公钥和脚本由管理员持有。仓库 Actions 密钥 `WMZ_FEED_SSH` 包含 `host`、`known` 和专用 `key`。不得使用个人 SSH 密钥。先手动触发工作流并勾选只校验，通过后取消勾选进行实际发布。
+6. 在 ECS 上用 `python3 -B delta.py <首次交付目录> <发布数据根> --ack-only` 核实公开附件。再对同一交付目录运行一次常规命令，提交截止日后的新增资料。每次只处理一个待发批次。确认完毕再切回日常交付目录，并运行 `systemctl enable --now wmz-collect.timer wmz-delta.timer`。
+
+## 运行与中断
+
+采集每小时检查 B 站。打包每周日北京时间 09:30 检查，GitHub Actions 每天 09:47 尝试取件。检查时间不决定发布日期或资料日期。可用 `systemctl list-timers 'wmz-*'`、`journalctl -u wmz-delta.service` 和 Actions 记录核对进度。采集失败时检查上游运行报告，成功重试会清除未完成标志。不要手动绕过该标志。
+
+传输中断时保留 `pending/` 与同一标签，重跑工作流。若附件名、大小、摘要或草稿身份有冲突，停止自动操作并比对清单。GitHub 上已有同一批时，ECS 下一次检查会核验并接续。最新 `catalog.sqlite`、`state.json`、待发目录和已确认的清单应一起备份，仅在停止写入后复制。采集凭据、状态和运维日志不进入公开包。

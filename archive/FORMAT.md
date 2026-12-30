@@ -59,3 +59,14 @@ WHERE platform = 'bilibili' AND code = 'BV1ZA411H7oy' AND part = 'P2';
 ```
 
 每个 ZIP 可单独解压，包内根目录为 `馆藏/`。`MANIFEST.json` 列出范围、文件数、各包大小和摘要。`CHANGES.jsonl` 为本批逐文件清单，独立基线的每行均为新增。`SHA256SUMS.txt` 覆盖其余附件。数据库中的文件摘要对应解压后的实际字节。
+
+增量 ZIP 只装本批文件，目录覆盖截至本批的全部登记。增量清单中 `base` 指向基线，`parent` 指向上一批，`sequence` 从 1 开始递增。`date_range.start` 和 `date_range.end` 表示本批有明确时间的资料起止日，允许与先前批次重叠。附件没有独立日期时，逐件清单的 `date` 可以为空。
+
+同一路径接收新内容时，原文件的 `current` 变为 0，仍保留原分包名和馆藏路径。`inventory` 只显示当前记录。对分批采集的共用图片，按各批登记表查找相应图片。以下查询可列出各份登记表及分包。
+
+```sql
+SELECT source_path, current, asset, stored_path
+FROM files
+WHERE role = 'registry' AND code IN ('comment_images', 'card_images')
+ORDER BY source_path, current DESC, asset;
+```

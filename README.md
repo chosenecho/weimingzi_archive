@@ -7,15 +7,23 @@
 > - **使用该项目二创，不获得任何人的授权**（包括原作者/权利人、第三方素材权利人、原平台以及本仓库维护者）。如果你想拿这些内容去做剪辑、二创、转载、配音、商用或训练模型，必须自己向对应权利人申请授权，并自行承担一切法律与平台风险。
 > - 本项目维护者不对任何二创行为作背书或担保，也不承担任何连带责任。
 
-[**下载非音视频资料基线 · 2017-12-14 ~ 2026-12-26**](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2017.12.14-2026.12.26) · [SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/catalog.sqlite) · [文件校验和](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/SHA256SUMS.txt)
+[**最新一批**](https://github.com/chosenecho/weimingzi_archive/releases/latest) · [累计 SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/latest/download/catalog.sqlite) · [最新一批的校验和](https://github.com/chosenecho/weimingzi_archive/releases/latest/download/SHA256SUMS.txt)
 
-本库按上游交付时的样子保存未明子在哔哩哔哩和 YouTube 的资料。本次公开 **24,893 份文件**，包括字幕、弹幕、元数据、封面、评论、动态、专栏、图片、主页、社区帖和附属资料。**不包含视频或音频文件。** 播放量、评论及其他状态反映采集时点。原件未交付的内容不会自动补写。
+本库按上游交付时的样子保存未明子在哔哩哔哩和 YouTube 的资料，包括字幕、弹幕、元数据、封面、评论、动态、专栏、图片、主页、社区帖和附属资料。**不包含视频或音频文件。** 播放量、评论及其他状态反映采集时点。原件未交付的内容不会自动补写。
+
+| 首次收集顺序 | 资料起止日期 | 本批文件数 |
+| --- | --- | ---: |
+| [非音视频资料基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2017.12.14-2026.12.26) | 2017-12-14 ~ 2026-12-26 | 24,893 |
+| [历史补件](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.11.24-2026.12.26) | 2026-11-24 ~ 2026-12-26 | 736 |
+| [首批增量](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.12.27-2026.12.30) | 2026-12-27 ~ 2026-12-30 | 47 |
+
+后续批次见 [Releases](https://github.com/chosenecho/weimingzi_archive/releases)。日期取自作品发表时间及独立快照记录。历史补件可能早于上一批的截止日，接续时请按每批的“上一批”链接查找。
 
 ## 直接使用
 
 1. 只查目录时，下载并打开 `catalog.sqlite`，在 `inventory` 视图按作品标识、分 P 或文件类型查询。`asset` 给出分包名，`stored_path` 给出包内位置。
 2. 需要对应文件时，下载相应 ZIP，解压到存放 `catalog.sqlite` 的目录。保持包内 `馆藏/` 层级。ZIP 互相独立，普通软件即可打开。
-3. 取回本批全部非音视频资料时，下载同一 Release 的全部资料 ZIP 和数据库。GitHub 自动附带的源码包不含资料。无需其他版本。
+3. 首次取回全部非音视频资料时，从基线开始依次解压各批 ZIP，使用最后一批的累计目录。已有前几批时只需补后续 ZIP 和新目录。每批的校验和只适用于该批附件。GitHub 自动附带的源码包不含资料。
 
 例如，查询一件作品第二分 P 的所有资料。
 
@@ -30,6 +38,6 @@ ORDER BY role, language;
 
 ## 维护
 
-[本地程序](archive/README.md) 用 Python 3.10+ 标准库接收、核对和取回文件。上游按批交付，补交一个文件即可单独接收它。接收不会触发定时更新、上传或其他项目的任务。
+[本地程序](archive/README.md) 用 Python 3.10+ 标准库接收、核对和取回文件。上游按批交付，补交一个文件即可单独接收它。本地接收不会触发上传。独立部署的发布服务定期检查已交付的资料，只有实际变化才生成增量。
 
 [目录格式](archive/FORMAT.md) · [维护手册](docs/MAINTENANCE.md) · [本批验收](docs/ACCEPTANCE.md) · [产品需求](docs/PRD.md) · [架构](docs/ARCHITECTURE.md) · [交付计划](docs/PLAN.md)
