@@ -3,14 +3,33 @@
 > [!WARNING]
 > **免责声明与二创警告：使用该项目二创，不获得任何人的授权。**
 >
-> - 本项目只做公开内容的个人检索与资料备份。仓库里的 [MIT 开源协议](archive/LICENSE) **只管脚本和说明文档本身**，不管里面收录的视频、音频、视频文案、字幕、弹幕、图文、图片和评论（具体权利归属见 [`CONTENT-RIGHTS.md`](archive/CONTENT-RIGHTS.md)）。
+> - 本项目只做公开内容的个人资料归档。仓库里的 [MIT 开源协议](archive/LICENSE) **只管脚本和说明文档本身**，不管里面收录的视频、音频、视频文案、字幕、弹幕、图文、图片和评论（具体权利归属见 [`CONTENT-RIGHTS.md`](archive/CONTENT-RIGHTS.md)）。
 > - **使用该项目二创，不获得任何人的授权**（包括原作者/权利人、第三方素材权利人、原平台以及本仓库维护者）。如果你想拿这些内容去做剪辑、二创、转载、配音、商用或训练模型，必须自己向对应权利人申请授权，并自行承担一切法律与平台风险。
 > - 本项目维护者不对任何二创行为作背书或担保，也不承担任何连带责任。
 
-[原始资料归档](archive/README.md) · [离线格式](archive/FORMAT.md) · [归档内容权利说明](archive/CONTENT-RIGHTS.md)
+[**下载 2026.12.30 完整非音视频资料**](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2026.12.30) · [SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/catalog.sqlite) · [文件校验和](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/SHA256SUMS.txt)
 
-本仓库按成果组织资料。当前可用的是 `archive/` 内的离线归档工具。它从完成采集的 `downloads/` 接收文件，将音视频、字幕、弹幕、元数据、评论、图文和图片纳入同一份版本快照。取回时可选某个作品、分 P、文件类型、语种或具体路径。
+本库按上游交付时的样子保存未明子在哔哩哔哩和 YouTube 的资料。本次公开 **24,893 份文件**，包括字幕、弹幕、元数据、封面、评论、动态、专栏、图片、主页、社区帖和附属资料。**不包含视频或音频文件。** 播放量、评论及其他状态反映采集时点。原件未交付的内容不会自动补写。
 
-工具随仓库源码提供。[GitHub Releases](https://github.com/chosenecho/weimingzi_archive/releases) 用于分发资料基线和增量。新基线尚在准备，发布后本页将提供完整目录和清单摘要。[读者下载说明](archive/README.md#公开资料下载)
+## 直接使用
 
-完整取出 `archive/` 即可使用。归档软件的 [MIT 许可](archive/LICENSE) 仅覆盖有权授权的原创软件与配套说明。归档作品、评论和附件的权利分别属于相关权利人。
+1. 只查目录时，下载并打开 `catalog.sqlite`，在 `inventory` 视图按作品标识、分 P 或文件类型查询。`asset` 给出分包名，`stored_path` 给出包内位置。
+2. 需要对应文件时，下载相应 ZIP，解压到存放 `catalog.sqlite` 的目录。保持包内 `馆藏/` 层级。ZIP 互相独立，普通软件即可打开。
+3. 完整取回时，下载同一 Release 的全部资料 ZIP 和数据库。GitHub 自动附带的源码包不含资料。无需其他版本。
+
+例如，查询一件作品第二分 P 的所有资料。
+
+```sql
+SELECT role, language, asset, stored_path, sha256
+FROM inventory
+WHERE platform = 'bilibili' AND code = 'BV1ZA411H7oy' AND part = 'P2'
+ORDER BY role, language;
+```
+
+该例的字幕、弹幕、元数据和封面都在 [bili-video-docs-002.zip](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/bili-video-docs-002.zip)。作品文件按标识存放，共用图片和登记表另存于 `bili-shared-images` 系列。
+
+## 维护
+
+[本地程序](archive/README.md) 用 Python 3.10+ 标准库接收、核对和取回文件。上游按批交付，补交一个文件即可单独接收它。接收不会触发定时更新、上传或其他项目的任务。
+
+[目录格式](archive/FORMAT.md) · [维护手册](docs/MAINTENANCE.md) · [本批验收](docs/ACCEPTANCE.md) · [产品需求](docs/PRD.md) · [架构](docs/ARCHITECTURE.md) · [交付计划](docs/PLAN.md)

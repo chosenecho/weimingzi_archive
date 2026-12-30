@@ -1,38 +1,61 @@
-# 未明子档案库离线格式
+# 文件布局与目录字段
 
-格式标识为 `weimingzi.archive/1`。一份快照列出该版本的全部公开文件和关系。保全时带上这份说明、选定版本的清单与两张完整表、所有被引用的数据卷及可信的清单摘要。数据卷可能来自早期版本。恢复不需要上游程序、原始采集状态、搜索库、历史变化表或维护者的计算机。
+```text
+library/
+  catalog.sqlite
+  .writer
+  馆藏/
+    bilibili/bili_23191782/
+      视频/BV…/
+        <原文件名>
+        P2/<原文件名>
+        评论/1-<aid>.json
+      动态/<id_str>/dynamic.json
+      动态/<id_str>/images/<原文件名>
+      专栏/cv<id>/article.md
+      音乐/au<id>/<原文件名>
+      主页/bili_23191782/<原相对路径>
+      共用附件/comment_images/<原相对路径>
+    youtube/yt_wujixuanshi/
+      视频/<视频 ID>/<原文件名>
+      社区帖/<帖子 ID>/post.json
+```
 
-## 找到可信的快照
+上图仅展示存在对应交付时的位置。下划线分 P 后缀只对 B 站完整 ID 生效，无后缀的视频不自动算作 P1。YouTube ID 整体使用。目录名中的短摘要只用于防冲突，核对字节使用完整 SHA-256。`.writer` 是单写锁占位，文件存在不代表仍在写入。
 
-本地存储下，`catalog/releases.json` 的 `versions` 按时间排列，`latest` 指向最近登记的本地版本。每项记录 `tag`、`base`、`parent`、`manifest`、`sha256` 和文件、对象、字节总数。独立副本可以直接指定版本和另行保存的清单 SHA-256。来自相同未知来源的校验文件只能帮助检测损坏。
+B 站独立评论包及配套 Markdown 按包内 `carrier_kind` 和 `source_url` 已明确给出的作品标识存放。动态也可能共用视频或音乐的评论区编号。包内明确写明归属动态时，编号不会把它改分到视频或音乐。旧包无明确载体时只使用可核对的编号，无法确定的文件单列，不访问链接。
 
-| 相对存储根的位置 | 定义 |
-|---|---|
-| `<tag>/manifest.json` | 先验证原始字节的 SHA-256。`tag` 为本版，`date` 为快照日期，`base` 为基线，`parent` 为上版，基线的父项为 null。`lineage` 按顺序从基线列到本版。`contract_sha256` 固定输入契约。`revision` 为程序提交号，本地未提交样本可为空 |
-| `<tag>/files.jsonl.gz` | 本版完整文件表。由清单 `tables` 中同名条目的 `size` 和 `sha256` 验证压缩后字节。解压后行数等于 `files` |
-| `<tag>/items.jsonl.gz` | 本版完整对象表，校验方法相同。行数等于 `items` |
-| `<tag>/changes.jsonl.gz` | 增量审计记录。`scope` 为 file 或 item，`key` 为文件键或四元组，`action` 为 add、replace、withdraw。基线可省略 |
-| `<tag>/FORMAT.md`、`<tag>/SHA256SUMS.txt` | 格式说明与本次资产摘要列表。后者每行是小写十六进制摘要、两个空格和文件名，不列自身 |
-| `<release>/<name>` | `manifest.volumes` 中的实体卷。按 `(release, name)` 唯一定位并核对 `size`、`sha256`。仅允许同一 `lineage` 内的标签 |
+同一馆藏位置已被占用时，在相应目录内增加 `同名/<区分码>/` 后保留原文件名。目录为了按作品查找而重新排放。原文中的相对引用仍按交付时的路径书写，使用这些引用时可按原布局取回相关材料。
 
-所有 JSON 为 UTF-8，表格每行一条 JSON 对象，行尾 LF。拒绝重复键。标识符保持原大小写，数字 ID 当字符串处理。长度和偏移为非负整数字节，至少使用 64 位。摘要一律为原始字节的 SHA-256 小写十六进制，不转换换行符。
+## SQLite
 
-## 选择文件
+| 对象 | 含义 |
+| --- | --- |
+| `works` | `platform, target_id, kind, code` 共同定位一个作品或附件组。附带可得的标题、日期和 B 站 aid。标题和时间不能用作唯一键。 |
+| `files` | `platform, target_id, source_path, sha256` 唯一。`source_path` 相对目标根，`stored_path` 相对馆藏根。`part, role, language` 描述文件归属。`size` 是原始字节数。 |
+| `inventory` | 日常查询视图。只列每个交付键当前指向的文件，连同作品标题、日期、位置、校验与存放方式。 |
 
-将文件表每行的 `platform`、`target_id`、`path` 用正斜线连接，得到唯一文件键。允许的前两段为 `bilibili/bili_23191782` 和 `youtube/yt_wujixuanshi`。`path` 为目标内原相对路径。`size`、`sha256` 对应恢复后字节，`redacted` 为真表示经过公开处理的副本。`role` 区分视频 video、外置音轨 audio、独立音乐 music、字幕 subtitle、弹幕 danmaku、封面 thumbnail、元数据 metadata、图片 image、登记 registry、证据 evidence 及其他正文类型。`language` 无可确定语言时为空字符串。
+`storage` 取 `copy` 或 `link`，指接收时使用的方式。`source_stamp` 和 `stored_stamp` 用于快速判断，`folded` 防止 Windows 路径冲突。`warning` 非空表示需要人工留意识别结果。重交同一路径的不同内容时，原行保留为 `current=0`，可从 `files.stored_path` 直接找到。`current` 只描述最近接收的文件，不推断平台状态。
 
-完整恢复遍历文件表，包括没有归组的行。对象表的键为 `(platform, target_id, kind, id)`。`files` 直接列出文件键，`links` 中的 `kind` 与 `id` 指向同目标下的子对象。查看整稿 work 时递归取并集并去重。查看单分 P 时直接查 video 的完整 ID，例如 `BV1ZA411H7oy_p2`。只要外置音轨，再按 `role=audio` 过滤。`title`、`date`、`url` 供浏览，`meta` 保留评论父子关系、状态和图片位置等信息。历史引用、转发和其他关联不会自动扩展为下载任务。
+```sql
+SELECT part, role, language, stored_path, size
+FROM inventory
+WHERE platform = 'bilibili' AND kind = 'video' AND code = 'BV1ZA411H7oy'
+ORDER BY part, role, stored_path;
 
-## 从卷恢复一个文件
+SELECT platform, target_id, source_path, stored_path, sha256
+FROM files WHERE current = 0 OR warning <> '';
+```
 
-1. 按文件行中 `parts` 的原顺序读取。每段的 `position` 是在恢复目标内从零起算的位置，首段必须为 0，后续必须正好接上前段。所有 `length` 之和等于文件 `size`。拒绝逆序、空洞、重叠、重复及越界。空文件仅允许一个零长段。
-2. 用每段 `release` 和 `volume` 查找对应实体卷。校验整卷后用支持 UTF-8 和 PAX 的标准 TAR 工具以只读方式打开。`.tar.gz` 先解 gzip。只接受常规文件及局部 PAX 长名头，拒绝链接、设备、稀疏文件、重复成员和越界路径。完整卷不超过 1,900 MiB，解压 TAR 不超过 2 GiB。
-3. 找到名称完全等于 `member` 的成员，核实成员长度。普通文件通常使用 `downloads/<文件键>`。分段文件使用 `parts/<文件键的 SHA-256>-0000` 等名称。文件键按原字符串编码为 UTF-8，不加 BOM、换行或 Unicode 规范化。一个文件行内禁止重复成员。不同文件行可以复用完全一致的成员描述，包括位置、长度和摘要。按文件表定位输出，不能根据成员名推断目标路径。
-4. 对未压缩 TAR，`offset` 为卷首到成员**数据首字节**的距离，已跳过 PAX 头和 TAR 头。核对成员后可直接从该位置读取 `length` 字节。压缩卷省略 `offset`，禁止填写 null、零或占位值。只使用成员数据，排除填充和头部。逐段校验 `sha256`，按 `position` 写入临时文件。只读指定段可验证选定文件，无法据此声称整卷无损。
-5. 校验临时文件总长度及整文件 `sha256`。全部吻合后才在 `<输出>/downloads/<文件键>` 完成落盘。重复路径、文件与目录重名、大小写或 Unicode 等价路径冲突、绝对路径、空段、点段、反斜线、设备名、链接和重解析点一律拒绝。禁止把 TAR 无条件展开到输出目录。已有同名文件仅在长度和摘要均吻合时复用。
+直接打开 `catalog.sqlite` 即可查询。路径采用 `/` 分隔。文件内容不写入数据库，不需要把字幕、正文或评论重新解析成业务表。
 
-例如某文件的两段分别为 `position=0, length=7` 和 `position=7, length=4`。即使第二段在另一卷的 `offset=1536`，也只从那一卷的 1536 读取 4 字节，并紧接首段写入目标的第 7 个字节偏移处。最终长度是 11。中断后逐段重新校验再继续，不信任临时文件长度或进度标记。
+## 公开资料分包
 
-## 校验范围与版本变化
+发布版 SQLite 沿用相同的两张表和一个视图。公开版的 `files` 和 `inventory` 额外提供 `asset` 字段，记录包含该文件的 ZIP 名称。后续本地补入的文件该字段为空。发布时清空 `source_stamp` 和 `stored_stamp`，保留公开副本的长度与 SHA-256。
 
-`bytes` 是全体逻辑文件长度之和，共用成员的不同路径分别计入。`coverage` 描述快照和本次交付的覆盖范围。公开副本不能还原已移除的私有信息。新交付未提及的路径继续继承，明确撤回只影响新快照。增量必须携带完整的最新两表，一次恢复只读取选定快照及其实际依赖卷。核验完整副本时还要逐卷校验，并检查恢复树中额外、缺失或改变的路径。
+```sql
+SELECT DISTINCT asset FROM inventory
+WHERE platform = 'bilibili' AND code = 'BV1ZA411H7oy' AND part = 'P2';
+```
+
+每个 ZIP 可单独解压，包内根目录为 `馆藏/`。`MANIFEST.json` 列出范围、文件数、各包大小和摘要。`CHANGES.jsonl` 为本批逐文件清单，独立基线的每行均为新增。`SHA256SUMS.txt` 覆盖其余附件。数据库中的文件摘要对应解压后的实际字节。
