@@ -7,7 +7,7 @@
 > - **使用该项目二创，不获得任何人的授权**（包括原作者/权利人、第三方素材权利人、原平台以及本仓库维护者）。如果你想拿这些内容去做剪辑、二创、转载、配音、商用或训练模型，必须自己向对应权利人申请授权，并自行承担一切法律与平台风险。
 > - 本项目维护者不对任何二创行为作背书或担保，也不承担任何连带责任。
 
-[**下载 2026.12.30 完整非音视频资料**](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2026.12.30) · [SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/catalog.sqlite) · [文件校验和](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/SHA256SUMS.txt)
+[**下载全量资料 · 2017-12-14 ~ 2026-12-26**](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2017.12.14-2026.12.26) · [SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/catalog.sqlite) · [文件校验和](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/SHA256SUMS.txt)
 
 本库按上游交付时的样子保存未明子在哔哩哔哩和 YouTube 的资料。本次公开 **24,893 份文件**，包括字幕、弹幕、元数据、封面、评论、动态、专栏、图片、主页、社区帖和附属资料。**不包含视频或音频文件。** 播放量、评论及其他状态反映采集时点。原件未交付的内容不会自动补写。
 
@@ -26,7 +26,7 @@ WHERE platform = 'bilibili' AND code = 'BV1ZA411H7oy' AND part = 'P2'
 ORDER BY role, language;
 ```
 
-该例的字幕、弹幕、元数据和封面都在 [bili-video-docs-002.zip](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/bili-video-docs-002.zip)。作品文件按标识存放，共用图片和登记表另存于 `bili-shared-images` 系列。
+该例的字幕、弹幕、元数据和封面都在 [bili-video-docs-002.zip](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/bili-video-docs-002.zip)。作品文件按标识存放，共用图片和登记表另存于 `bili-shared-images` 系列。
 
 ## 维护
 

@@ -1,10 +1,12 @@
-# 2026.12.30 非音视频资料验收
+# 归档全量验收 · 2017-12-14 ~ 2026-12-26
 
-[完整资料 Release](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2026.12.30) · [SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/catalog.sqlite) · [分包清单](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/MANIFEST.json) · [附件校验和](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2026.12.30/SHA256SUMS.txt)
+[完整资料 Release](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2017.12.14-2026.12.26) · [SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/catalog.sqlite) · [分包清单](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/MANIFEST.json) · [附件校验和](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/SHA256SUMS.txt)
 
 ## 交付范围
 
-独立基线 `archive-base-2026.12.30` 仅包含非音视频资料。13 个 ZIP 中共 24,893 份文件，解压后 4,299,484,560 字节。加上 SQLite 目录、逐件清单、分包清单和校验和，共 17 个发布附件，下载量 3,092,002,253 字节。GitHub 生成的源码归档另计。
+资料日期按本批可核实的作品发表日期统计，范围为 **2017-12-14 ~ 2026-12-26**。最早的投稿和动态在 2017-12-14，最新的投稿在 2026-12-21，最新的动态在 2026-12-26。评论、计数等随对应资料保留采集时的快照。 公开目录中共 4,729 个作品条目有明确发表日期。GitHub 实际发布于 2026-12-30。
+
+独立基线 `archive-base-2017.12.14-2026.12.26` 仅包含非音视频资料。13 个 ZIP 中共 24,893 份文件，解压后 4,299,484,560 字节。加上 SQLite 目录、逐件清单、分包清单和校验和，共 17 个发布附件，下载量 3,092,002,349 字节。GitHub 生成的源码归档另计。
 
 | 目标 | 文件数 | 收录范围 |
 | --- | ---: | --- |
@@ -26,7 +28,7 @@
 | --- | --- |
 | `catalog.sqlite` | `a171c706fad363561151a89f08faf1943b422ca1b8119579c6268ae6d3143681` |
 | `CHANGES.jsonl` | `9d20b058879f29870b63682ec0a03696e6023520859452eba177657bbc25a185` |
-| `MANIFEST.json` | `9b15086e5bc63673bf76c5621c0250f8ac959827100b06af5c20da390180a559` |
-| `SHA256SUMS.txt` | `e43e3ec8d69c496c3bf247be287ff5dcfc66851981333e66b036790d8f4a09ae` |
+| `MANIFEST.json` | `800ab1865ffb0496dcf761c2533bb4d38293caa5ea00160e10f99f6c8824b6bb` |
+| `SHA256SUMS.txt` | `21587c1fd16a228b94faf2139999bc1b6879534efcfa258b10e7e439b9b55ded` |
 
 每个 ZIP 的摘要见 `SHA256SUMS.txt`。目录中的文件摘要对应解压后的公开文件。
