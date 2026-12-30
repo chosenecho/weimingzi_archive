@@ -180,6 +180,16 @@ class Delta(unittest.TestCase):
         self.assertEqual(self.cycle(),'archive-delta-2026.12.27-2026.12.27')
         self.assertEqual(delta.validate(self.out)['files'],1)
 
+    def test_profile_timestamp_does_not_extend_work_dates(self):
+        self.video('BVone', '20261228')
+        self.video('BVtwo', '20261229')
+        profile=self.book/'profile/profile.json'
+        profile.parent.mkdir()
+        profile.write_bytes(delta.encode(dict(uid=23191782,fetched_at='2026-12-30T01:00:00Z')))
+        self.assertEqual(self.cycle(seed=self.seed),'archive-delta-2026.12.28-2026.12.29')
+        self.assertEqual(delta.validate(self.out)['files'],3)
+        self.assertEqual(self.cycle(confirm=lambda _:True),'unchanged')
+
     def test_profile_change_waits_for_content_and_registries_stay_with_images(self):
         profile=self.book/'profile/profile.json'
         profile.parent.mkdir()

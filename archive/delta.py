@@ -62,6 +62,12 @@ def dates(values, used):
     return tag, span
 
 
+def batch_dates(changes, used):
+    """A refreshed profile accompanying a work is not a new publication."""
+    days = [row['date'] for row in changes if row['role'] != 'profile' and row['date']]
+    return dates(days or [row['date'] for row in changes], used)
+
+
 def observed(p):
     """Upstream snapshot time for a standalone snapshot, never filesystem or release time."""
     if p.suffix != '.json':
@@ -155,7 +161,7 @@ def collect(src, live, work, state):
 
 
 def pack(work, out, changes, state):
-    tag, span = dates([x['date'] for x in changes], state['tags'])
+    tag, span = batch_dates(changes, state['tags'])
     out.mkdir()
     groups = []
     total = 0
@@ -201,7 +207,7 @@ def validate(out):
     """Validate the transferable files again on the publishing host."""
     m = read(out/'MANIFEST.json')
     changes = [json.loads(row) for row in (out/'CHANGES.jsonl').read_bytes().splitlines()]
-    stem, span = dates([r['date'] for r in changes], [])
+    stem, span = batch_dates(changes, [])
     tag = m['tag']
     require(re.fullmatch(re.escape(stem)+r'(?:-r(?:[2-9]|[1-9][0-9]+))?', tag) and
             span == m['date_range'] and m['base']==BASE and m['targets']==filing.TARGETS and
