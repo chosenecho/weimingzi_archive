@@ -1,6 +1,6 @@
-# 归档全量验收 · 2017-12-14 ~ 2026-12-26
+# 非音视频资料基线验收 · 2017-12-14 ~ 2026-12-26
 
-[完整资料 Release](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2017.12.14-2026.12.26) · [SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/catalog.sqlite) · [分包清单](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/MANIFEST.json) · [附件校验和](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/SHA256SUMS.txt)
+[非音视频资料基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2017.12.14-2026.12.26) · [SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/catalog.sqlite) · [分包清单](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/MANIFEST.json) · [附件校验和](https://github.com/chosenecho/weimingzi_archive/releases/download/archive-base-2017.12.14-2026.12.26/SHA256SUMS.txt)
 
 ## 交付范围
 
@@ -19,7 +19,7 @@
 
 1. 对照上游交付逐件核对，排除 4,285 个视频和音频文件。公开包保留 22,729 份原样文件和 2,164 份公开副本，分别按实际分发内容计算摘要。公开副本移除本机环境、临时请求等信息，并同步更新受影响的图片登记。
 2. 在空目录解压全部 ZIP。逐项检查成员路径、实际类型、长度、SHA-256 与分包名，并与 `catalog.sqlite` 和 `CHANGES.jsonl` 逐件对照。核对数据库完整性、外键和文件归属。
-3. 按目录中的交付路径将全库取回另一个空目录，逐件比对公开副本的相对路径及 SHA-256。只取回 `BV1ZA411H7oy` 第二分 P 的字幕时，可独立定位并重复核对同一文件。
+3. 按目录中的交付路径将本批资料取回另一个空目录，逐件比对公开副本的相对路径及 SHA-256。只取回 `BV1ZA411H7oy` 第二分 P 的字幕时，可独立定位并重复核对同一文件。
 4. 归档程序的 27 项隔离测试包含单文件补件、分 P、评论归属、同名冲突、重复接收、中断重试、文件损坏、链接保护、读锁释放和公开目录的本地追加。
 
 ## 摘要锚点
