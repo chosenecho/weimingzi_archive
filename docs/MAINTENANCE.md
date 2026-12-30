@@ -65,6 +65,27 @@ python -B -m unittest discover -s tests -v
 5. 配置单独的只读 SSH 账号 `wmzfeed`，密钥强制命令为 `deploy/export-batch.sh` 安装后的绝对路径，使用 `restrict`。家目录、公钥和脚本由管理员持有。仓库 Actions 密钥 `WMZ_FEED_SSH` 包含 `host`、`known` 和专用 `key`。不得使用个人 SSH 密钥。先手动触发工作流并勾选只校验，通过后取消勾选进行实际发布。
 6. 在 ECS 上用 `python3 -B delta.py /var/lib/wmz-collector/downloads <发布数据根> --ack-only` 核实公开附件。再对同一交付目录运行一次常规命令，确认未重复出包。每次只处理一个待发批次。确认完毕后运行 `systemctl enable --now wmz-collect.timer wmz-delta.timer`。
 
+## 归档审计
+
+将 `archive/audit.py` 和 `deploy/vmz_health.py` 置于 `/opt/wmz-release/`，与归档模块一起部署。安装 `deploy/vmz-audit-*.service` 和 `deploy/vmz-audit-*.timer` 后执行以下命令。计时器使用 ECS 的北京时间。
+
+```sh
+systemctl daemon-reload
+systemctl enable --now vmz-audit-daily.timer vmz-audit-weekly.timer
+systemctl start vmz-audit-daily.service
+systemctl start vmz-audit-weekly.service
+python3 -B /opt/wmz-release/vmz_health.py
+```
+
+| 任务 | 执行时间 | 检查范围 |
+| --- | --- | --- |
+| 日审 | 周一至周六 10:20 | 新采集报告与交付摘要、公开基线与评论区索引、累计目录、待发包和最近确认的 GitHub Release 附件 |
+| 周审 | 周日 10:20 | 包含日审项目，另核对公开基线和各次增量的附件元数据，按顺序重放变更，逐件对照当前及留存记录 |
+
+审计使用系统 Python 和标准库，只读访问采集与发布数据。远端检查比对 GitHub 提供的附件状态、文件名、大小与 SHA-256，不重复下载所有 ZIP。基线的附件摘要集合固定在 `audit.py`，更换基线需要独立验收新的公开资料。审计不会触发采集或发布，也不检查其他项目的完成情况。
+
+日审、周审和最近一次结果分别写入 `/var/lib/wmz-audit/` 下的 `daily.json`、`weekly.json`、`latest.json`。健康检查只汇总新采集、新发布和两项归档审计。出现异常时先检查报告中的 `errors` 和对应服务日志。网络失败会报告核验失败，不能据此推断资料已经丢失。`changes_since_publish` 表示采集后新增或发生变化的文件数，可能只涉及主页刷新。`pending` 单独列出尚未确认的已封存批次。
+
 ## 运行与中断
 
 采集每小时检查 B 站。打包每周日北京时间 09:30 检查，GitHub Actions 每天 09:47 尝试取件。检查时间不决定发布日期或资料日期。可用 `systemctl list-timers 'wmz-*'`、`journalctl -u wmz-delta.service` 和 Actions 记录核对进度。采集失败时检查上游运行报告，成功重试会清除未完成标志。不要手动绕过该标志。

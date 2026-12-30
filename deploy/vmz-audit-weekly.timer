@@ -1,0 +1,7 @@
+[Unit]
+Description=VMZ weekly audit
+[Timer]
+OnCalendar=Sun *-*-* 10:20:00
+Persistent=true
+[Install]
+WantedBy=timers.target

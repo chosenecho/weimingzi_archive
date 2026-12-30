@@ -1,0 +1,25 @@
+[Unit]
+Description=VMZ weekly audit of the current collector and public archive
+After=network-online.target wmz-collect.service wmz-delta.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/wmz-release
+StateDirectory=wmz-audit
+StateDirectoryMode=0700
+ExecStart=/usr/bin/flock -w 900 /var/lib/wmz-audit/audit.lock /usr/bin/python3 -B /opt/wmz-release/audit.py --full
+TimeoutStartSec=40min
+UMask=0077
+Nice=10
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/wmz-collector /var/lib/wmz-release
+InaccessiblePaths=-/opt/biliyt -/opt/biliyt-deploy -/opt/weimingzi_archive -/opt/vmz-ops -/var/lib/weimingzi -/var/lib/wmz-retired -/var/lib/wmz-collector/auth -/var/lib/wmz-collector/config.yaml -/opt/biliyt-asr-job -/opt/qwen3-asr-pipeline
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
