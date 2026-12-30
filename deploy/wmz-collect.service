@@ -9,14 +9,13 @@ WorkingDirectory=/opt/wmz-collector/current
 Environment=HOME=/var/lib/wmz-collector
 Environment=PYTHONDONTWRITEBYTECODE=1
 UMask=0077
-ExecStartPre=/usr/bin/touch /var/lib/wmz-collector/.incomplete
-ExecStart=/opt/wmz-collector/current/venv/bin/biliyt sync --config /var/lib/wmz-collector/config.yaml
-ExecStartPost=/usr/bin/python3 -B -c "import json,pathlib; p=pathlib.Path('/var/lib/wmz-collector'); r=json.loads((p/'state/last_run.json').read_bytes()); (p/'.incomplete').unlink() if len(r['targets'])==1 and r['targets'][0]['failed']==0 else exit(1)"
+ExecStart=/usr/bin/python3 -B /opt/wmz-release/receipt.py
 StandardOutput=append:/var/lib/wmz-collector/collect.log
 StandardError=append:/var/lib/wmz-collector/collect.log
 ProtectSystem=strict
 ReadWritePaths=/var/lib/wmz-collector
-InaccessiblePaths=-/opt/biliyt -/opt/weimingzi_archive -/root/.ssh -/root/.secrets
+ReadOnlyPaths=/var/lib/wmz-collector/config.yaml /var/lib/wmz-collector/auth
+InaccessiblePaths=-/opt/biliyt -/opt/biliyt-deploy -/opt/weimingzi_archive -/opt/vmz-ops -/opt/biliyt-asr-job -/var/lib/weimingzi -/var/lib/wmz-retired -/var/lib/wmz-release -/var/lib/wmz-collector/.state -/root/.ssh -/root/.secrets
 ProtectHome=read-only
 PrivateTmp=yes
 NoNewPrivileges=yes

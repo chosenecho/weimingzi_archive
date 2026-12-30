@@ -18,6 +18,7 @@ import zipfile
 import filing
 import library
 import privacy
+import receipt
 import storage as fs
 from storage import require
 
@@ -86,7 +87,7 @@ def sources(src):
             and Path(k).suffix.lower() not in filing.AUDIO | filing.VIDEO}
 
 
-def collect(src, live, work, state):
+def collect(src, live, work, state, proof=None):
     """Bootstrap previously covered ECS objects once. Later compare bytes, even for late arrivals."""
     stamps = sources(src)
     seen = state['seen']
@@ -105,6 +106,8 @@ def collect(src, live, work, state):
                 platform, target, rel = fs.key_parts(key)
                 original = src/key
                 sha = fs.digest(original)
+                if proof is not None:
+                    require(proof['files'].get(key) == sha, '文件与新采集交付摘要不符')
                 if seen.get(key) == sha:
                     continue
                 entry = filing.classify(platform, rel, meta[platform], owner)
@@ -155,6 +158,8 @@ def collect(src, live, work, state):
                 changes.append(dict(key=key, action='update' if prior else 'add', stored_path=row['stored_path'],
                                     size=row['size'], sha256=public_sha, role=entry.role, date=day))
             require(sources(src) == stamps, '交付正在变化，请重试')
+            if proof is not None:
+                require(receipt.approved(src, receipt.HOME) == proof, '采集批次在打包期间变化')
             db.execute("UPDATE files SET source_stamp='',stored_stamp='' WHERE source_stamp<>'' OR stored_stamp<>''")
     state['bootstrap'] = False
     return changes
@@ -304,6 +309,9 @@ def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, thread_
     root=fs.root_path(root)
     src=fs.root_path(src)
     fs.separate(root,src)
+    production = root == receipt.LIVE
+    if production:
+        require(src == receipt.HOME/'downloads', '正式发布只接受新采集目录')
     root.mkdir(exist_ok=True,parents=True)
     pending=root/'pending'
     live=root/'catalog.sqlite'
@@ -336,9 +344,11 @@ def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, thread_
             return 'confirmed'
         state=read(marker)
         require(not public.exists() and fs.digest(live)==state['catalog'], '发布进度与目录不符')
+        require(state['tags'] and state['tags'][0]==BASE, '发布链未从指定公开基线开始')
+        proof = receipt.approved(src, receipt.HOME) if production else None
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             work=Path(tmp)
-            changes=collect(src,live,work,state)
+            changes=collect(src,live,work,state,proof)
             if not changes:
                 save(marker,state)
                 return 'unchanged'

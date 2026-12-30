@@ -9,6 +9,7 @@ import zipfile
 import delta
 import deliver
 import library
+import receipt
 import storage as fs
 
 
@@ -88,6 +89,65 @@ class Delta(unittest.TestCase):
             delta.dates([''], [])
         with self.assertRaises(ValueError):
             delta.dates(['2026-02-30'], [])
+
+    def test_production_requires_fresh_collector_delivery(self):
+        home = self.src.parent/'collector'
+        home.mkdir()
+        (home/'state').mkdir()
+        self.src = home/'downloads'
+        self.book = self.src/'bilibili/bili_23191782'
+        self.book.mkdir(parents=True)
+        def collect(cmd, check):
+            self.video()
+            receipt.save(home/'state/last_run.json', dict(mode='sync', run_id='first',
+                finished_at='2026-12-30', targets=[dict(platform='bilibili',
+                target_id=receipt.TARGET, dry_run=False, failed=0, errors=[])]))
+            return type('Run', (), {'returncode':0})()
+        with patch.object(receipt, 'HOME', home), patch.object(receipt, 'LIVE', self.root), \
+                patch.object(receipt.subprocess, 'run', side_effect=collect) as sync:
+            with self.assertRaises(ValueError):
+                delta.cycle(self.src.parent, self.root, seed=self.seed)
+            receipt.run(home, ['fixture'])
+            self.assertEqual(self.cycle(seed=self.seed),'archive-delta-2026.12.27-2026.12.27')
+            self.assertEqual(self.cycle(confirm=lambda _:True),'unchanged')
+            extra = self.video('BVoutside')
+            with self.assertRaises(ValueError):
+                self.cycle()
+            with self.assertRaises(ValueError):
+                receipt.run(home, ['fixture'])
+            self.assertEqual(sync.call_count,1)
+            extra.unlink()
+            self.video(description='injected')
+            with self.assertRaises(ValueError):
+                self.cycle()
+            self.video()
+            with self.assertRaises(ValueError):
+                receipt.run(home, ['fixture'])  # stale success report
+            with self.assertRaises(ValueError):
+                self.cycle()
+            self.assertFalse(self.out.exists())
+
+    def test_only_successful_biliyt_target_can_confirm(self):
+        for override in [dict(platform='youtube'),dict(target_id='foreign'),dict(dry_run=True),
+                         dict(failed=1),dict(errors=['failed'])]:
+            target=dict(platform='bilibili',target_id=receipt.TARGET,dry_run=False,failed=0,errors=[])
+            with self.assertRaises(ValueError):
+                receipt.check_report(dict(mode='sync', run_id='new',finished_at='today',
+                                          targets=[target | override]),'previous')
+
+    def test_initial_inventory_rejects_preloaded_files_and_links(self):
+        self.video()
+        with self.assertRaises(ValueError):
+            receipt.approved(self.src,self.src.parent)
+        home=self.src.parent/'home'
+        home.mkdir()
+        self.src.rename(home/'downloads')
+        with self.assertRaises(ValueError):
+            receipt.run(home,['unused'])
+        file=next((home/'downloads').rglob('*.json'))
+        (home/'shared').hardlink_to(file)
+        with self.assertRaises(ValueError):
+            receipt.inventory(home)
 
     def test_no_media_no_empty_release(self):
         for name in ('x.mp4','x.m4a','x.webm','x.mp3','test.part','cookie.txt','config.yaml'):
