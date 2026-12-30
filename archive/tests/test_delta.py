@@ -124,6 +124,8 @@ class Delta(unittest.TestCase):
         source = self.video(http_headers={'Cookie':'must-not-leak'},formats=[{'url':'https://example.com/private'}])
         self.cycle(seed=self.seed)
         m = delta.validate(self.out)
+        names=[line.split()[1] for line in (self.out/'SHA256SUMS.txt').read_text().splitlines()]
+        self.assertEqual(names, sorted(names))
         self.assertIn(b'must-not-leak',source.read_bytes())
         with zipfile.ZipFile(self.out/m['packages'][0]['name']) as z:
             self.assertNotIn(b'must-not-leak',z.read(z.namelist()[0]))

@@ -195,10 +195,16 @@ def pack(work, out, changes, state):
              catalog=asset(out/'catalog.sqlite'), changes=asset(out/'CHANGES.jsonl'), packages=packages,
              files=len(changes), bytes=sum(x['size'] for x in changes), by_role=dict(Counter(x['role'] for x in changes)))
     (out/'MANIFEST.json').write_bytes(encode(m))
-    (out/'SHA256SUMS.txt').write_text(''.join(f'{fs.digest(p)}  {p.name}\n' for p in sorted(out.iterdir())),
+    (out/'SHA256SUMS.txt').write_text(checksums(out),
                                       encoding='ascii', newline='\n')
     state['tags'].append(tag)
     return m
+
+
+def checksums(out):
+    # WindowsPath compares case-insensitively. The file format uses bytewise ASCII order.
+    files = sorted(out.iterdir(), key=lambda p: p.name)
+    return ''.join(f'{fs.digest(p)}  {p.name}\n' for p in files if p.name!='SHA256SUMS.txt')
 
 
 def validate(out):
@@ -217,7 +223,7 @@ def validate(out):
             sum(c['size'] for c in changes)==m['bytes'], '变更表不符')
     names = {f'{tag}-{i:03}.zip' for i in range(1,len(m['packages'])+1)}
     require({p.name for p in out.iterdir()}==names|CONTROL, '附件集合错误')
-    sums = ''.join(f'{fs.digest(p)}  {p.name}\n' for p in sorted(out.iterdir()) if p.name!='SHA256SUMS.txt')
+    sums = checksums(out)
     require((out/'SHA256SUMS.txt').read_bytes()==sums.encode(), '校验和错误')
     with library.connect(out) as db:
         require(db.execute('pragma integrity_check').fetchone()[0]=='ok' and
