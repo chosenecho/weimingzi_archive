@@ -1,0 +1,10 @@
+[Unit]
+Description=Check upstream for new deliveries
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=wmz-collect.service
+
+[Install]
+WantedBy=timers.target

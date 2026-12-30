@@ -1,0 +1,10 @@
+[Unit]
+Description=Check existing upstream deliveries for an archive increment
+
+[Timer]
+OnCalendar=Sun *-*-* 09:30:00 Asia/Shanghai
+Persistent=true
+Unit=wmz-delta.service
+
+[Install]
+WantedBy=timers.target

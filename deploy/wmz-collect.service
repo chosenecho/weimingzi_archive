@@ -1,0 +1,27 @@
+[Unit]
+Description=Read creator deliveries with biliyt (no video or audio)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/wmz-collector/current
+Environment=HOME=/var/lib/wmz-collector
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+ExecStartPre=/usr/bin/touch /var/lib/wmz-collector/.incomplete
+ExecStart=/opt/wmz-collector/current/venv/bin/biliyt sync --config /var/lib/wmz-collector/config.yaml
+ExecStartPost=/usr/bin/python3 -B -c "import json,pathlib; p=pathlib.Path('/var/lib/wmz-collector'); r=json.loads((p/'state/last_run.json').read_bytes()); (p/'.incomplete').unlink() if len(r['targets'])==1 and r['targets'][0]['failed']==0 else exit(1)"
+StandardOutput=append:/var/lib/wmz-collector/collect.log
+StandardError=append:/var/lib/wmz-collector/collect.log
+ProtectSystem=strict
+ReadWritePaths=/var/lib/wmz-collector
+InaccessiblePaths=-/opt/biliyt -/opt/weimingzi_archive -/root/.ssh -/root/.secrets
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+Nice=10
+TimeoutStartSec=4h

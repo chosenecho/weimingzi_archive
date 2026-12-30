@@ -25,6 +25,7 @@ REPO = 'chosenecho/weimingzi_archive'
 BASE = 'archive-base-2017.12.14-2026.12.26'
 BASE_END = '2026-12-26'
 BASE_SHA = 'a171c706fad363561151a89f08faf1943b422ca1b8119579c6268ae6d3143681'
+THREAD_SHA = '7422e87ad59493c4fb727a5a8b5695cee5ad5aa69a3ce1c654a49fdc58d9c19b'
 PART_LIMIT = 450 * 1024**2
 CONTROL = {'catalog.sqlite', 'CHANGES.jsonl', 'MANIFEST.json', 'SHA256SUMS.txt'}
 EXT = {'.json', '.md', '.jsonl', '.xml', '.jpg', '.jpeg', '.mpo', '.png', '.webp', '.gif'} | filing.CAPTIONS
@@ -109,16 +110,25 @@ def collect(src, live, work, state, backfill=False):
                                    work_id).fetchone()
                 seen[key] = sha
                 prior = library._current(db, platform, target, rel)
+                # The new collector's shared indexes describe the new delivery only.
+                # Keep them alongside its objects, never in the historical catch-up.
+                if backfill and (entry.kind == 'attachments' or rel in
+                                 ('profile/profile.json','profile/profile.md','profile/collections.json')):
+                    del seen[key]
+                    continue
                 if state['bootstrap'] and prior:
                     continue
                 if backfill and entry.published > BASE_END:
                     del seen[key]
                     continue
-                if entry.kind == 'dynamic':
+                if entry.kind == 'dynamic' and rel.startswith('dynamics/'):
                     doc = src/platform/target/Path(rel).parts[0]/Path(rel).parts[1]/'dynamic.json'
                     if doc.is_file():
                         author = read(doc)['modules']['module_author']
-                        require(str(author['mid']) == target.removeprefix('bili_'), '动态主体不符')
+                        require(str(author['mid']) == target.removeprefix('bili_') and
+                                doc.parent.name.split(' - ')[-1] == entry.code, '动态主体或标识不符')
+                if entry.kind == 'profile' and original.suffix == '.json' and original.name != 'collections.json':
+                    require(str(read(original).get('uid'))==target.removeprefix('bili_'), '主页主体不符')
                 decision, data, _ = privacy.inspect_file(original, key, entry.role)
                 require(decision in ('original','redacted'), '公开检查未通过，未推进交付进度')
                 require(not (decision == 'redacted' and entry.role == 'image'), '图片登记需要同步修正')
@@ -272,7 +282,23 @@ def expose(pending, public):
     public.with_suffix('.tmp').replace(public)
 
 
-def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, backfill=False):
+def covered_threads(src, index):
+    """Match independent comment bundles already archived under another carrier."""
+    require(fs.digest(index)==THREAD_SHA, '评论区索引与基线不符')
+    threads=read(index)
+    seen={}
+    for key in sources(src):
+        if not re.fullmatch(r'bilibili/bili_23191782/comments/\d+-\d+\.(json|md)',key):
+            continue
+        path=src/key
+        if path.stem in threads:
+            item=read(path.with_suffix('.json'))
+            require(f"{item['type']}-{item['oid']}"==path.stem, '评论区标识不符')
+            seen[key]=fs.digest(path)
+    return seen
+
+
+def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, backfill=False, thread_index=None):
     root=fs.root_path(root)
     src=fs.root_path(src)
     fs.separate(root,src)
@@ -282,10 +308,12 @@ def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, backfil
     marker=root/'state.json'
     public=root/'public.tar.gz'
     with fs.single_writer(root):
+        require(not thread_index or seed, '仅初始化时可导入评论区索引')
         if seed:
             require(fs.digest(seed)==BASE_SHA and not marker.exists() and not pending.exists(), '基线已存在或摘要错误')
             shutil.copyfile(seed, live)
-            save(marker, dict(tags=[BASE],seen={},bootstrap=True, catalog=BASE_SHA))
+            seen=covered_threads(src,thread_index) if thread_index else {}
+            save(marker, dict(tags=[BASE],seen=seen,bootstrap=True, catalog=BASE_SHA))
         if pending.exists():
             if not confirm(pending/'assets'):
                 expose(pending,public)
@@ -313,6 +341,9 @@ def cycle(src, root, *, seed=None, confirm=acknowledged, ack_only=False, backfil
             if not changes:
                 save(marker,state)
                 return 'unchanged'
+            if all(x['role']=='profile' and x['action']=='update' for x in changes):
+                # Keep the latest snapshot for the next substantive delivery.
+                return 'unchanged'
             batch=work/'batch'
             batch.mkdir()
             out=batch/'assets'
@@ -330,7 +361,9 @@ if __name__=='__main__':
     parser.add_argument('source', type=Path)
     parser.add_argument('state', type=Path)
     parser.add_argument('--seed',type=Path)
+    parser.add_argument('--thread-index',type=Path)
     parser.add_argument('--ack-only',action='store_true')
     parser.add_argument('--backfill',action='store_true')
     args=parser.parse_args()
-    print(cycle(args.source,args.state,seed=args.seed,ack_only=args.ack_only,backfill=args.backfill))
+    print(cycle(args.source,args.state,seed=args.seed,ack_only=args.ack_only,backfill=args.backfill,
+                thread_index=args.thread_index))

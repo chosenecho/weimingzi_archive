@@ -1,0 +1,25 @@
+[Unit]
+Description=Prepare verified non-media archive increment
+After=network-online.target wmz-collect.service
+Wants=network-online.target
+ConditionPathExists=!/var/lib/wmz-collector/.incomplete
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/wmz-release
+ExecStart=/usr/bin/python3 -B /opt/wmz-release/delta.py /var/lib/wmz-collector/downloads /var/lib/wmz-release/.state/live
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/wmz-collector/downloads
+ReadWritePaths=/var/lib/wmz-release/.state/live
+InaccessiblePaths=-/opt/biliyt -/opt/weimingzi_archive -/var/lib/wmz-collector/auth -/var/lib/wmz-collector/config.yaml -/var/lib/wmz-collector/state
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+Nice=10
+TimeoutStartSec=45min

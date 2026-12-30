@@ -153,3 +153,38 @@ class Delta(unittest.TestCase):
         self.assertFalse(hub.row['draft'])
         self.assertEqual(len(hub.assets_by_name),5)
         self.assertNotIn('全量',hub.row['name'])
+
+    def test_covered_comment_bundles_are_matched_by_thread_only_on_import(self):
+        index=self.seed.parent/'threads.json'
+        index.write_bytes(delta.encode({'1-123':'BVold'}))
+        comment=self.book/'comments/1-123.json'
+        comment.parent.mkdir()
+        comment.write_bytes(delta.encode(dict(type=1,oid=123,fetched_at='2026-12-26T02:00:00Z')))
+        comment.with_suffix('.md').write_bytes(b'existing')
+        with self.assertRaises(ValueError):
+            self.cycle(seed=self.seed,thread_index=index)
+        with patch.object(delta,'THREAD_SHA',fs.digest(index)):
+            self.assertEqual(self.cycle(seed=self.seed,thread_index=index),'unchanged')
+        comment.write_bytes(delta.encode(dict(type=1,oid=123,fetched_at='2026-12-26T17:30:00Z')))
+        self.assertEqual(self.cycle(),'archive-delta-2026.12.27-2026.12.27')
+        self.assertEqual(delta.validate(self.out)['files'],1)
+
+    def test_profile_change_waits_for_content_and_registries_stay_with_images(self):
+        self.video('BVolder','20261124')
+        profile=self.book/'profile/profile.json'
+        profile.parent.mkdir()
+        profile.write_bytes(delta.encode(dict(uid=23191782,fetched_at='2026-12-27T01:00:00Z')))
+        registry=self.book/'card_images/links.json'
+        registry.parent.mkdir()
+        registry.write_bytes(b'{}')
+        self.assertEqual(self.cycle(seed=self.seed,backfill=True),'archive-delta-2026.11.24-2026.11.24')
+        self.assertEqual(delta.validate(self.out)['by_role'],{'metadata':1})
+        self.video()
+        self.assertEqual(self.cycle(confirm=lambda _:True),'archive-delta-2026.12.27-2026.12.27')
+        self.assertEqual(delta.validate(self.out)['by_role'],{'profile':1,'metadata':1,'registry':1})
+        profile.write_bytes(delta.encode(dict(uid=23191782,fetched_at='2026-12-28T01:00:00Z')))
+        self.assertEqual(self.cycle(confirm=lambda _:True),'unchanged')
+        self.assertFalse(self.out.exists())
+        self.video('BVlater','20261229')
+        self.cycle()
+        self.assertEqual(delta.validate(self.out)['by_role'],{'metadata':1,'profile':1})
