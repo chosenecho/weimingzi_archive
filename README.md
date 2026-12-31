@@ -19,7 +19,13 @@
 
 只记得一段大意？[未明子视频出处检索 MCP](https://github.com/chosenecho/weimingzi-mcp) 可以从校对稿中查找原视频链接、分集、上传日期和上下文。
 
-在 AI 客户端添加远程 MCP，选择 **Streamable HTTP**，认证选 **无**，填入以下地址即可免费使用。
+**一句话配置**　复制下面这句话，发给你正在用的 AI。
+
+```text
+请帮我在当前客户端添加未明子视频出处检索 MCP（名称 weimingzi-search，地址 https://mcp.aivmz.dpdns.org/mcp，使用 Streamable HTTP，无需认证），保留其他配置，添加后帮我确认能否正常检索。
+```
+
+如果 AI 没有修改设置的权限，可以在客户端手动添加远程 MCP，选择 **Streamable HTTP**，认证选 **无**，填入以下地址即可免费使用。
 
 ```text
 https://mcp.aivmz.dpdns.org/mcp
