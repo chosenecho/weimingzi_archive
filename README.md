@@ -15,24 +15,6 @@
 | 机器转写正文和时间轴字幕 | [ASR 转写基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-base-2017.12.14-2026.12.21) |
 | Markdown 润色稿 | [润色基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/polished-base-2017.12.14-2026.11.26) |
 
-## 用视频检索 MCP 查出处
-
-记得视频里说过的话，可以用 `search_videos` 查标题、上传日期、分集和原链接，再用 `get_context` 查看命中段落的前后文。检索在本机运行，使用公开润色稿，无需下载音视频。
-
-准备 Git 和带 SQLite FTS5 的 Python 3.10 或更高版本。首次安装运行以下命令，已有仓库可在仓库根目录直接运行第三行。
-
-```sh
-git clone https://github.com/chosenecho/weimingzi_archive.git
-cd weimingzi_archive
-python -B video_search/install.py
-```
-
-安装程序从[公开润色基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/polished-base-2017.12.14-2026.11.26)下载并校验约 25 MB 的材料，在本地生成 `.state/video-search/search.db`。仓库只提供程序和说明。索引含正文，请勿提交或上传。
-
-在支持 stdio 的 MCP 客户端中把启动命令设为 `python`，参数依次填 `-B` 和 `video_search/server.py` 的绝对路径。连接后可以问「请用视频检索查‘哲学思考首先要掌握’出自哪一 P，给我原链接和上下文」。预期命中《一分钟哲学课》[P02 场域](https://www.bilibili.com/video/BV1cb411U7Gr?p=2)。
-
-[完整安装、离线建库、客户端配置和调用示例](video_search/README.md)
-
 ## 非音视频资料
 
 以下基线和增量包不含视频或音频文件。播放量、评论及其他状态反映采集时点。原件未交付的内容不会自动补写。
