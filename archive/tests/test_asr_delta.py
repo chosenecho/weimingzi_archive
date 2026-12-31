@@ -78,6 +78,10 @@ class AsrDelivery(unittest.TestCase):
             delta.publish(hub, self.dest, manifest, 1, "abc")
             delta.publish(hub, self.dest, manifest, 1, "abc")
         self.assertEqual(hub.create.call_count, 1)
+        body = hub.create.call_args.args[3]
+        self.assertIn("## 变更记录", body)
+        self.assertIn("| 2026-12-25 | 示例 | `BV1234567890_p2` | 00:00:01 |", body)
+        self.assertEqual(body.count(delta.BASE), 1)
         self.assertEqual(hub.upload.call_count, 6)
         hub.publish.assert_called_with(1, manifest["tag"], latest=False)
         rec = json.loads((self.dest / "CHANGES.jsonl").read_bytes())

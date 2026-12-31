@@ -320,29 +320,9 @@ def publish(hub, dest, m, count, revision):
     tag = m["tag"]
     start, end = m["date_range"]["start"], m["date_range"]["end"]
     title = f"[ASR · 转写增量] {start} ~ {end}"
-    top = Path(__file__).resolve().parents[1]
-    warning = (
-        (top / "README.md")
-        .read_text(encoding="utf8")
-        .split("> [!WARNING]", 1)[1]
-        .split("\n\n", 1)[0]
-    )
-    warning = warning.replace(
-        "](archive/", f"](https://github.com/{REPO}/blob/main/archive/"
-    )
-    link = f"https://github.com/{REPO}/releases/tag/"
-    body = f"""> [!WARNING]{warning}
+    from release_notes import asr_notes
 
-## 本批内容
-
-按原视频发布日期统计，本批收录 {start} ~ {end} 的 {count} 条 B 站机器转写。每个分 P 单独计数。机器识别可能有误。
-
-[ASR 基线]({link}{BASE}) · [上一批]({link}{m["parent_tag"]})
-
-## 如何取用
-
-文字包包含 TXT 与 SRT，JSON 包包含分段和逐词时间戳。将分包解压到同一目录，按视频标识查找。数据库仅登记本批成品。校验和见 SHA256SUMS.txt。"""
-    title, body = release_text(title), release_text(body)
+    title, body = release_text(title), asr_notes(dest, m, count)
     expected = {
         f.name: dict(name=f.name, size=f.stat().st_size, sha256=sha(f.read_bytes()))
         for f in dest.iterdir()

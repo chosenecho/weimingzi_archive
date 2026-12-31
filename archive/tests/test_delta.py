@@ -163,7 +163,7 @@ class Delta(unittest.TestCase):
         self.assertEqual(self.cycle(seed=self.seed),'archive-delta-2026.11.24-2026.12.30')
         m=delta.validate(self.out)
         self.assertEqual((m['parent'],m['sequence'],m['files']),(delta.BASE,1,2))
-        self.assertIn('非音视频资料增量',deliver.description(m)[0])
+        self.assertIn('非音视频资料增量',deliver.description(m,self.out)[0])
         self.assertEqual(self.cycle(confirm=lambda _:True),'unchanged')
 
     def test_batch_retry_late_arrival_and_revision(self):
@@ -171,7 +171,7 @@ class Delta(unittest.TestCase):
         self.assertEqual(self.cycle(seed=self.seed),'archive-delta-2026.11.24-2026.11.24')
         m = delta.validate(self.out)
         self.assertEqual(m['files'],1)
-        self.assertIn('非音视频资料增量',deliver.description(m)[0])
+        self.assertIn('非音视频资料增量',deliver.description(m,self.out)[0])
         self.video()
         self.assertEqual(self.cycle(confirm=lambda _:False),'pending')
         self.assertEqual(self.cycle(confirm=lambda _:True),'archive-delta-2026.12.27-2026.12.27')
@@ -211,7 +211,38 @@ class Delta(unittest.TestCase):
         self.assertFalse((self.root/'public.tar.gz').exists())
         self.assertEqual(delta.read(self.root/'state.json')['tags'],[delta.BASE])
 
-    def test_network_retry(self):
+    def test_release_notes_group_files_and_quote_dynamic(self):
+        d=self.book/'dynamics/2026-12-27 - 123'
+        d.mkdir(parents=True)
+        modules=dict(module_author=dict(mid=23191782,pub_ts=1798344000),
+                     module_dynamic=dict(desc=dict(text='第一行 | @someone\n第二行')))
+        (d/'dynamic.json').write_bytes(delta.encode(dict(id_str='123',modules=modules)))
+        (d/'dynamic.md').write_text('sample',encoding='utf8')
+        self.cycle(seed=self.seed)
+        _, body=deliver.description(delta.validate(self.out),self.out)
+        self.assertIn('新收录 **1 条动态**',body)
+        self.assertIn('动态正文 2 份',body)
+        self.assertEqual(body.count('https://t.bilibili.com/123'),1)
+        self.assertIn(r'第一行 \| ＠someone 第二行',body)
+        self.assertNotIn('@someone',body)
+
+    def test_release_notes_distinguish_updates(self):
+        self.video()
+        self.cycle(seed=self.seed)
+        _, body = deliver.description(delta.validate(self.out), self.out)
+        self.assertIn("新收录 **1 个视频**", body)
+        self.assertIn("BV001", body)
+        self.assertIn("## 变更记录", body)
+        self.cycle(confirm=lambda _:True)
+        self.video(description="changed")
+        self.cycle()
+        _, body = deliver.description(delta.validate(self.out), self.out)
+        self.assertNotIn("新收录", body)
+        self.assertIn("更新元数据 1 份", body)
+        self.assertIn("上一批", body)
+
+    @patch("deliver.subprocess.check_output", return_value=b"")
+    def test_network_retry(self, _remote):
         self.video()
         self.cycle(seed=self.seed)
         hub=Hub()
