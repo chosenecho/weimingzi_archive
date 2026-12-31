@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "3,13,23,33,43,53 * * * *"
     - cron: "47 1 * * *"
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main' && github.event.schedule != '*/5 * * * *'
+    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '47 1 * * *')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -36,7 +36,7 @@ jobs:
         run: python3 -B archive/deliver.py publish
 
   scheduled-draft-test:
-    if: github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *' && github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'schedule' && github.event.schedule == '3,13,23,33,43,53 * * * *' && github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

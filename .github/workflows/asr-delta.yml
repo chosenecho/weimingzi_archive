@@ -7,7 +7,7 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "3,13,23,33,43,53 * * * *"
     - cron: "37 2,10,18 * * *"
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main' && github.event.schedule != '*/5 * * * *'
+    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '37 2,10,18 * * *')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +38,7 @@ jobs:
         run: python3 -B archive/asr_delta.py "$MODE"
 
   scheduled-draft-test:
-    if: github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *' && github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'schedule' && github.event.schedule == '3,13,23,33,43,53 * * * *' && github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
