@@ -88,7 +88,17 @@ python3 -B /opt/wmz-release/vmz_health.py
 
 ## 运行与中断
 
-采集每小时检查 B 站。打包每周日北京时间 09:30 检查，GitHub Actions 每天 09:47 尝试取件。检查时间不决定发布日期或资料日期。可用 `systemctl list-timers 'wmz-*'`、`journalctl -u wmz-delta.service` 和 Actions 记录核对进度。采集失败时检查上游运行报告，成功重试会清除未完成标志。不要手动绕过该标志。
+采集每小时检查 B 站。采集成功后由 `wmz-collect.service.d/dispatch.conf` 启动增量检查，保留周日北京时间 09:30 的复查。检查时间不决定资料日期。采集失败时检查上游运行报告，成功重试会清除未完成标志。不要手动绕过该标志。
+
+## ECS 触发两类增量发布
+
+将 `deploy/dispatch.py` 安装到 `/opt/wmz-dispatch/`，将同目录的 `wmz-dispatch.service`、`wmz-dispatch.path`、`wmz-dispatch.timer` 和上述采集服务补充配置按原路径安装到 systemd 系统单元目录。执行 `systemctl daemon-reload` 和 `systemctl enable --now wmz-dispatch.path wmz-dispatch.timer`。两个工作流只接受 main 上的 workflow_dispatch。
+
+仅为本仓库签发 Actions 读写权限的细粒度令牌，保存在 ECS 的 `/etc/wmz-dispatch/token`，目录权限 0700、文件权限 0600。到期前替换令牌。ECS 请求只携带分支和运行模式。GitHub 托管运行器仍经原有受限 SSH 通道取件，使用本次运行的 GITHUB_TOKEN 写 Release。
+
+任一待发包落盘即唤醒服务。每五分钟复查回执，没有包时不发送请求。相同包在十五分钟内不重复派发，仍在运行的任务最长等待两小时。失败保留原包。普通归档按远端附件核对，ASR 按包摘要确认，均不以触发成功作为已发布依据。用 `journalctl -u wmz-dispatch.service` 核对运行编号。遇到 401 或 403 先检查令牌期限、仓库范围和 Actions 权限。
+
+验收时在 ECS 执行 `python3 -B /opt/wmz-dispatch/dispatch.py --draft-test archive` 或将末尾参数改为 `asr`。测试模式只校验现有交付，用合成样本创建草稿、回读并删除，禁止公开和确认生产包。
 
 采集服务通过 `receipt.py` 调用固定的 biliyt。私有 `delivery.json` 记录新采集目录的文件摘要和成功运行编号。采集前核对目录，采集后检查新报告的目标、运行编号和错误数。发布服务按清单核对每个文件，禁止直接搬入历史快照、备份、外部文件或文件链接。外部改动、意外中断或清单丢失时先对照最近成功交付和备份核实原件，保留未登记文件并隔离，不能用当前目录直接重签清单。完整备份须同时保留采集目录和与之配套的交付清单。
 
@@ -104,6 +114,6 @@ ASR 增量逐条列出作品发布日期、标题、视频标识和时长。表�
 
 ## ASR 增量发布
 
-北京时间每天 08:03 检查 B 站新作品，YouTube 采集关闭。GitHub Actions 在北京时间 02:37、10:37、18:37 计划检查交付。没有成品时直接退出。该工作流只在 main 上运行，手动触发默认只验证。取消 `verify_only` 才会尝试发布。ASR 增量不占用普通归档的 Latest。
+北京时间每天 08:03 检查 B 站新作品，YouTube 采集关闭。成品封包后立即通知 GitHub Actions。没有成品时直接退出。手动触发默认只验证。只有 `verify_only` 与 `draft_test` 均关闭时才允许正式发布。ASR 增量不占用普通归档的 Latest。
 
 发布前重新核对公开 ASR-INDEX.csv。仅允许同一待发包续传，附件不一致时停止。公开后逐件回读校验，通过受限取件通道按包摘要确认。下次转写作业处理回执。中断时保留同一包和回执重跑，不能清空队列再导入历史资料。若公开基线更换，先暂停工作流并核对双方索引和启用时间。

@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconcile delivery receipts and retry unconfirmed dispatches
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=wmz-dispatch.service
+
+[Install]
+WantedBy=timers.target

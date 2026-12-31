@@ -1,0 +1,17 @@
+[Unit]
+Description=Dispatch sealed archive and ASR packets
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/wmz-dispatch/dispatch.py
+StateDirectory=wmz-dispatch
+StateDirectoryMode=0700
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/wmz-release/.state/live /var/lib/wmz-asr /var/lib/wmz-asr-feed
+InaccessiblePaths=-/var/lib/wmz-retired -/var/lib/wmz-collector/auth -/root/.secrets -/root/.ssh
+TimeoutStartSec=12min

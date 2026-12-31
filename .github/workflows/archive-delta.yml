@@ -6,8 +6,10 @@ on:
         description: 只取件并校验
         type: boolean
         default: true
-  schedule:
-    - cron: "47 1 * * *"
+      draft_test:
+        description: 仅用合成数据验证草稿上传、回读和删除
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,7 +31,18 @@ jobs:
           WMZ_FEED_SSH: ${{ secrets.WMZ_FEED_SSH }}
         run: python3 -B archive/deliver.py fetch
       - name: 上传差异并核对 GitHub 附件
-        if: github.event_name == 'schedule' || !inputs.verify_only
+        if: ${{ !inputs.draft_test && !inputs.verify_only }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B archive/deliver.py publish
+
+      - name: 验证合成增量草稿
+        if: inputs.draft_test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -Bu archive/draft_probe.py archive run
+      - name: 核实临时草稿已删除
+        if: always() && inputs.draft_test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -Bu archive/draft_probe.py archive cleanup

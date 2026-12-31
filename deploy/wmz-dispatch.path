@@ -1,0 +1,10 @@
+[Unit]
+Description=Detect newly sealed delivery packets
+
+[Path]
+PathChanged=/var/lib/wmz-release/.state/live/public.tar.gz
+PathChanged=/var/lib/wmz-asr-feed/packet.gz
+Unit=wmz-dispatch.service
+
+[Install]
+WantedBy=multi-user.target

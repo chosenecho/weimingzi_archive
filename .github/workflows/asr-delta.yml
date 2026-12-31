@@ -6,8 +6,10 @@ on:
         description: 仅取件和验证
         type: boolean
         default: true
-  schedule:
-    - cron: "37 2,10,18 * * *"
+      draft_test:
+        description: 仅用合成数据验证草稿上传、回读和删除
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,5 +35,16 @@ jobs:
         env:
           WMZ_ASR_SSH: ${{ secrets.WMZ_ASR_SSH }}
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ (github.event_name == 'schedule' || !inputs.verify_only) && 'publish' || 'verify' }}
+          MODE: ${{ (!inputs.draft_test && !inputs.verify_only) && 'publish' || 'verify' }}
         run: python3 -B archive/asr_delta.py "$MODE"
+
+      - name: 验证合成增量草稿
+        if: inputs.draft_test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -Bu archive/draft_probe.py asr run
+      - name: 核实临时草稿已删除
+        if: always() && inputs.draft_test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -Bu archive/draft_probe.py asr cleanup
