@@ -15,6 +15,18 @@
 | 机器转写正文和时间轴字幕 | [ASR 转写基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-base-2017.12.14-2026.12.21) |
 | Markdown 润色稿 | [润色基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/polished-base-2017.12.14-2026.11.26) |
 
+## 用 AI 找视频出处
+
+只记得一段大意？[未明子视频出处检索 MCP](https://github.com/chosenecho/weimingzi-mcp) 可以从校对稿中查找原视频链接、分集、上传日期和上下文。
+
+在 AI 客户端添加远程 MCP，选择 **Streamable HTTP**，认证选 **无**，填入以下地址即可免费使用。
+
+```text
+https://mcp.aivmz.dpdns.org/mcp
+```
+
+> 他好像说过，打游戏想赢就得像上班一样冷静。是哪一期？帮我找链接和原话。
+
 ## 非音视频资料
 
 以下基线和增量包不含视频或音频文件。播放量、评论及其他状态反映采集时点。原件未交付的内容不会自动补写。
