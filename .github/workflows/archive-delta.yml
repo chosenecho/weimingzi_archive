@@ -7,6 +7,7 @@ on:
         type: boolean
         default: true
   schedule:
+    - cron: "*/5 * * * *"
     - cron: "47 1 * * *"
 
 permissions:
@@ -17,7 +18,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
+    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main' && github.event.schedule != '*/5 * * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -33,3 +34,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B archive/deliver.py publish
+
+  scheduled-draft-test:
+    if: github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *' && github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 合成增量、上传草稿并逐件回读
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -Bu archive/scheduled_probe.py archive run
+      - name: 复查并清理本次草稿
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -Bu archive/scheduled_probe.py archive cleanup
