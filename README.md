@@ -7,9 +7,18 @@
 > - **使用该项目二创，不获得任何人的授权**（包括原作者/权利人、第三方素材权利人、原平台以及本仓库维护者）。如果你想拿这些内容去做剪辑、二创、转载、配音、商用或训练模型，必须自己向对应权利人申请授权，并自行承担一切法律与平台风险。
 > - 本项目维护者不对任何二创行为作背书或担保，也不承担任何连带责任。
 
-[**最新一批**](https://github.com/chosenecho/weimingzi_archive/releases/latest) · [累计 SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/latest/download/catalog.sqlite) · [最新一批的校验和](https://github.com/chosenecho/weimingzi_archive/releases/latest/download/SHA256SUMS.txt)
+本库收录未明子在哔哩哔哩和 YouTube 的公开资料。按资料类型下载，转写稿、润色稿和单独收录的音频各自独立发布。
 
-本库按上游交付时的样子保存未明子在哔哩哔哩和 YouTube 的资料，包括字幕、弹幕、元数据、封面、评论、动态、专栏、图片、主页、社区帖和附属资料。**不包含视频或音频文件。** 播放量、评论及其他状态反映采集时点。原件未交付的内容不会自动补写。
+| 资料 | 下载入口 |
+| --- | --- |
+| 字幕、弹幕、评论、动态、专栏、图片和作品元数据 | [最新非音视频资料增量](https://github.com/chosenecho/weimingzi_archive/releases/latest) · [累计 SQLite 目录](https://github.com/chosenecho/weimingzi_archive/releases/latest/download/catalog.sqlite) · [校验和](https://github.com/chosenecho/weimingzi_archive/releases/latest/download/SHA256SUMS.txt) |
+| 机器转写正文和时间轴字幕 | [ASR 转写基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-base-2017.12.14-2026.12.21) |
+| Markdown 润色稿 | [润色基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/polished-base-2017.12.14-2026.11.26) |
+| 神创论、自然神论、神义论 | [单独收录的三段 MP3](https://github.com/chosenecho/weimingzi_archive/releases/tag/audio-1-2-1) |
+
+## 非音视频资料
+
+以下基线和增量包不含视频或音频文件。播放量、评论及其他状态反映采集时点。原件未交付的内容不会自动补写。
 
 | 首次收集顺序 | 资料起止日期 | 本批文件数 |
 | --- | --- | ---: |

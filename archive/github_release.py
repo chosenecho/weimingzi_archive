@@ -2,12 +2,38 @@
 from __future__ import annotations
 
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 from urllib.parse import urlencode
+
+
+def release_text(text: str) -> str:
+    """Keep platform handles as plain names. Preserve URLs, mail and code spans."""
+    return re.sub(
+        r"`+[^`\n]*`+|https?://[^\s<>\])]+|(?<![a-zA-Z0-9_.+%-])@(?=[a-zA-Z0-9_])",
+        lambda m: "" if m[0] == "@" else m[0], text,
+    )
+
+
+class _MentionCheck(HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        classes = (fields.get("class") or "").split()
+        if ("user-mention" in classes or "team-mention" in classes
+                or fields.get("data-hovercard-type") in ("user", "team")):
+            raise ValueError("GitHub account mention in release notes")
+
+
+def check_rendered(html: str):
+    if not isinstance(html, str) or not html.strip():
+        raise ValueError("Missing rendered release notes")
+    parser = _MentionCheck()
+    parser.feed(html)
+    parser.close()
 
 
 def _positive_id(value: int) -> int:
@@ -31,8 +57,8 @@ def _command(method: str, endpoint: str, accept: str = "application/vnd.github+j
 
 
 def _request(method: str, endpoint: str, *, payload: dict | None = None,
-             file: Path | None = None) -> dict | list:
-    args = _command(method, endpoint)
+             file: Path | None = None, accept: str = "application/vnd.github+json") -> dict | list:
+    args = _command(method, endpoint, accept)
     data = b""
     if file is not None:
         # gh opens the file directly, preserving Content-Length without buffering a volume.
@@ -114,6 +140,8 @@ class GitHub:
         return match
 
     def create(self, tag: str, revision: str, title: str, body: str) -> dict:
+        if title != release_text(title) or body != release_text(body):
+            raise ValueError("Unformatted handle in release text")
         payload = dict(tag_name=tag, target_commitish=revision, name=title,
                        body=body, draft=True, prerelease=False)
         row = _release(_request("POST", self._root, payload=payload))
@@ -174,6 +202,10 @@ class GitHub:
 
     def publish(self, rid: int, tag: str, *, latest: bool = True) -> dict:
         endpoint = f"{self._root}/{_positive_id(rid)}"
+        draft = _release(_request("GET", endpoint, accept="application/vnd.github.html+json"), rid)
+        if not draft["draft"] or draft["tag_name"] != tag:
+            raise ValueError("Unexpected draft")
+        check_rendered(draft.get("body_html"))
         payload = {"draft": False, "tag_name": tag}
         if not latest:
             payload["make_latest"] = "false"

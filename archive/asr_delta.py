@@ -16,7 +16,7 @@ import sys
 import tarfile
 import tempfile
 
-from github_release import GitHub
+from github_release import GitHub, release_text
 from privacy import ensure_public
 from storage import require
 
@@ -342,6 +342,7 @@ def publish(hub, dest, m, count, revision):
 ## 如何取用
 
 文字包包含 TXT 与 SRT，JSON 包包含分段和逐词时间戳。将分包解压到同一目录，按视频标识查找。数据库仅登记本批成品。校验和见 SHA256SUMS.txt。"""
+    title, body = release_text(title), release_text(body)
     expected = {
         f.name: dict(name=f.name, size=f.stat().st_size, sha256=sha(f.read_bytes()))
         for f in dest.iterdir()

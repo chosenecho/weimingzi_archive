@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 
 from delta import BASE, CONTROL, REPO, asset, validate
-from github_release import GitHub
+from github_release import GitHub, release_text
 from storage import require
 
 
@@ -80,7 +80,7 @@ def description(m):
 - 首次取回全部非音视频资料时，从基线开始按上一批链接依次取齐各批 ZIP，并使用最新目录。GitHub 自动附带的源码包不含资料。
 - 同路径的历史版本可在 `files` 表按 `source_path` 查询。共用图片的登记表按批保存，查看早期图片时请使用对应批次的登记表。
 """
-    return title,body
+    return release_text(title),release_text(body)
 
 
 def publish(dest, revision, hub):
