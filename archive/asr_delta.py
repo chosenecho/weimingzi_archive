@@ -18,7 +18,7 @@ import tempfile
 
 from github_release import GitHub, release_text
 from privacy import ensure_public
-from storage import require
+from storage import folded, relative, require
 
 REPO = "chosenecho/weimingzi_archive"
 BASE = "asr-base-2017.12.14-2026.12.21"
@@ -77,7 +77,7 @@ def check_scope(rows, keys):
 
 def validate(row):
     require(
-        set(row) == {"item", "pub", "title", "text", "srt", "result"},
+        set(row) == {"item", "pub", "title", "duration_sec", "files", "sha256"},
         "unexpected delivery fields",
     )
     require(
@@ -87,49 +87,36 @@ def validate(row):
     require(
         isinstance(row["title"], str) and 0 < len(row["title"]) <= 240, "invalid title"
     )
-    result = row["result"]
+    duration = row["duration_sec"]
     require(
-        set(result)
-        == {"model", "language", "text", "duration_sec", "segments", "words"},
-        "unexpected transcript fields",
+        type(duration) in (int, float) and duration > 0 and math.isfinite(duration),
+        "invalid duration",
     )
-    duration = result["duration_sec"]
-    require(0 < duration <= 28801 and math.isfinite(duration), "duration invalid")
+    files = row["files"]
     require(
-        result["text"].strip() == row["text"].strip() and row["text"].strip(),
-        "empty or inconsistent text",
+        isinstance(files, dict)
+        and files
+        and isinstance(row["sha256"], dict)
+        and files.keys() == row["sha256"].keys(),
+        "missing files",
     )
-    require(
-        "-->" in row["srt"] and result["segments"] and result["words"],
-        "alignment missing",
-    )
-    require(
-        all(isinstance(result[k], str) for k in ("model", "language")),
-        "invalid model metadata",
-    )
-
-    def timestamps(items, nested=False):
-        require(isinstance(items, list), "invalid alignment")
-        last = 0
-        for item in items:
-            require(
-                set(item)
-                <= (
-                    {"start", "end", "text", "id", "words"}
-                    if nested
-                    else {"start", "end", "text"}
-                )
-                and type(item.get("id", 0)) is int
-                and isinstance(item["text"], str)
-                and last <= item["start"] <= item["end"] <= duration + 1,
-                "invalid timestamp",
-            )
-            last = item["start"]
-            if nested and item.get("words") is not None:
-                timestamps(item["words"])
-
-    timestamps(result["segments"], True)
-    timestamps(result["words"])
+    names = set()
+    for name, text in files.items():
+        # Only public text artifacts cross the transport. Preserve UTF-8 including BOM and CRLF.
+        require(
+            len(relative(name)) == 1
+            and not name.startswith(".")
+            and Path(name).suffix.lower() in {".txt", ".json", ".srt"}
+            and folded(name) not in names,
+            "unsafe filename",
+        )
+        names.add(folded(name))
+        require(
+            isinstance(text, str) and sha(text.encode()) == row["sha256"][name],
+            "delivery mismatch",
+        )
+        if text.startswith("\ufeff"):
+            ensure_public(text[1:])
     ensure_public(row)
     return duration
 
@@ -201,17 +188,19 @@ def build(batch, dest):
         for row in rows:
             duration = validate(row)
             key = row["item"]
-            label = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", row["title"])[:55]
-            stem = f"data/transcripts/{GROUP}/{row['pub']} - {label} [{key}]"
-            paths = [stem + "." + ext for ext in ("txt", "srt", "json")]
-            payload = [
-                row["text"].encode(),
-                row["srt"].encode(),
-                encode(row["result"]) + b"\n",
+            folder = f"data/transcripts/{GROUP}/{key}"
+            files = {
+                f"{folder}/{name}": text.encode()
+                for name, text in sorted(row["files"].items())
+            }
+            for path, data in files.items():
+                target = words if path.lower().endswith(".json") else texts
+                target[path] = data
+            paths = [
+                next((p for p in files if p.lower().endswith(ext)), None)
+                for ext in (".txt", ".srt", ".json")
             ]
-            texts.update(zip(paths[:2], payload[:2]))
-            words[paths[2]] = payload[2]
-            title = Path(stem + ".txt").stem
+            title = row["title"]
             db.execute(
                 "insert into media_items values(NULL,?,?,?,?,?,?,?,?)",
                 (GROUP, key, title, duration, "done", *paths),
@@ -231,8 +220,10 @@ def build(batch, dest):
                         operation="add",
                         last_release_tag=tag,
                         content_sha256=sha(encode(content)),
-                        files=dict(zip(paths, map(sha, payload))),
-                        file_sizes=dict(zip(paths, map(len, payload))),
+                        pub=row["pub"],
+                        title=title,
+                        files={p: sha(data) for p, data in files.items()},
+                        file_sizes={p: len(data) for p, data in files.items()},
                     )
                 )
             )
@@ -255,7 +246,7 @@ def build(batch, dest):
         parent_tag=parent,
         sequence=seq,
         repo=REPO,
-        schema_version=2,
+        schema_version=3,
         db_schema_version=1,
         release_type="delta",
         modules=["asr"],

@@ -1,4 +1,6 @@
 import json
+import tarfile
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,21 +14,18 @@ class AsrDelivery(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.dest = Path(self.temp.name) / "batch"
-        unit = dict(start=0, end=1, text="测试")
+        files = {
+            "media.txt": "测试\r\n",
+            "media.srt": "",
+            "media.json": ' { "future": 42 }\r\n',
+        }
         self.row = dict(
             item="BV1234567890_p2",
             pub="2026-12-25",
             title="示例",
-            text="测试",
-            srt="1\n00:00:00,000 --> 00:00:01,000\n测试\n",
-            result=dict(
-                text="测试",
-                duration_sec=1,
-                language="Chinese",
-                model="test",
-                segments=[unit],
-                words=[unit],
-            ),
+            duration_sec=1,
+            files=files,
+            sha256={k: delta.sha(v.encode()) for k, v in files.items()},
         )
         self.batch = dict(
             rows=[self.row],
@@ -87,11 +86,55 @@ class AsrDelivery(unittest.TestCase):
         rec = json.loads((self.dest / "CHANGES.jsonl").read_bytes())
         self.assertEqual(rec["item_id"], self.row["item"])
 
+    def test_opaque_roundtrip(self):
+        second = dict(self.row, item="BV1234567890_p3")
+        delta.build(dict(self.batch, rows=[self.row, second]), self.dest)
+        recovered = {}
+        for archive in self.dest.glob("*.tar.gz"):
+            with tarfile.open(archive) as tar:
+                for member in tar:
+                    data = tar.extractfile(member).read()
+                    if member.name.endswith(".db"):
+                        db = self.dest / "check.sqlite"
+                        db.write_bytes(data)
+                        conn = sqlite3.connect(db)
+                        self.addCleanup(conn.close)
+                        self.assertEqual(
+                            conn.execute(
+                                "select count(distinct json_path) from media_items"
+                            ).fetchone(),
+                            (2,),
+                        )
+                    else:
+                        recovered[member.name] = data
+        self.assertEqual(
+            recovered,
+            {
+                f"data/transcripts/{delta.GROUP}/{row['item']}/{name}": value.encode()
+                for row in (self.row, second)
+                for name, value in row["files"].items()
+            },
+        )
+
     def test_reject(self):
+        for name, value in [
+            ("../file.txt", "x"),
+            ("a.mp3", "x"),
+            ("x.json", '{"token":"private"}'),
+        ]:
+            with self.assertRaises(ValueError):
+                delta.validate(
+                    dict(
+                        self.row,
+                        files={name: value},
+                        sha256={name: delta.sha(value.encode())},
+                    )
+                )
+
         for values in [
             dict(title="/opt/private/data"),
             dict(item="../other"),
-            dict(text="篡改"),
+            dict(files={**self.row["files"], "media.txt": "篡改"}),
             dict(extra="unknown"),
         ]:
             with self.assertRaises(ValueError):

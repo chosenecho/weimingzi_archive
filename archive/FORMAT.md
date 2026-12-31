@@ -75,6 +75,8 @@ ORDER BY source_path, current DESC, asset;
 
 标签为 `asr-delta-YYYY.MM.DD-YYYY.MM.DD`，日期取本批原视频在北京时间的最早与最晚发布日期。同区间另有新批次时才追加 `-r2` 等序号。
 
-每批有三个 tar.gz 分包。文字包提供 TXT 和 SRT，逐词包提供含分段与词时间的 JSON，数据库包提供本批 SQLite 索引。解到同一目录后，文件位于 `data/transcripts/bili_23191782/`，索引位于 `data/db/deltas/`。索引表 `media_items` 用 `source_group` 和 `video_id` 标识成品，多分 P 保留 `_pN`。数据库只含本批，不能覆盖基线库。
+每批有三个 tar.gz 分包。文字包提供 TXT 和 SRT，逐词包提供含分段与词时间的 JSON，数据库包提供本批 SQLite 索引。解到同一目录后，文件位于 `data/transcripts/bili_23191782/<video_id>/`，索引位于 `data/db/deltas/`。索引表 `media_items` 用 `source_group` 和 `video_id` 标识成品，多分 P 保留 `_pN`。数据库只含本批，不能覆盖基线库。
 
 `MANIFEST.json` 登记基线、上一标签、批次序号与包摘要。`CHANGES.jsonl` 逐条登记文件大小及 SHA-256。`SHA256SUMS.txt` 校验其余五件附件。
+
+新增量使用清单版本 3。每个作品目录内保留上游文件名及原始字节，允许不同分 P 使用相同文件名。`CHANGES.jsonl` 从采集记录取得 `pub`、`title` 和 `duration_sec`，后者为作品时长。清单版本与转录文档版本相互独立。档案库不定义转录字段、时间单位或对齐方式。历史基线保持原状。

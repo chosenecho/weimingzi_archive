@@ -269,9 +269,7 @@ def asr_notes(dest, m, count):
     total = 0
     for row in rows:
         key = row["item_id"]
-        stem = Path(next(p for p in row["files"] if p.endswith(".txt"))).stem
-        day, title = stem.split(" - ", 1)
-        title = title.removesuffix(f" [{key}]")
+        day, title = row["pub"], row["title"]
         duration = round(row["duration_sec"])
         total += row["duration_sec"]
         lines.append(

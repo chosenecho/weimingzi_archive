@@ -47,6 +47,12 @@
 
 ## ASR 独立增量
 
-ASR 项目独立调用 biliyt 和千问客户端，按作品标识及分 P 去重。媒体、任务状态、云端调用和原始响应均留在转写侧。档案库只接收已完成的转写，独立发布 ASR 增量，不改普通归档目录或润色基线。
+调度程序按作品标识及分 P 去重，将 biliyt 取得的原始媒体交给独立的千问 Pipeline CLI。媒体、任务状态、云端调用和原始响应均留在转写侧。档案库只接收已完成的转写，独立发布 ASR 增量，不改普通归档目录或润色基线。
 
 首批接续 [ASR 基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/asr-base-2017.12.14-2026.12.21)，其后逐批记录上一标签。上游按北京时间 2026-12-31 07:38:28 启用，只处理此后新发布的目标 B 站作品。基线截止日到启用前的作品不补录。发布端另核验公开索引摘要、已交付键和日期范围。
+
+### 新增转写的交付边界
+
+[Server](https://github.com/chosenecho/qwen3-asr-server) 负责 Modal 异步推理及完成时间。[Pipeline](https://github.com/chosenecho/qwen3-asr-pipeline) 负责输入身份、选轨、时间映射和[转录契约](https://github.com/chosenecho/qwen3-asr-pipeline/blob/main/docs/TRANSCRIPT_CONTRACT.md)。调度程序为每个输入保留独立输出库，成功后只调用公开的 `read_single` 取件。未完成的任务保留在原库中，重试复用同一输入和输出路径。
+
+成品交接清单只包含作品身份、采集元数据、文件名、可公开的 UTF-8 文件及逐件摘要。档案库核验路径、字节完整性和公开安全，按作品分目录保存。转录 JSON 不经重排或重写。历史成品不进入新流程。
