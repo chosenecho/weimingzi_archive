@@ -63,13 +63,10 @@ class DraftOnly(gh.GitHub):
             x["name"] for x in assets
         }:
             raise ValueError("Wrong asset list")
-        self.rid=rid
-        self.verified={}
         for x in assets:
             digest = asr_delta.sha(files[x["name"]].read_bytes())
             if self._readback(x["id"], x["size"]) != digest:
                 raise ValueError("Readback mismatch")
-            self.verified[x["name"]]=[digest,x["size"]]
             print("READBACK", x["name"], x["size"], digest, flush=True)
         print("VERIFIED", len(assets), "draft=true", flush=True)
         raise Complete
@@ -96,42 +93,27 @@ def cleanup():
     print("DELETED", row["id"], tag)
 
 
-def send(command):
-    return asr_delta.transfer("qa1725 " + command, account="wmzfeed" if kind=="archive" else "wmzasrfeed")
-
-
 def run():
-    import base64, gzip, tempfile, time
-    if kind=="archive":
-        os.environ["WMZ_ASR_SSH"]=os.environ.pop("WMZ_FEED_SSH")
-    data=send("fetch")
-    key=asr_delta.sha(data)
-    print("FETCHED",kind,key,len(data))
-    with tempfile.TemporaryDirectory() as tmp:
-        hub.dest=Path(tmp)/"batch"
-        try:
-            if kind=="archive":
-                deliver.unpack(data,hub.dest)
-                hub.production_tag=deliver.validate(hub.dest)["tag"]
-                deliver.publish(hub.dest,rev,hub)
-            else:
-                batch=json.loads(gzip.decompress(data))
-                asr_delta.check_scope(batch['rows'],asr_delta.public_keys())
-                m=asr_delta.build(batch,hub.dest)
-                hub.production_tag=m["tag"]
-                asr_delta.publish(hub,hub.dest,m,len(batch["rows"]),rev)
-            raise RuntimeError("missing verification")
-        except Complete:
-            pass
-        proof=dict(key=key,id=hub.rid,tag=hub.production_tag,run=os.environ["GITHUB_RUN_ID"],draft=True,files=hub.verified)
-        if send("ack "+base64.urlsafe_b64encode(asr_delta.encode(proof)).decode()).strip()!=b'OK':
-            raise ValueError("receipt refused")
-        for i in range(12):
-            if send("status "+key).decode().strip()==proof["run"]:
-                print("ECS_CONFIRMED",kind,key,proof['run'],hub.rid,flush=True)
-                return
-            time.sleep(1)
-        raise RuntimeError("unconfirmed")
+    t = Delta() if kind == "archive" else AsrDelivery()
+    t.setUp()
+    try:
+        if kind == "archive":
+            t.video()
+            hub.production_tag = t.cycle(seed=t.seed)
+            hub.dest = t.out
+            deliver.publish(t.out, rev, hub)
+        else:
+            m = asr_delta.build(t.batch, t.dest)
+            hub.production_tag = m["tag"]
+            hub.dest = t.dest
+            asr_delta.publish(hub, t.dest, m, 1, rev)
+        raise RuntimeError("Missing draft verification")
+    except Complete:
+        pass
+    finally:
+        t.doCleanups()
+
+
 if sys.argv[2] == "cleanup":
     cleanup()
 else:

@@ -277,7 +277,7 @@ def build(batch, dest):
     return manifest
 
 
-def transfer(command, account="wmzasrfeed"):
+def transfer(command):
     config = json.loads(os.environ["WMZ_ASR_SSH"])
     require(re.fullmatch("[a-zA-Z0-9.-]+", config["host"]), "bad host")
     with tempfile.TemporaryDirectory() as tmp:
@@ -304,7 +304,7 @@ def transfer(command, account="wmzasrfeed"):
                 "ConnectTimeout=25",
                 "-o",
                 f"UserKnownHostsFile={hosts}",
-                account + "@" + config["host"],
+                "wmzasrfeed@" + config["host"],
                 command,
             ],
             stderr=subprocess.DEVNULL,

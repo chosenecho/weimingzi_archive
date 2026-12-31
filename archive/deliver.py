@@ -37,15 +37,6 @@ def fetch(dest):
         if data.stat().st_size==9 and data.read_bytes()==b'NO_BATCH\n':
             print('No pending delivery')
             return
-        unpack_file(data,dest)
-
-def unpack(raw,dest):
-    with tempfile.TemporaryDirectory() as tmp:
-        data=Path(tmp)/'packet'
-        data.write_bytes(raw)
-        unpack_file(data,dest)
-
-def unpack_file(data,dest):
         dest.mkdir(exist_ok=False)
         total=0
         with tarfile.open(data, 'r|gz') as tar:
@@ -57,7 +48,7 @@ def unpack_file(data,dest):
                         re.fullmatch(r'archive-delta-[0-9.r-]+-\d{3}\.zip',member.name), 'unexpected filename')
                 with tar.extractfile(member) as source, (dest/member.name).open('xb') as out:
                     shutil.copyfileobj(source,out)
-        print('Verified',validate(dest)['tag'])
+    print('Verified',validate(dest)['tag'])
 
 
 def description(m, dest):
