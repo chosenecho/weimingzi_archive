@@ -2,7 +2,7 @@ from pathlib import Path
 import os, sys, json, sqlite3, datetime as dt, subprocess, shutil, tempfile, fcntl, gzip, grp
 
 from asr_delta import BASE, GROUP, validate, encode, sha, build
-from storage import require
+from storage import identity, matches, materialize, require
 
 root = Path(__file__).resolve().parent
 home = Path("/var/lib/wmz-asr")
@@ -115,8 +115,17 @@ def read_row(item):
     return row
 
 
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def seal(db):
     if packet.exists():
+        original = identity(packet)
         raw = packet.read_bytes()
         digest = sha(raw)
         receipt = feed / "receipts" / digest
@@ -135,12 +144,21 @@ def seal(db):
                 == digest,
                 "receipt mismatch",
             )
+            # systemd mounts feed and home separately. Keep the packet until
+            # both the verified copy and the database commit are durable.
+            sealed = home / "sealed" / (digest + ".gz")
+            if not sealed.exists():
+                materialize(packet, sealed, len(raw), digest)
+            require(matches(sealed, len(raw), digest), "sealed packet mismatch")
+            sync_directory(sealed.parent)
             for r in batch["rows"]:
                 db.execute(
                     "update queue set phase='published' where item=? and phase='ready'",
                     (r["item"],),
                 )
-        packet.replace(home / "sealed" / (digest + ".gz"))
+        require(identity(packet) == original, "packet changed during confirmation")
+        packet.unlink()
+        sync_directory(feed)
         print("confirmed", batch["tag"])
     rows = []
     total = 0

@@ -67,7 +67,7 @@ def acknowledge(kind, packet, digest):
     elif (packet.parent / "receipts" / digest).is_file():
         subprocess.run(
             [
-                "/opt/wmz-asr/pipeline/.venv/bin/python",
+                "/opt/wmz-asr/upstream/.venv/bin/python",
                 "-B",
                 "/opt/wmz-asr/worker.py",
                 "--seal",
