@@ -24,12 +24,13 @@ KINDS = dict(
     other="其他资料",
 )
 ROLES = dict(
-    dynamic="动态正文",
+    dynamic="动态内容",
     article="专栏正文",
-    metadata="元数据",
+    metadata="作品信息",
+    playlist="分 P 目录",
     subtitle="字幕",
     danmaku="弹幕",
-    comment="评论",
+    comment="评论快照",
     comment_status="评论状态",
     profile="主页资料",
     image="图片",
@@ -38,7 +39,13 @@ ROLES = dict(
     community="社区帖",
     favorite="收藏夹",
 )
-SHARED = dict(card_images="卡片图片", comment_images="评论图片", audio="音乐登记")
+WORKS = {
+    "dynamic": "条",
+    "article": "篇",
+    "video": "个",
+    "community": "条",
+    "music": "首",
+}
 
 
 def download(tag, name, label):
@@ -82,11 +89,11 @@ def layout(tag, summary, details, instructions, base=None, parent=None):
     return body
 
 
-def cell(value):
+def cell(value, limit=90):
     # Treat external titles as text, never as mentions, markup or table separators.
     text = " ".join(value.split()).replace("@", "＠")
     text = re.sub(r"https?://\S+", "〔链接〕", text)
-    text = text[:44] + "…" if len(text) > 45 else text
+    text = text[:limit] + "…" if len(text) > limit else text
     return re.sub(r"([\\|`*_[\]~])", r"\\\1", html.escape(text, quote=False))
 
 
@@ -124,10 +131,38 @@ def excerpt(dest, item):
     )
 
 
-def counts(counter, labels):
-    return "、".join(
-        f"{labels.get(k, k)} {v:,} 份" for k, v in sorted(counter.items()) if v
+def content_changes(items, previous):
+    """Describe the content once even when several formats carry it."""
+    labels = {False: set(), True: set()}
+    for row, item in items:
+        part, role, lang = row["part"], row["role"], row["language"]
+        label = ROLES.get(role, "相关资料")
+        if role == "subtitle" and lang:
+            language = {
+                "zh": "中文",
+                "zh-Hans": "简体中文",
+                "zh-Hant": "繁体中文",
+                "en": "英文",
+                "ja": "日文",
+            }.get(lang, cell(lang) + " ")
+            label = language + label
+        if part:
+            label = cell(part) + " " + label
+        existed = item["action"] == "update" or (part, role, lang) in previous
+        labels[existed].add(label)
+    labels[False] -= labels[True]
+    return "；".join(
+        verb + "、".join(sorted(labels[old]))
+        for old, verb in [(False, "补充"), (True, "更新")]
+        if labels[old]
     )
+
+
+def work_label(kind, code, name):
+    label = cell(name or code)
+    if kind == "dynamic" and code.isdigit():
+        return f"{label} · [原动态](https://t.bilibili.com/{code})"
+    return f"{label} · {cell(code)}" if name else label
 
 
 def archive_details(dest, m):
@@ -144,92 +179,70 @@ def archive_details(dest, m):
                 "SELECT * FROM inventory WHERE asset GLOB ?", (pattern,)
             )
         }
-        prior = set(
-            map(
-                tuple,
-                db.execute(
-                    "SELECT DISTINCT platform,target_id,kind,code FROM files WHERE asset NOT GLOB ?",
-                    (pattern,),
-                ),
-            )
-        )
+        prior = defaultdict(set)
+        for row in db.execute(
+            "SELECT DISTINCT platform,target_id,kind,code,part,role,language FROM files WHERE asset NOT GLOB ?",
+            (pattern,),
+        ):
+            prior[tuple(row[:4])].add(tuple(row[4:]))
     groups = defaultdict(list)
-    totals = {"add": Counter(), "update": Counter()}
     for item in changes:
-        r = rows[item["stored_path"]]
-        key = tuple(r[k] for k in ("platform", "target_id", "kind", "code"))
-        groups[key].append((r, item))
-        totals[item["action"]][r["role"]] += 1
+        row = rows[item["stored_path"]]
+        if row["kind"] in WORKS:
+            key = tuple(row[k] for k in ("platform", "target_id", "kind", "code"))
+            groups[key].append((row, item))
     if len(changes) != m["files"] or len(rows) != len(changes):
         raise ValueError("Incomplete changelog")
-    lines = []
-    new = Counter()
+
+    added, updated = [], []
+    counts = Counter()
     for key, items in sorted(
         groups.items(), key=lambda g: (g[1][0][0]["published"] or "9999", g[0])
     ):
         platform, _, kind, code = key
-        r = items[0][0]
-        label = KINDS.get(kind, kind)
-        if kind in ("attachments", "profile"):
-            name = SHARED.get(code, "主页与合集" if kind == "profile" else code)
-            day = "—"
-        else:
-            day = r["published"] or "—"
-            name = r["title"]
-            if not name and kind == "dynamic":
-                for row, item in items:
-                    if row["source_path"].endswith("/dynamic.json"):
-                        name = excerpt(dest, item)
-                        break
-            if key not in prior and kind in (
-                "dynamic",
-                "article",
-                "video",
-                "community",
-                "music",
-            ):
-                new[label] += 1
-        link = cell(code)
-        if kind == "dynamic" and code.isdigit():
-            link = (
-                f"[原动态](https://t.bilibili.com/{code})"
-                if name
-                else f"[{code}](https://t.bilibili.com/{code})"
-            )
+        first = items[0][0]
+        name = first["title"]
+        if not name and kind == "dynamic":
+            for row, item in items:
+                if row["source_path"].endswith("/dynamic.json"):
+                    name = excerpt(dest, item)
+                    # Prefer a complete opening sentence over a cut-off paragraph.
+                    opening = re.split(r"(?<=[。！？])", name, maxsplit=1)[0]
+                    if len(name) > 60 and len(opening) >= 12:
+                        name = opening
+                    break
         site = "B 站" if platform == "bilibili" else "YouTube"
-        detail = []
-        for action, verb in [("add", "新增"), ("update", "更新")]:
-            roles = Counter(
-                row["role"] for row, item in items if item["action"] == action
-            )
-            if roles:
-                detail.append(verb + counts(roles, ROLES))
-        desc = cell(name)
-        if kind not in ("attachments", "profile"):
-            desc = (desc + " · " if desc else "") + link
-        lines.append(f"| {day} | {site} · {label} | {desc} | {'；'.join(detail)} |")
-    headline = "、".join(
-        f"{n:,} {'条' if k in ('动态', '社区帖') else '篇' if k == '专栏' else '个'}{k}"
-        for k, n in sorted(new.items())
-    )
-    intro = f"新收录 **{headline}**。" if headline else ""
-    summary = (
-        intro
-        + f"本批共 **{len(changes):,} 份文件**，新增 {sum(totals['add'].values()):,} 份，更新 {sum(totals['update'].values()):,} 份。"
-    )
-    detail = table(
-        "| 作品发布日期 | 类型 | 标题、原文摘录或标识 | 文件变化 |\n| --- | --- | --- | --- |",
-        lines,
-    )
-    detail += "\n\n" + "\n".join(
-        f"- **{verb}** {counts(totals[action], ROLES)}。"
-        for action, verb in [("add", "新增"), ("update", "更新")]
-        if totals[action]
-    )
-    detail += (
-        "\n\n同一内容的 JSON 和 Markdown 分别计为文件。主页和共用附件不计入作品数。"
-    )
-    return summary, detail
+        day = first["published"] or "—"
+        line = f"| {day} | {site} · {KINDS[kind]} | {work_label(kind, code, name)} |"
+        if key in prior:
+            updated.append(f"{line} {content_changes(items, prior[key])} |")
+        else:
+            added.append(line)
+            counts[kind] += 1
+
+    summary, sections = [], []
+    header = "| 作品发布日期 | 类型 | 标题或原文摘录 |"
+    if added:
+        headline = "、".join(
+            f"{n:,} {WORKS[k]}{KINDS[k]}" for k, n in sorted(counts.items())
+        )
+        summary.append(f"新收录 **{headline}**。")
+        sections.extend(
+            ["### 新增作品", table(header + "\n| --- | --- | --- |", added)]
+        )
+    if updated:
+        summary.append(f"**{len(updated):,} 个已有作品**的归档资料有更新。")
+        sections.extend(
+            [
+                "### 已有作品更新",
+                table(header + " 更新内容 |\n| --- | --- | --- | --- |", updated),
+            ]
+        )
+    elif added:
+        summary.append("已有作品无更新。")
+    if not sections:
+        return "本批仅更新附属资料。", "没有新增作品或已有作品更新。"
+    return "".join(summary), "\n\n".join(sections)
 
 
 def archive_notes(dest, m):
@@ -269,7 +282,7 @@ def asr_notes(dest, m, count):
         "| 作品发布日期 | 新增转写 | 视频标识 | 时长 |\n| --- | --- | --- | ---: |",
         sorted(lines),
     )
-    detail += "\n\n每条均含 TXT 正文、SRT 字幕和带逐词时间戳的 JSON。机器识别可能有误。"
+
     links = " · ".join(
         download(
             m["tag"],
@@ -287,7 +300,7 @@ def asr_notes(dest, m, count):
         summary,
         detail,
         links
-        + "\n\n将所需分包解压到同一目录。本批数据库只登记新增转写，请保留基线库。",
+        + "\n\n机器识别可能有误。将所需分包解压到同一目录。本批数据库只登记新增转写，请保留基线库。",
         m["base_tag"],
         m["parent_tag"],
     )
