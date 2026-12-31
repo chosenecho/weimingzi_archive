@@ -12,7 +12,7 @@ from test_asr_delta import AsrDelivery
 from test_delta import Delta
 
 repo = asr_delta.REPO
-if (os.environ["GITHUB_EVENT_NAME"] != "schedule"
+if (os.environ["GITHUB_EVENT_NAME"] != "push"
         or os.environ["GITHUB_REPOSITORY"] != repo
         or os.environ["GITHUB_REF"] != "refs/heads/main"):
     raise RuntimeError("Unexpected workflow context")
