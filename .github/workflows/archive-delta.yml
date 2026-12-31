@@ -27,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - name: 校验 ECS 已封存的资料
+        if: ${{ !inputs.draft_test }}
         env:
           WMZ_FEED_SSH: ${{ secrets.WMZ_FEED_SSH }}
         run: python3 -B archive/deliver.py fetch
@@ -39,6 +40,7 @@ jobs:
       - name: 验证合成增量草稿
         if: inputs.draft_test
         env:
+          WMZ_FEED_SSH: ${{ secrets.WMZ_FEED_SSH }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -Bu archive/draft_probe.py archive run
       - name: 核实临时草稿已删除
