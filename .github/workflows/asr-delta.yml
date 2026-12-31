@@ -7,7 +7,6 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: "3,13,23,33,43,53 * * * *"
     - cron: "37 2,10,18 * * *"
 
 permissions:
@@ -18,7 +17,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '37 2,10,18 * * *')
+    if: github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,21 +35,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ (github.event_name == 'schedule' || !inputs.verify_only) && 'publish' || 'verify' }}
         run: python3 -B archive/asr_delta.py "$MODE"
-
-  scheduled-draft-test:
-    if: github.event_name == 'schedule' && github.event.schedule == '3,13,23,33,43,53 * * * *' && github.repository == 'chosenecho/weimingzi_archive' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: 合成增量、上传草稿并逐件回读
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -Bu archive/scheduled_probe.py asr run
-      - name: 复查并清理本次草稿
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -Bu archive/scheduled_probe.py asr cleanup
