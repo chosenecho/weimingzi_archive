@@ -40,7 +40,7 @@ https://mcp.aivmz.dpdns.org/mcp
 | 首次收集顺序 | 资料起止日期 | 本批文件数 |
 | --- | --- | ---: |
 | [非音视频资料基线](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-base-2017.12.14-2026.12.26) | 2017-12-14 ~ 2026-12-26 | 24,893 |
-| [首批增量](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.12.28-2026.12.29) | 2026-12-28 ~ 2026-12-29 | 35 |
+| [首个周增量](https://github.com/chosenecho/weimingzi_archive/releases/tag/archive-delta-2026.12.28-2027.01.02) | 2026-12-28 ~ 2027-01-02 | 130 |
 
 后续批次见 [Releases](https://github.com/chosenecho/weimingzi_archive/releases)。日期取自作品发表时间，随附主页的采集时间不延长作品日期范围。接续时请按每批的“上一批”链接查找。
 
