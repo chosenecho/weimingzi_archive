@@ -70,7 +70,7 @@ def acknowledge(kind, packet, digest):
                 "/opt/wmz-asr/upstream/.venv/bin/python",
                 "-B",
                 "/opt/wmz-asr/worker.py",
-                "--seal",
+                "--ack-only",
             ],
             cwd="/opt/wmz-asr",
             check=True,

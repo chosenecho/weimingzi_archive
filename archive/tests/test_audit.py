@@ -78,6 +78,33 @@ class Audit(unittest.TestCase):
         with self.assertRaisesRegex(audit.Fault,'交付文件'):
             self.verify(False)
 
+    def failed_report(self):
+        with patch.object(receipt, 'HOME', self.home), patch.object(receipt, 'LIVE', self.live), \
+                patch.object(audit, 'REPORTS', self.home), patch('builtins.print') as output:
+            self.assertEqual(audit.main(False), 1)
+        report = delta.read(self.home/'daily.json')
+        self.assertEqual(report, delta.read(self.home/'latest.json'))
+        self.assertNotIn('PRIVATE', str(report))
+        self.assertNotIn('PRIVATE', output.call_args.args[0])
+        return report['errors'][0]
+
+    def test_incomplete_and_readonly_are_distinguished(self):
+        (self.home/'.incomplete').touch()
+        self.assertEqual(self.failed_report(), '采集交付：采集未完成，交付尚未确认')
+        path = self.home/'state/last_run.json'
+        last = delta.read(path)
+        last['targets'][0].update(failed=1, errors=['[Errno 30] /PRIVATE/auth/bilibili.txt'])
+        receipt.save(path, last)
+        self.assertIn('认证文件只读', self.failed_report())
+        (self.home/'.incomplete').unlink()
+        self.assertIn('采集报告未通过', self.failed_report())
+
+    def test_bad_json_and_unexpected_errors_are_redacted(self):
+        (self.live/'state.json').write_text('PRIVATE')
+        self.assertEqual(self.failed_report(), '发布状态与目录摘要：JSON 格式错误')
+        with patch.object(receipt, 'approved', side_effect=RuntimeError('PRIVATE')):
+            self.assertEqual(self.failed_report(), '采集交付：未分类异常')
+
     def test_weekly_checks_earlier_release(self):
         self.add_video('BVtwo')
         delta.cycle(self.source,self.live)

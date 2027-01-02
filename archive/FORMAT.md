@@ -71,6 +71,8 @@ WHERE role = 'registry' AND code IN ('comment_images', 'card_images')
 ORDER BY source_path, current DESC, asset;
 ```
 
+历史批次合并时，清单中的 `ordered_versions: true` 表示同一来源键可能包含多个版本。`CHANGES.jsonl` 按原交付顺序排列，每个版本使用独立的 `stored_path`，同一键仅最后一条为本批结束时的当前版本。按顺序重放全部行，使用 `files` 核对完整历史，使用 `inventory` 查询当前版本。未标记的增量仍要求每个来源键只出现一次。
+
 ## ASR 增量附件
 
 标签为 `asr-delta-YYYY.MM.DD-YYYY.MM.DD`，日期取本批原视频在北京时间的最早与最晚发布日期。同区间另有新批次时才追加 `-r2` 等序号。

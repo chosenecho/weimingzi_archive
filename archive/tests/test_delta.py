@@ -81,6 +81,53 @@ class Delta(unittest.TestCase):
     def cycle(self, **kw):
         return delta.cycle(self.src,self.root,**kw)
 
+    def test_weekly_archive_includes_seven_days_and_ack_never_packs(self):
+        for day in range(1, 8):
+            self.video(f'BV{day:010}', f'202701{day:02}')
+        tag = self.cycle(seed=self.seed)
+        self.assertEqual(tag, 'archive-delta-2027.01.01-2027.01.07')
+        self.assertEqual(delta.validate(self.out)['files'], 7)
+        self.video('BV0000000008', '20270108')
+        self.cycle(confirm=lambda _: True, ack_only=True)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(self.cycle(), 'archive-delta-2027.01.08-2027.01.08')
+        self.assertEqual(delta.validate(self.out)['files'], 1)
+        self.cycle(confirm=lambda _: True, ack_only=True)
+        self.assertEqual(self.cycle(), 'unchanged')
+
+    def test_weekly_timers_are_the_only_automatic_packers(self):
+        deploy = Path(__file__).resolve().parents[2]/'deploy'
+        for name in ('wmz-delta', 'wmz-asr-weekly'):
+            timer = (deploy/(name+'.timer')).read_text()
+            self.assertEqual([x for x in timer.splitlines() if x.startswith('OnCalendar=')],
+                             ['OnCalendar=Sun *-*-* 08:30:00 Asia/Shanghai'])
+            self.assertIn('Unit='+name+'.service', timer)
+        for unit in [deploy/'wmz-collect.service', *(deploy/'wmz-collect.service.d').glob('*.conf')]:
+            self.assertNotIn('wmz-delta.service', unit.read_text())
+
+    def test_repacked_history_requires_distinct_paths_and_ordered_updates(self):
+        m = dict(files=2)
+        rows = [dict(key='same', stored_path='a', action='add'),
+                dict(key='same', stored_path='b', action='update')]
+        self.assertFalse(delta.valid_entries(m, rows))
+        m['ordered_versions'] = True
+        self.assertTrue(delta.valid_entries(m, rows))
+        self.assertFalse(delta.valid_entries(m, rows[::-1]))
+        rows[1]['stored_path'] = 'a'
+        self.assertFalse(delta.valid_entries(m, rows))
+
+    def test_replaced_tags_stay_reserved(self):
+        self.video()
+        self.cycle(seed=self.seed)
+        self.cycle(confirm=lambda _: True, ack_only=True)
+        state = delta.read(self.root/'state.json')
+        old = 'archive-delta-2026.12.28-2026.12.28'
+        state['reserved_tags'] = [old]
+        delta.save(self.root/'state.json', state)
+        self.video('BV002', '20261228')
+        self.assertEqual(self.cycle(), old+'-r2')
+        self.assertEqual(delta.validate(self.out)['parent'],state['tags'][-1])
+
     def test_data_dates(self):
         tag, span = delta.dates(['2026-12-30', '', '2026-12-27'], [])
         self.assertEqual(tag, 'archive-delta-2026.12.27-2026.12.30')

@@ -65,7 +65,11 @@ python -B -m unittest discover -s tests -v
 5. 配置单独的只读 SSH 账号 `wmzfeed`，密钥强制命令为 `deploy/export-batch.sh` 安装后的绝对路径，使用 `restrict`。家目录、公钥和脚本由管理员持有。仓库 Actions 密钥 `WMZ_FEED_SSH` 包含 `host`、`known` 和专用 `key`。不得使用个人 SSH 密钥。先手动触发工作流并勾选只校验，通过后取消勾选进行实际发布。
 6. 在 ECS 上用 `python3 -B delta.py /var/lib/wmz-collector/downloads <发布数据根> --ack-only` 核实公开附件。再对同一交付目录运行一次常规命令，确认未重复出包。每次只处理一个待发批次。确认完毕后运行 `systemctl enable --now wmz-collect.timer wmz-delta.timer`。
 
+采集服务把宿主机的 `auth/` 只读挂载到服务内的 `/run/wmz-collect-auth-source`，每轮以 0600 权限复制 `bilibili.txt` 到独立运行目录。原配置路径在服务内指向该副本。服务退出时 systemd 回收两个运行目录，回写不会保留。更新凭据时只更新宿主机原件。部署后检查服务内源挂载只读、工作副本可写，并核对退出后原件摘要未变、运行目录已回收。
+
 ## 归档审计
+
+失败报告的 `stage` 标明检查环节，`errors` 只输出固定诊断。若交付未完成，审计会检查最近采集报告是否出现认证文件只读错误。最近报告可能来自上一轮，排查时应比对任务时间。不要把原始异常、路径或上游响应写入审计报告。
 
 将 `archive/audit.py` 和 `deploy/vmz_health.py` 置于 `/opt/wmz-release/`，与归档模块一起部署。安装 `deploy/vmz-audit-*.service` 和 `deploy/vmz-audit-*.timer` 后执行以下命令。计时器使用 ECS 的北京时间。
 
@@ -88,11 +92,13 @@ python3 -B /opt/wmz-release/vmz_health.py
 
 ## 运行与中断
 
-采集每小时检查 B 站。采集成功后由 `wmz-collect.service.d/dispatch.conf` 启动增量检查，保留周日北京时间 09:30 的复查。检查时间不决定资料日期。采集失败时检查上游运行报告，成功重试会清除未完成标志。不要手动绕过该标志。
+采集每小时检查 B 站。普通归档和转写均在北京时间每周日 08:30 开始汇总，各自最多生成一个新批次。普通归档比较最近成功交付与上次已确认的目录，同一路径取当前版本。转写汇总当时已完成且未发布的成品。迟到或补采的资料随下一批交付。只有主页刷新或没有新增资料时，普通归档不发包。转写没有成品时也不发包。检查时间不决定资料日期。采集失败时检查上游运行报告，成功重试会清除未完成标志。不要手动绕过该标志。
+
+升级时先备份并移出旧的 `/etc/systemd/system/wmz-collect.service.d/dispatch.conf`，确认 `systemctl show wmz-collect -p OnSuccess` 为空。安装 `wmz-delta.timer`、`wmz-asr-weekly.service` 和 `wmz-asr-weekly.timer`，同步更新 worker 和 dispatch 脚本。执行 `systemctl daemon-reload`、`systemctl enable --now wmz-asr-weekly.timer wmz-delta.timer` 及 `systemctl restart wmz-delta.timer`，用 `systemctl list-timers wmz-delta.timer wmz-asr-weekly.timer` 确认两者的下次时间。两项定时器都允许关机后补跑。
 
 ## ECS 触发两类增量发布
 
-将 `deploy/dispatch.py` 安装到 `/opt/wmz-dispatch/`，将同目录的 `wmz-dispatch.service`、`wmz-dispatch.path`、`wmz-dispatch.timer` 和上述采集服务补充配置按原路径安装到 systemd 系统单元目录。执行 `systemctl daemon-reload` 和 `systemctl enable --now wmz-dispatch.path wmz-dispatch.timer`。两个工作流只接受 main 上的 workflow_dispatch。
+将 `deploy/dispatch.py` 安装到 `/opt/wmz-dispatch/`，将同目录的 `wmz-dispatch.service`、`wmz-dispatch.path`、`wmz-dispatch.timer` 安装到 systemd 系统单元目录。执行 `systemctl daemon-reload` 和 `systemctl enable --now wmz-dispatch.path wmz-dispatch.timer`。两个工作流只接受 main 上的 workflow_dispatch。
 
 仅为本仓库签发 Actions 读写权限的细粒度令牌，保存在 ECS 的 `/etc/wmz-dispatch/token`，目录权限 0700、文件权限 0600。到期前替换令牌。ECS 请求只携带分支和运行模式。GitHub 托管运行器仍经原有受限 SSH 通道取件，使用本次运行的 GITHUB_TOKEN 写 Release。
 
@@ -114,9 +120,9 @@ ASR 增量逐条列出作品发布日期、标题、视频标识和时长。表�
 
 ## ASR 增量发布
 
-北京时间每天 08:03 检查 B 站新作品，YouTube 采集关闭。成品封包后立即通知 GitHub Actions。没有成品时直接退出。手动触发默认只验证。只有 `verify_only` 与 `draft_test` 均关闭时才允许正式发布。ASR 增量不占用普通归档的 Latest。
+北京时间每天 08:03 检查 B 站新作品，YouTube 采集关闭。日常任务只生成成品并标记 ready。周日 08:30 由独立服务调用 `worker.py --weekly` 汇总成品，封包后通知 GitHub Actions。超过交付上限时保留队列并报错。手动触发默认只验证。只有 `verify_only` 与 `draft_test` 均关闭时才允许正式发布。ASR 增量不占用普通归档的 Latest。
 
-发布前重新核对公开 ASR-INDEX.csv。仅允许同一待发包续传，附件不一致时停止。公开后逐件回读校验，通过受限取件通道按包摘要确认。调度程序收到回执后调用 `worker.py --seal`，转写作业启动时也会检查回执。
+发布前重新核对公开 ASR-INDEX.csv。仅允许同一待发包续传，附件不一致时停止。公开后逐件回读校验，通过受限取件通道按包摘要确认。调度程序收到回执后调用 `worker.py --ack-only`，只确认原包，保留后来完成的资料供下周汇总。旧参数 `--seal` 也只确认回执。
 
 待发目录与封存目录可位于不同挂载点。程序先在封存目录写入并核对包的大小和 SHA-256，再提交发布记录，最后移除待发包。中断时保留原包和回执重试，已核验的同名封存包可复用。若同名包内容不同，保留两份文件并排查，禁止覆盖或清空队列。若公开基线更换，先暂停工作流并核对双方索引和启用时间。
 

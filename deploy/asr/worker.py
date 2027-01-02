@@ -1,7 +1,7 @@
 from pathlib import Path
 import os, sys, json, sqlite3, datetime as dt, subprocess, shutil, tempfile, fcntl, gzip, grp
 
-from asr_delta import BASE, GROUP, validate, encode, sha, build
+from asr_delta import BASE, GROUP, LIMIT, validate, encode, sha, build
 from storage import identity, matches, materialize, require
 
 root = Path(__file__).resolve().parent
@@ -123,7 +123,7 @@ def sync_directory(path):
         os.close(fd)
 
 
-def seal(db):
+def seal(db, *, weekly=False):
     if packet.exists():
         original = identity(packet)
         raw = packet.read_bytes()
@@ -160,6 +160,8 @@ def seal(db):
         packet.unlink()
         sync_directory(feed)
         print("confirmed", batch["tag"])
+    if not weekly:
+        return
     rows = []
     total = 0
     for (item,) in db.execute(
@@ -177,8 +179,7 @@ def seal(db):
             "prior input",
         )
         total += len(encode(row))
-        if total > 120 * 1024 * 1024 and rows:
-            break
+        require(total <= LIMIT, "weekly batch exceeds delivery limit")
         rows.append(row)
     if not rows:
         return
@@ -215,8 +216,12 @@ def seal(db):
 
 def main():
     os.umask(0o077)
-    lock = (home / ".lock").open("a")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    args = sys.argv[1:]
+    require(args in ([], ["--weekly"], ["--ack-only"], ["--seal"]), "unknown worker mode")
+    # Daily work commits ready only after the immutable delivery is complete.
+    # Take a snapshot of ready rows without waiting for ongoing inference.
+    lock = (home / (".delivery.lock" if args else ".lock")).open("a")
+    fcntl.flock(lock, fcntl.LOCK_EX if args else fcntl.LOCK_EX | fcntl.LOCK_NB)
     db = sqlite3.connect(home / "jobs.sqlite")
     db.execute(
         "create table if not exists releases(seq integer primary key,tag text unique,digest text unique)"
@@ -224,8 +229,9 @@ def main():
     require(
         db.execute("select count(*) from baseline").fetchone()[0] == 2090, "baseline"
     )
-    seal(db)
-    if "--seal" in sys.argv:
+    if args:
+        # Older dispatchers use --seal for receipts. Never create a packet on ACK.
+        seal(db, weekly=args == ["--weekly"])
         return
     errors = source() != 0
     count = 0
@@ -252,7 +258,6 @@ def main():
             errors = True
             if getattr(exc, "status", 0) in (401, 403):
                 break
-    seal(db)
     print(
         "finished",
         count,

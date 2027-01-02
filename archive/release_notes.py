@@ -170,6 +170,10 @@ def archive_details(dest, m):
         json.loads(line) for line in (dest / "CHANGES.jsonl").read_bytes().splitlines()
     ]
     pattern = m["tag"] + "-*.zip"
+    if len(changes) != m["files"]:
+        raise ValueError("Incomplete changelog")
+    if m.get("ordered_versions") is True:
+        changes = list({item["key"]: item for item in changes}.values())
     uri = (dest / "catalog.sqlite").resolve().as_uri() + "?mode=ro&immutable=1"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         db.row_factory = sqlite3.Row
@@ -191,7 +195,7 @@ def archive_details(dest, m):
         if row["kind"] in WORKS:
             key = tuple(row[k] for k in ("platform", "target_id", "kind", "code"))
             groups[key].append((row, item))
-    if len(changes) != m["files"] or len(rows) != len(changes):
+    if len(rows) != len(changes):
         raise ValueError("Incomplete changelog")
 
     added, updated = [], []

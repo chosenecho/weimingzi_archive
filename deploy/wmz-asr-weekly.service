@@ -1,0 +1,17 @@
+[Unit]
+Description=Seal completed transcripts for weekly delivery
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/wmz-asr
+ExecStart=/opt/wmz-asr/upstream/.venv/bin/python -B /opt/wmz-asr/worker.py --weekly
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+ReadWritePaths=/var/lib/wmz-asr /var/lib/wmz-asr-feed
+ReadOnlyPaths=/var/lib/wmz-asr/completed
+InaccessiblePaths=-/etc/wmz-asr -/var/lib/wmz-asr/inputs -/var/lib/wmz-asr/qa -/root/.ssh -/root/.secrets
+TimeoutStartSec=45min

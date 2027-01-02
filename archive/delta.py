@@ -166,7 +166,7 @@ def collect(src, live, work, state, proof=None):
 
 
 def pack(work, out, changes, state):
-    tag, span = batch_dates(changes, state['tags'])
+    tag, span = batch_dates(changes, state['tags'] + state.get('reserved_tags', []))
     out.mkdir()
     groups = []
     total = 0
@@ -195,6 +195,8 @@ def pack(work, out, changes, state):
              tag=tag, base=BASE, parent=state['tags'][-1], date_range=span, sequence=len(state['tags']),
              catalog=asset(out/'catalog.sqlite'), changes=asset(out/'CHANGES.jsonl'), packages=packages,
              files=len(changes), bytes=sum(x['size'] for x in changes), by_role=dict(Counter(x['role'] for x in changes)))
+    if len({x['key'] for x in changes}) < len(changes):
+        m['ordered_versions'] = True
     (out/'MANIFEST.json').write_bytes(encode(m))
     (out/'SHA256SUMS.txt').write_text(checksums(out),
                                       encoding='ascii', newline='\n')
@@ -206,6 +208,17 @@ def checksums(out):
     # WindowsPath compares case-insensitively. The file format uses bytewise ASCII order.
     files = sorted(out.iterdir(), key=lambda p: p.name)
     return ''.join(f'{fs.digest(p)}  {p.name}\n' for p in files if p.name!='SHA256SUMS.txt')
+
+
+def valid_entries(m, changes):
+    if not changes or len(changes) != m['files'] or len({r['stored_path'] for r in changes}) != len(changes):
+        return False
+    seen = set()
+    for row in changes:
+        if row['key'] in seen and (m.get('ordered_versions') is not True or row['action'] != 'update'):
+            return False
+        seen.add(row['key'])
+    return True
 
 
 def validate(out):
@@ -220,7 +233,7 @@ def validate(out):
     require(m['parent']==BASE or re.fullmatch(r'archive-delta-\d{4}\.\d\d\.\d\d-\d{4}\.\d\d\.\d\d(?:-r\d+)?',m['parent']),
             '父版本异常')
     require(m['catalog']==asset(out/'catalog.sqlite') and m['changes']==asset(out/'CHANGES.jsonl'), '清单摘要不符')
-    require(len(changes)==len({c['key'] for c in changes})==m['files']>0 and
+    require(valid_entries(m, changes) and
             sum(c['size'] for c in changes)==m['bytes'], '变更表不符')
     names = {f'{tag}-{i:03}.zip' for i in range(1,len(m['packages'])+1)}
     require({p.name for p in out.iterdir()}==names|CONTROL, '附件集合错误')
@@ -231,7 +244,11 @@ def validate(out):
                 not db.execute('pragma foreign_key_check').fetchall(), '目录损坏')
         require(not db.execute("""SELECT 1 FROM files WHERE source_stamp<>'' OR stored_stamp<>'' OR
                 storage<>'copy' OR warning<>'' OR role IN ('audio','video','music') LIMIT 1""").fetchone(), '目录含非公开记录')
-        rows = {r['stored_path']:r for r in db.execute("SELECT * FROM inventory WHERE asset GLOB ?",(tag+'-*.zip',))}
+        rows = {r['stored_path']:r for r in db.execute(
+            "SELECT f.*,w.title FROM files f JOIN works w USING(platform,target_id,kind,code) WHERE f.asset GLOB ?",
+            (tag+'-*.zip',))}
+        latest = {x['key']: x['stored_path'] for x in changes}
+        require({p for p,r in rows.items() if r['current']} == set(latest.values()), '末次版本与目录不符')
     by_path = {r['stored_path']:r for r in changes}
     require(len(by_path)==len(changes) and rows.keys()==by_path.keys(), '目录与变更不符')
     seen = set()

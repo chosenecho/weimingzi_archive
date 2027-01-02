@@ -9,12 +9,18 @@ WorkingDirectory=/opt/wmz-collector/current
 Environment=HOME=/var/lib/wmz-collector
 Environment=PYTHONDONTWRITEBYTECODE=1
 UMask=0077
+RuntimeDirectory=wmz-collect-auth wmz-collect-auth-source
+RuntimeDirectoryMode=0700
+BindReadOnlyPaths=/var/lib/wmz-collector/auth:/run/wmz-collect-auth-source
+BindPaths=/run/wmz-collect-auth:/var/lib/wmz-collector/auth
+ExecStartPre=/usr/bin/mountpoint -q /var/lib/wmz-collector/auth
+ExecStartPre=/usr/bin/install -m 0600 /run/wmz-collect-auth-source/bilibili.txt /run/wmz-collect-auth/bilibili.txt
 ExecStart=/usr/bin/python3 -B /opt/wmz-release/receipt.py
 StandardOutput=append:/var/lib/wmz-collector/collect.log
 StandardError=append:/var/lib/wmz-collector/collect.log
 ProtectSystem=strict
 ReadWritePaths=/var/lib/wmz-collector
-ReadOnlyPaths=/var/lib/wmz-collector/config.yaml /var/lib/wmz-collector/auth
+ReadOnlyPaths=/var/lib/wmz-collector/config.yaml
 InaccessiblePaths=-/opt/biliyt -/opt/biliyt-deploy -/opt/weimingzi_archive -/opt/vmz-ops -/opt/biliyt-asr-job -/var/lib/weimingzi -/var/lib/wmz-retired -/var/lib/wmz-release -/var/lib/wmz-collector/.state -/root/.ssh -/root/.secrets
 ProtectHome=read-only
 PrivateTmp=yes

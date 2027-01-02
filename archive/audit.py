@@ -34,12 +34,28 @@ def check(ok, message):
 
 
 def collector(home, report):
+    if (home/'.incomplete').exists():
+        reason = '采集未完成，交付尚未确认'
+        try:
+            targets = delta.read(home/'state/last_run.json')['targets']
+            if any('[Errno 30]' in error and 'auth/bilibili.txt' in error
+                   for target in targets for error in target['errors'] if isinstance(error, str)):
+                reason += '，最近报告显示认证文件只读'
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        raise Fault(reason)
     proof = receipt.approved(home/'downloads', home)
+    report['stage'] = '采集报告'
     last = delta.read(home/'state/last_run.json')
-    receipt.check_report(last, None)
+    try:
+        receipt.check_report(last, None)
+    except ValueError:
+        raise Fault('采集报告未通过，检查目标、同步模式和失败项') from None
     check(proof['run_id'] == last['run_id'], '交付清单与采集报告不匹配')
+    report['stage'] = '采集完成时间'
     finished = datetime.fromisoformat(last['finished_at'].replace('Z', '+00:00'))
     check(finished.tzinfo and -300 <= time.time()-finished.timestamp() <= 9000, '最近成功采集时间异常')
+    report['stage'] = '交付文件与基线摘要'
     check(receipt.fingerprints(home) == proof['files'], '交付文件摘要不匹配')
     check(fs.digest(home/'baseline.sqlite') == delta.BASE_SHA and
           fs.digest(home/'.state/threads.json') == delta.THREAD_SHA, '公开基线或评论区索引不匹配')
@@ -104,7 +120,7 @@ def verify_batch(folder, tag, parent, sequence, remote):
     check(sums.encode() == (folder/'SHA256SUMS.txt').read_bytes(), '本地附件校验表不一致')
     check(assets == remote, 'GitHub 增量附件集合、大小或摘要不符')
     changes = [json.loads(line) for line in (folder/'CHANGES.jsonl').read_bytes().splitlines()]
-    check(len(changes) == m['files'] == len({x['key'] for x in changes}) and
+    check(delta.valid_entries(m, changes) and
           sum(x['size'] for x in changes) == m['bytes'], '增量文件计数或字节数异常')
     stem, span = delta.batch_dates(changes, [])
     check(span == m['date_range'] and tag.split('-r')[0] == stem, '增量日期与资料不符')
@@ -162,7 +178,9 @@ def transfer(live, state, report):
 
 
 def audit(home, live, full, report):
+    report['stage'] = '采集交付'
     proof = collector(home, report)
+    report['stage'] = '发布状态与目录摘要'
     state = delta.read(live/'state.json')
     tags = state['tags']
     check(tags and tags[0] == delta.BASE and len(tags) == len(set(tags)) and
@@ -172,7 +190,9 @@ def audit(home, live, full, report):
           '已确认的增量回执与标签不符')
     report.update(last_delta=tags[-1], batches=len(tags), pending=[],
                   changes_since_publish=sum(state['seen'].get(k)!=v for k,v in proof['files'].items()))
+    report['stage'] = '待发包'
     transfer(live, state, report)
+    report['stage'] = 'GitHub 附件'
     selected = set(tags) if full else {tags[-1]}
     rows = remote_releases(selected)
     check(selected == rows.keys(), 'GitHub 缺少已确认的发布')
@@ -180,6 +200,7 @@ def audit(home, live, full, report):
     report['remote_assets'] = sum(map(len,remote.values()))
     if delta.BASE in remote:
         baseline_assets(remote[delta.BASE])
+    report['stage'] = '基线与增量清单'
     if full:
         with closing(sqlite3.connect((home/'baseline.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
             expected, active = holdings(db), current(db)
@@ -192,6 +213,7 @@ def audit(home, live, full, report):
         if full:
             replay(expected, active, changes, m)
     check(last_sha == state['catalog'], '公开目录与本地进度不匹配')
+    report['stage'] = '累计目录校验'
     with library.connect(live) as db:
         pragma = 'PRAGMA integrity_check' if full else 'PRAGMA quick_check'
         check(db.execute(pragma).fetchone()[0]=='ok' and not db.execute('PRAGMA foreign_key_check').fetchone(),
@@ -206,18 +228,31 @@ def audit(home, live, full, report):
                                       (kind,)).fetchone()[0]
         if full:
             check(expected == holdings(db) and active == current(db), '逐件重放与累计目录不一致')
+    report['stage'] = '审计结束复核'
     check(not (home/'.incomplete').exists() and delta.read(home/'delivery.json') == proof
           and delta.read(live/'state.json') == state, '审计期间交付或发布状态变化，需重试')
+    report.pop('stage')
+
+
+def diagnostic(exc):
+    """Never interpolate paths, upstream errors, payloads or exception messages."""
+    if isinstance(exc, Fault):
+        return str(exc)
+    for kind, reason in ((FileNotFoundError, '缺少文件'), (PermissionError, '权限不足'),
+                         (json.JSONDecodeError, 'JSON 格式错误'), (KeyError, '缺少字段'),
+                         (sqlite3.Error, 'SQLite 读取或校验失败'), (ValueError, '值或格式校验失败'),
+                         (TypeError, '数据类型异常'), (OSError, '文件或网络操作失败')):
+        if isinstance(exc, kind):
+            return reason
+    return '未分类异常'
 
 
 def main(full):
     report = dict(timestamp=int(time.time()), full=full, errors=[], pending=[])
     try:
         audit(receipt.HOME, receipt.LIVE, full, report)
-    except Fault as exc:
-        report['errors'].append(str(exc))
     except Exception as exc:
-        report['errors'].append('审计未完成 '+type(exc).__name__+' '+str(exc.__traceback__.tb_lineno))
+        report['errors'].append(f"{report.get('stage', '审计初始化')}：{diagnostic(exc)}")
     report.update(finished=int(time.time()), status='failed' if report['errors'] else 'ok')
     for name in ('weekly' if full else 'daily', 'latest'):
         delta.save(REPORTS/(name+'.json'), report)
